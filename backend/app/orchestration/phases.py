@@ -56,7 +56,11 @@ class PhasesMixin:
                 f"\nThis is revision {revision}. The human requested changes:\n{feedback}\n"
                 f"\nPrevious plan results:\n{previous}\n"
             )
-        prompt += "\nBreak the goal into tasks and assign each one to a teammate."
+        prompt += (
+            "\nBreak the goal into tasks and assign each one to a teammate. After the tasks, the platform "
+            "has every task reviewed by a teammate, then asks you for one recommendation for the human's "
+            "decision and, once approved, the final report. Do not plan tasks for those steps."
+        )
         _, plan, _ = await self._call(
             project_id=project_id,
             agent_id=manager.id,

@@ -35,7 +35,10 @@ SCHEMAS: dict[str, str] = {
     "plan": """{"summary": str, "tasks": [{"key": "T1", "title": str, "description": str,
   "assignee": <teammate handle>, "priority": "low"|"medium"|"high",
   "depends_on": [<keys of earlier tasks>], "acceptance_criteria": [str]}]}
-Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.""",
+Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.
+Plan only work that produces new content. The platform runs peer review, your recommendation to the
+human and the final report as later steps: never plan a summary, decision brief, recommendation or
+report task.""",
     "execute_task": """{"summary": str,
   "findings": [{"title": str, "content": str, "verification": "verified"|"unverified"|"agent_inferred"}],
   "open_questions": [str],

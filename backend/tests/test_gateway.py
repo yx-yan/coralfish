@@ -486,6 +486,30 @@ def test_fit_sections_keeps_short_outputs_whole_and_marks_cuts():
     assert out.count("[truncated by ResearchOS: showing 9,850 of 50,000 characters]") == 2
 
 
+async def test_plan_leaves_review_proposal_and_report_to_the_platform(h: Harness, monkeypatch):
+    """The manager once planned a "decision brief" task, which duplicated the proposal step."""
+    from app.orchestration import prompts
+
+    assert "never plan a summary, decision brief, recommendation or" in prompts.system_prompt("x", "plan", "")
+    pid = await h.project_id()
+    wid = await start_goal(h, pid)
+    with h.ctx.tx() as s:
+        from app.models import Workflow
+
+        wf = s.get(Workflow, wid)
+        wf.phase, wf.revision = "planning", 1  # re-plan, so a fresh plan call is made
+    seen = {}
+
+    async def fake_call(**kw):
+        seen.update(kw)
+        raise RuntimeError("stop after capturing the prompt")
+
+    monkeypatch.setattr(h.ctx.engine, "_call", fake_call)
+    with pytest.raises(RuntimeError):
+        await h.ctx.engine._plan(wid)
+    assert seen["purpose"] == "plan" and "Do not plan tasks for those steps" in seen["prompt"]
+
+
 async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monkeypatch):
     from app.models import Task, Workflow
 
