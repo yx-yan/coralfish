@@ -9,6 +9,7 @@ Prompt text can never grant a permission.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from app.services.repo import RepoError, RepoView
@@ -96,6 +97,9 @@ class ToolPolicy:
 
 REPO_READ_TOOLS = ("repo.list", "repo.read_file", "repo.search")
 REPO_READ_MAX_CHARS = 20_000
+# Tables and logs are read from the top only: their head shows the columns, search finds the rows.
+REPO_DATA_READ_MAX_CHARS = 6_000
+DATA_SUFFIXES = frozenset({".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".log", ".txt"})
 
 
 def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo: RepoView | None) -> str:
@@ -114,8 +118,19 @@ def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo:
             lines = [f"{e.path}/" if e.type == "dir" else f"{e.path} ({e.size} bytes)" for e in entries]
             return "\n".join(lines) + ("\n[more entries not shown]" if truncated else "") or "(empty)"
         if tool == "repo.read_file":
-            text, truncated = repo.read_text(str(args.get("path") or ""), max_bytes=REPO_READ_MAX_CHARS)
-            return text + (f"\n[truncated at {REPO_READ_MAX_CHARS:,} bytes]" if truncated else "")
+            path = str(args.get("path") or "")
+            data = PurePosixPath(path).suffix.lower() in DATA_SUFFIXES
+            cap = REPO_DATA_READ_MAX_CHARS if data else REPO_READ_MAX_CHARS
+            text, truncated = repo.read_text(path, max_bytes=cap)
+            if not truncated:
+                return text
+            if data:
+                size = repo.resolve(path).stat().st_size
+                return text + (
+                    f"\n[data file: showing the first {cap:,} of {size:,} bytes; use repo.search with a "
+                    "path_glob for the rows you need]"
+                )
+            return text + f"\n[truncated at {cap:,} bytes]"
         hits, truncated = repo.search(str(args.get("query") or ""), str(args.get("path_glob") or ""))
         return "\n".join(hits) + ("\n[more matches not shown]" if truncated else "") or "(no matches)"
     except RepoError as e:

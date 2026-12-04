@@ -47,6 +47,7 @@ from app.orchestration.manual import ManualChatMixin
 from app.orchestration.phases import PhasesMixin
 from app.orchestration.text import (
     DEPENDENCY_CONTEXT_CHARS,
+    FULL_READ_ROUNDS,
     READ_ROUNDS,
     REPO_READS_CONTEXT_CHARS,
     TRUNCATION_NOTE,
@@ -61,6 +62,12 @@ if TYPE_CHECKING:
     from app.services.context import AppContext
 
 log = logging.getLogger("researchos.engine")
+
+
+def _read_label(call: dict[str, Any]) -> str:
+    args = call.get("args") or {}
+    target = str(args.get("path") or args.get("query") or "")[:200]
+    return f"{call['tool']} {target}".replace('"', "'").strip()
 
 
 class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin):
@@ -418,25 +425,44 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
     def _repo_context(repo: RepoView, reads: list[dict[str, Any]]) -> str:
         """The attached repository, the results of earlier read rounds and how many rounds are left."""
         left = READ_ROUNDS - len(reads)
-        out = [
-            f"\nAttached repository '{repo.name}' (read-only). Top level:",
-            prompts.untrusted(f"{repo.name}/", repo.overview()),
-        ]
-        if reads:
+        if not reads:
+            out = [
+                f"\nAttached repository '{repo.name}' (read-only). Every file you can read, with its size:",
+                prompts.untrusted(f"{repo.name}/", repo.tree()),
+            ]
+        else:  # the full list was in the first prompt; a folder map is enough to orient later rounds
+            out = [
+                f"\nAttached repository '{repo.name}' (read-only). Folders (use repo.list for their files):",
+                prompts.untrusted(f"{repo.name}/", repo.folders()),
+            ]
+        # Only the latest rounds are shown in full; earlier rounds keep the agent's own notes. Resending
+        # every earlier result each round made prompts grow with the square of the rounds.
+        older, recent = reads[:-FULL_READ_ROUNDS], reads[-FULL_READ_ROUNDS:]
+        if older:
+            lines = []
+            for r in older:
+                read = ", ".join(_read_label(c) for c in r["calls"])
+                lines.append(f"- Round {r['round']} ({read}). Your notes: {r.get('notes') or '(none)'}")
+            out.append(
+                "\nEarlier read rounds (results no longer shown; request a file again if you need its exact "
+                "text):\n" + "\n".join(lines)
+            )
+        if recent:
             sections = []
-            for r in reads:
+            for r in recent:
+                if r.get("notes"):
+                    sections.append((f"### Round {r['round']}: your notes", r["notes"]))
                 for c in r["calls"]:
-                    args = c.get("args") or {}
-                    target = str(args.get("path") or args.get("query") or "")[:200]
-                    label = f"{c['tool']} {target}".replace('"', "'").strip()
+                    label = _read_label(c)
                     body = c.get("result") if "result" in c else f"[refused: {c.get('error')}]"
                     sections.append((f"### Round {r['round']}: {label}", prompts.untrusted(label, body or "")))
-            out.append(f"\nResults of your earlier reads:{TRUNCATION_NOTE}")
+            out.append(f"\nResults of your latest reads:{TRUNCATION_NOTE}")
             out.append(fit_sections(sections, REPO_READS_CONTEXT_CHARS))
         if left > 0:
             out.append(
-                f"\nYou may request up to {left} more read round(s) with 'reads' before answering. Read only "
-                "what the task needs."
+                f"\nYou may request up to {left} more read round(s) with 'reads' before answering. Ask for "
+                "everything you need in as few rounds as possible: name files from the list above directly, "
+                "up to 10 per round. Only the latest two rounds stay in full, so keep notes of what you need."
             )
         else:
             out.append("\nYou have used every read round: answer now with what you have and leave 'reads' empty.")

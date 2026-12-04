@@ -195,8 +195,35 @@ class RepoView:
                         return hits[:limit], True
         return hits, False
 
-    def overview(self, limit: int = 80) -> str:
-        """Top-level listing for prompts."""
-        entries, truncated = self.list("", limit)
-        lines = [f"{e.path}/" if e.type == "dir" else e.path for e in entries]
-        return "\n".join(lines) + ("\n..." if truncated else "")
+    def folders(self, depth: int = 2) -> str:
+        """Folders down to `depth` levels with their file counts: a short map for later read rounds."""
+        counts: dict[str, int] = {}
+        for f in self.files():
+            parts = f.split("/")[:-1]
+            for d in range(1, min(depth, len(parts)) + 1):
+                key = "/".join(parts[:d]) + "/"
+                counts[key] = counts.get(key, 0) + 1
+        top = sum(1 for f in self.files() if "/" not in f)
+        return "\n".join([f"./ ({top} files)", *(f"{k} ({n} files)" for k, n in sorted(counts.items()))])
+
+    def tree(self, max_chars: int = 12_000) -> str:
+        """Every visible file with its size, one per line, for prompts. Agents can then name the files
+        they need in their first read round instead of listing folders round by round."""
+        lines, used = [], 0
+        files = self.files()
+        for i, f in enumerate(files):
+            line = f"{f} ({_size(self.root / f)})"
+            if used + len(line) + 1 > max_chars:
+                lines.append(f"... {len(files) - i} more files: use repo.list")
+                break
+            lines.append(line)
+            used += len(line) + 1
+        return "\n".join(lines)
+
+
+def _size(path: Path) -> str:
+    try:
+        n = path.stat().st_size
+    except OSError:
+        return "?"
+    return f"{n} B" if n < 1024 else f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"

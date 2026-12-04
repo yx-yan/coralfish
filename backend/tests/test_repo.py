@@ -235,3 +235,50 @@ async def test_reads_without_a_repository_are_ignored(h: Harness):
     seen = scripted_tasks(h, script)
     await start_goal(h, pid)
     assert seen and all(len(p) == 1 for p in seen.values())
+
+
+# ---- token efficiency ----------------------------------------------------------------------------
+def test_data_files_are_read_from_the_top_only(repo_dir: Path):
+    from app.tools import REPO_DATA_READ_MAX_CHARS, REPO_READ_MAX_CHARS, run_repo_read
+
+    (repo_dir / "episodes.csv").write_text("week,cost\n" + "".join(f"{i},{i * 0.1:.1f}\n" for i in range(5000)))
+    (repo_dir / "big.py").write_text("x = 1\n" * 5000)
+    repo = RepoView(repo_dir)
+    tools = ["repo.read_file"]
+    table = run_repo_read("repo.read_file", {"path": "episodes.csv"}, tools, repo)
+    assert table.startswith("week,cost") and "use repo.search" in table
+    assert len(table) < REPO_DATA_READ_MAX_CHARS + 200
+    code = run_repo_read("repo.read_file", {"path": "big.py"}, tools, repo)
+    assert len(code) > REPO_DATA_READ_MAX_CHARS and f"truncated at {REPO_READ_MAX_CHARS:,}" in code
+
+
+def test_tree_lists_every_visible_file_with_its_size(repo_dir: Path):
+    repo = RepoView(repo_dir)
+    tree = repo.tree()
+    assert "src/pkg/model.py (" in tree and "README.md (" in tree and ".env" not in tree
+    short = repo.tree(max_chars=30)
+    assert "more files: use repo.list" in short
+
+
+def test_only_the_latest_read_rounds_stay_in_full(repo_dir: Path):
+    from app.orchestration.engine import Engine
+    from app.orchestration.text import FULL_READ_ROUNDS
+
+    reads = [
+        {
+            "round": i,
+            "calls": [{"tool": "repo.read_file", "args": {"path": f"f{i}.py"}, "result": f"CONTENT-{i}"}],
+            "notes": f"NOTE-{i}",
+        }
+        for i in range(1, 5)
+    ]
+    text = Engine._repo_context(RepoView(repo_dir), reads)
+    shown = range(5 - FULL_READ_ROUNDS, 5)
+    for i in range(1, 5):
+        assert f"NOTE-{i}" in text  # notes are always kept
+        assert (f"CONTENT-{i}" in text) == (i in shown)
+    assert "request a file again" in text
+    # Later rounds get the folder map, not the full file list again.
+    assert "src/pkg/ (1 files)" in text and "src/pkg/model.py (" not in text
+    first = Engine._repo_context(RepoView(repo_dir), [])
+    assert "src/pkg/model.py (" in first

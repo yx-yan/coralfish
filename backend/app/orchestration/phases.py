@@ -299,8 +299,8 @@ class PhasesMixin:
             return ""
         out = (
             f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "
-            f"name the files or folders a task should start from.\nTop level:\n"
-            f"{prompts.untrusted(repo.name + '/', repo.overview())}\n"
+            f"name the files a task should start from.\nEvery readable file, with its size:\n"
+            f"{prompts.untrusted(repo.name + '/', repo.tree())}\n"
         )
         readme = next((f for f in repo.files() if f.lower() in ("readme.md", "readme.rst", "readme.txt")), None)
         if readme:
@@ -333,7 +333,7 @@ class PhasesMixin:
                 except ToolDenied as e:
                     call["error"] = str(e)
                 calls.append(call)
-            done.append({"round": len(done) + 1, "calls": calls})
+            done.append({"round": len(done) + 1, "calls": calls, "notes": visible.strip()[:3000]})
             task.input = {**(task.input or {}), "reads": done}
             msg = s.get(Message, msg_id)
             if msg is not None:
