@@ -60,7 +60,7 @@ stateDiagram-v2
   waiting_tool --> executing: approve (file written) / reject (not written)
   waiting_tool --> executing: request changes (task re-runs with feedback)
   executing --> reviewing: all tasks completed
-  reviewing --> synthesizing: reviewer's critique stored
+  reviewing --> synthesizing: every task reviewed by someone other than its author
   synthesizing --> awaiting_decision: manager proposes a decision
   awaiting_decision --> reporting: approve
   awaiting_decision --> planning: request changes (revision + 1)
@@ -143,8 +143,8 @@ on, relevant memory (labelled by verification status), human feedback, and any f
 referenced (wrapped in `<untrusted>` tags). Agents do not see each other's system prompts.
 
 Work passed between agents uses a character budget, not a fixed cut per output: 24,000 characters
-for the tasks a task depends on, 60,000 for the reviewer (who also gets each task's acceptance
-criteria) and 12,000 for the review in the manager's proposal. Outputs that fit are passed whole;
+for the tasks a task depends on, 60,000 for each reviewer (who also gets each task's acceptance
+criteria) and 12,000 for the reviews in the manager's proposal. Outputs that fit are passed whole;
 over budget, the longest ones are cut to a fair share and end with
 `[truncated by ResearchOS: showing X of Y characters]`, and the prompt tells the reader that such a
 cut is not a defect in the work.
@@ -186,5 +186,13 @@ Gateway pipeline for one call:
    the saved state.
 
 Agents exchange real information: each task's prompt contains the outputs of the tasks it depends
-on, the reviewer sees all task outputs, and the manager's proposal and report build on the review.
+on, the reviewers see the task outputs, and the manager's proposal and report build on the reviews.
 With different agents on different CLIs (or Manual Chat), the work moves between vendors.
+
+Nobody reviews their own work. The agent with the `reviewer` role (or the manager, if there is none)
+reviews every task it did not write; its own tasks go to the teammate most independent of their
+author: one on another vendor's CLI first, then the manager, then team order. Only an agent working
+alone reviews its own output, and its prompt says so. Each reviewer gets one call; every review is
+tagged with the revision and the task keys it covers, so a phase that re-runs (after a Manual Chat
+reply or a restart) does not repeat a finished review, and the proposal sees all reviews of the
+current revision.

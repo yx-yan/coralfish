@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents import effective_cli
 from app.models import Agent, Approval, Message, Task, Workflow, utcnow
 from app.orchestration import prompts
 from app.orchestration.common import (
@@ -359,53 +360,99 @@ class PhasesMixin:
         return result
 
     async def _review(self, wf_id: str) -> bool:
+        """Peer review in which nobody reviews their own work: the reviewer takes everyone else's tasks,
+        and the reviewer's own tasks go to a teammate, preferably on another vendor's CLI. One call per
+        reviewer; a review already recorded for this revision is not repeated when the phase re-runs
+        (e.g. after a Manual Chat reply)."""
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            reviewer = self._by_role(s, wf.project_id, "reviewer") or self._manager(s, wf.project_id)
+            project_id, revision = wf.project_id, wf.revision
+            primary = self._by_role(s, project_id, "reviewer") or self._manager(s, project_id)
             tasks = self._current_tasks(s, wf)
-            sections = []
-            for t in tasks:
-                header = f"### {t.key} {t.title}"
-                if t.acceptance_criteria:
-                    header += "\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in t.acceptance_criteria)
-                sections.append((header + "\nOutput:", t.output or ""))
-            outputs = fit_sections(sections, REVIEW_CONTEXT_CHARS)
-            prompt = (
-                f"Goal: {wf.goal}\n\nReview your team's task outputs below. Check correctness, "
-                f"unsupported claims and gaps against each task's acceptance criteria.{TRUNCATION_NOTE}"
-                f"\n\n{outputs}"
+            groups = review_assignments(tasks, self._agents(s, project_id), primary)
+            done = {
+                tuple((m.data or {}).get("review_of", {}).get("task_keys", []))
+                for m in self._reviews(s, wf_id, revision)
+            }
+            calls = []
+            for reviewer, group in groups:
+                keys = tuple(t.key for t in group)
+                if keys in done:
+                    continue
+                sections = []
+                for t in group:
+                    header = f"### {t.key} {t.title}"
+                    if t.acceptance_criteria:
+                        header += "\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in t.acceptance_criteria)
+                    sections.append((header + "\nOutput:", t.output or ""))
+                own = any(t.assignee_id == reviewer.id for t in group)
+                note = (
+                    " You wrote some of these outputs yourself because no other teammate is available: be "
+                    "especially critical of them."
+                    if own
+                    else ""
+                )
+                prompt = (
+                    f"Goal: {wf.goal}\n\nReview your teammates' task outputs below. Check correctness, "
+                    f"unsupported claims and gaps against each task's acceptance criteria.{note}{TRUNCATION_NOTE}"
+                    f"\n\n{fit_sections(sections, REVIEW_CONTEXT_CHARS)}"
+                )
+                meta = {"task_titles": [t.title for t in group], "goal": wf.goal}
+                calls.append((reviewer.id, keys, prompt, meta))
+        for reviewer_id, keys, prompt, meta in calls:
+            _, _, msg_id = await self._call(
+                project_id=project_id,
+                agent_id=reviewer_id,
+                purpose="review",
+                prompt=prompt,
+                kind="review",
+                workflow_id=wf_id,
+                meta=meta,
             )
-            meta = {"task_titles": [t.title for t in tasks], "goal": wf.goal}
-            project_id, reviewer_id = wf.project_id, reviewer.id
-        await self._call(
-            project_id=project_id,
-            agent_id=reviewer_id,
-            purpose="review",
-            prompt=prompt,
-            kind="review",
-            workflow_id=wf_id,
-            meta=meta,
-        )
+            with self.ctx.tx() as s:
+                msg = s.get(Message, msg_id)
+                msg.data = {**(msg.data or {}), "review_of": {"revision": revision, "task_keys": list(keys)}}
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             wf.phase = "synthesizing"
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return True
 
+    @staticmethod
+    def _reviews(s: Session, wf_id: str, revision: int) -> list[Message]:
+        """Completed reviews of this revision, oldest first."""
+        msgs = s.scalars(
+            select(Message)
+            .where(Message.workflow_id == wf_id, Message.kind == "review", Message.status == "complete")
+            .order_by(Message.created_at)
+        ).all()
+        return [m for m in msgs if (m.data or {}).get("review_of", {}).get("revision") == revision]
+
     async def _synthesize(self, wf_id: str) -> bool:
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             manager = self._manager(s, wf.project_id)
             tasks = self._current_tasks(s, wf)
-            review = s.scalars(
-                select(Message)
-                .where(Message.workflow_id == wf_id, Message.kind == "review")
-                .order_by(Message.created_at.desc())
-            ).first()
+            handles = {a.id: a.handle for a in self._agents(s, wf.project_id, include_disabled=True)}
+            reviews = [
+                (
+                    f"Review by @{handles.get(m.agent_id or '', 'unknown')} of "
+                    f"{', '.join(m.data['review_of']['task_keys'])}:",
+                    m.content,
+                )
+                for m in self._reviews(s, wf_id, wf.revision)
+            ]
+            if not reviews:  # a review recorded before reviews were tagged with their revision
+                legacy = s.scalars(
+                    select(Message)
+                    .where(Message.workflow_id == wf_id, Message.kind == "review")
+                    .order_by(Message.created_at.desc())
+                ).first()
+                reviews = [("", legacy.content)] if legacy else []
             summaries = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in tasks)
             prompt = (
                 f"Goal: {wf.goal}\n\nTask results:\n{summaries}\n\nPeer review:\n"
-                f"{fit_sections([('', review.content if review else '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
+                f"{fit_sections(reviews or [('', '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
                 "Synthesise one recommendation for the human to approve."
             )
             project_id, manager_id = wf.project_id, manager.id
@@ -499,3 +546,28 @@ class PhasesMixin:
             self.ctx.emit(s, project_id, "files.updated", {})
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return False
+
+
+def review_assignments(tasks: list[Task], agents: list[Agent], primary: Agent) -> list[tuple[Agent, list[Task]]]:
+    """Who reviews which task. `primary` reviews every task it did not write. Its own tasks go to the
+    teammate most independent of their author: another vendor's CLI first, then the manager, then team
+    order. With no other enabled agent the primary reviews its own work (the prompt says so)."""
+    by_id = {a.id: a for a in agents}
+    groups: dict[str, list[Task]] = {}
+    for t in tasks:
+        reviewer = primary
+        if t.assignee_id == primary.id:
+            author_cli = effective_cli(primary.cli, primary.role)
+            others = [a for a in agents if a.id != primary.id]
+            if others:
+                reviewer = min(
+                    others,
+                    key=lambda a: (
+                        effective_cli(a.cli, a.role) == author_cli,
+                        a.role != "manager",
+                        a.position,
+                    ),
+                )
+        groups.setdefault(reviewer.id, []).append(t)
+    order = [primary.id] + [a.id for a in agents if a.id != primary.id]
+    return [(by_id.get(rid, primary), groups[rid]) for rid in order if rid in groups]
