@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import permissions
 from app.models import Agent, Approval, Message, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
 from app.orchestration.approvals import ApprovalsMixin
@@ -418,22 +419,36 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
             parts.append(f"\nReferenced files:\n{files}")
         repo = self.ctx.repo(s, wf.project_id)
         if repo is not None:
-            parts.append(self._repo_context(repo, (task.input or {}).get("reads", [])))
+            allow = self._read_permission(s, wf.project_id, task)
+            if allow is None:
+                parts.append(
+                    f"\nA repository '{repo.name}' is attached, but this task has no permission to read it. "
+                    "Do not request reads."
+                )
+            else:
+                parts.append(self._repo_context(repo, (task.input or {}).get("reads", []), allow))
+        if task.grants:
+            parts.append(f"\nYour permissions for this task (set by the platform): {permissions.describe(task.grants)}")
         return "\n".join(parts)
 
+    def _read_permission(self, s: Session, project_id: str, task: Task) -> Callable[[str], bool] | None:
+        """Which repository paths this task may read now: its grants within the current ceiling."""
+        project = s.get(Project, project_id)
+        return permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "repo.read")
+
     @staticmethod
-    def _repo_context(repo: RepoView, reads: list[dict[str, Any]]) -> str:
+    def _repo_context(repo: RepoView, reads: list[dict[str, Any]], allow: Callable[[str], bool] | None = None) -> str:
         """The attached repository, the results of earlier read rounds and how many rounds are left."""
         left = READ_ROUNDS - len(reads)
         if not reads:
             out = [
                 f"\nAttached repository '{repo.name}' (read-only). Every file you can read, with its size:",
-                prompts.untrusted(f"{repo.name}/", repo.tree()),
+                prompts.untrusted(f"{repo.name}/", repo.tree(allow=allow)),
             ]
         else:  # the full list was in the first prompt; a folder map is enough to orient later rounds
             out = [
                 f"\nAttached repository '{repo.name}' (read-only). Folders (use repo.list for their files):",
-                prompts.untrusted(f"{repo.name}/", repo.folders()),
+                prompts.untrusted(f"{repo.name}/", repo.folders(allow=allow)),
             ]
         # Only the latest rounds are shown in full; earlier rounds keep the agent's own notes. Resending
         # every earlier result each round made prompts grow with the square of the rounds.

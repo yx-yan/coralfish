@@ -10,6 +10,7 @@ import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useSettings } from "@/lib/queries";
 import { GatewayPanel } from "@/components/GatewayPanel";
+import { PermissionsPanel } from "@/components/PermissionsPanel";
 import type { Limits, Mode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -185,6 +186,12 @@ function SettingsForm() {
             </div>
           </form>
         </Section>
+
+        {project && (
+          <Section title="Permissions">
+            <PermissionsPanel pid={pid} project={project} capabilities={settings.capabilities} />
+          </Section>
+        )}
 
         <Section title="Execution limits (new workflows)">
           <form

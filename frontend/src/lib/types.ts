@@ -19,11 +19,32 @@ export type Project = {
   limits: Limits;
   /** Absolute path of the local git repository attached read-only, or null. */
   repo_path: string | null;
+  /** Permission ceiling set by the human (ADR 0008), with defaults filled in. */
+  permissions: Record<string, CeilingEntry>;
   created_at: string;
   updated_at: string;
 };
 
 export type RepoEntry = { path: string; type: "file" | "dir"; size: number };
+
+export type PermissionLevel = "off" | "ask" | "delegate";
+export type CeilingEntry = { level: PermissionLevel; scope: string[] };
+export type Capability = {
+  name: string;
+  label: string;
+  available: boolean;
+  levels: PermissionLevel[];
+  default: CeilingEntry;
+};
+export type Grant = {
+  capability: string;
+  scope: string[];
+  status: "granted" | "pending" | "refused";
+  source: "default" | "manager" | "human";
+  reason?: string;
+  decision?: string;
+  note?: string;
+};
 
 export type Agent = {
   id: string;
@@ -112,6 +133,7 @@ export type Task = {
     tool_calls?: ToolCall[];
   };
   feedback: string | null;
+  grants: Grant[] | null;
   attempts: number;
   error: string | null;
   created_at: string;
@@ -124,7 +146,7 @@ export type Approval = {
   workflow_id: string | null;
   task_id: string | null;
   agent_id: string | null;
-  kind: "decision" | "tool";
+  kind: "decision" | "tool" | "grant";
   title: string;
   proposed_action: string;
   reason: string;
@@ -282,6 +304,7 @@ export type AppSettings = {
   cli_choices: CliId[];
   providers: ProviderStatus[];
   tools: { name: string; description: string; risk: string }[];
+  capabilities: Capability[];
   shell_enabled: boolean;
   default_limits: Limits;
   memory_kinds: string[];

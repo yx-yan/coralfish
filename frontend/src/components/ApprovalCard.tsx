@@ -55,14 +55,18 @@ export function ApprovalCard({
       )}
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
-        {a.kind === "tool" ? (
+        {a.kind === "tool" || a.kind === "grant" ? (
           <ShieldAlert className="h-4 w-4 text-amber-600" />
         ) : (
           <MessageSquareWarning className="h-4 w-4 text-indigo-600" />
         )}
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{a.title}</h3>
-        <Badge tone={a.kind === "tool" ? "amber" : "indigo"}>
-          {a.kind === "tool" ? "Gated action" : "Research decision"}
+        <Badge tone={a.kind === "decision" ? "indigo" : "amber"}>
+          {a.kind === "tool"
+            ? "Gated action"
+            : a.kind === "grant"
+              ? "Permission request"
+              : "Research decision"}
         </Badge>
         <ApprovalStatusBadge status={a.status} />
       </header>
@@ -133,12 +137,14 @@ export function ApprovalCard({
             <Button variant="success" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
               <Check className="h-4 w-4" /> Approve
             </Button>
-            <Button
-              disabled={decide.isPending || !note.trim()}
-              onClick={() => decide.mutate("request_changes")}
-            >
-              Request changes
-            </Button>
+            {a.kind !== "grant" && (
+              <Button
+                disabled={decide.isPending || !note.trim()}
+                onClick={() => decide.mutate("request_changes")}
+              >
+                Request changes
+              </Button>
+            )}
             <Button
               variant="ghost"
               className="text-red-600 dark:text-red-400"

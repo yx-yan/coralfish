@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app import permissions
 from app.agents import effective_cli
 from app.models import (
     ActivityEvent,
@@ -28,6 +29,7 @@ def project(p: Project) -> dict[str, Any]:
         "live_acknowledged": p.live_acknowledged,
         "limits": p.limits,
         "repo_path": p.repo_path,
+        "permissions": permissions.ceiling(p.permissions),
         "created_at": iso(p.created_at),
         "updated_at": iso(p.updated_at),
     }
@@ -96,6 +98,7 @@ def task(t: Task) -> dict[str, Any]:
         "input": t.input,
         "output": t.output,
         "output_data": t.output_data,
+        "grants": t.grants,
         "feedback": t.feedback,
         "attempts": t.attempts,
         "error": t.error,

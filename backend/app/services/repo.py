@@ -17,6 +17,7 @@ import fnmatch
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -139,15 +140,18 @@ class RepoView:
         return "/".join(part for part in PurePosixPath(rel.strip().replace("\\", "/")).parts if part not in ("", "."))
 
     # ---- reading -------------------------------------------------------------------------------
-    def list(self, prefix: str = "", limit: int = 300) -> tuple[list[RepoEntry], bool]:
-        """Direct children of a folder: sub-folders and files. Returns (entries, truncated)."""
+    def list(
+        self, prefix: str = "", limit: int = 300, allow: Callable[[str], bool] | None = None
+    ) -> tuple[list[RepoEntry], bool]:
+        """Direct children of a folder: sub-folders and files. Returns (entries, truncated).
+        `allow` limits the files considered (a task's read scope)."""
         self.resolve(prefix or ".")
         base = self._norm(prefix)
         lead = f"{base}/" if base else ""
         dirs: dict[str, None] = {}
         entries: list[RepoEntry] = []
         for f in self.files():
-            if not f.startswith(lead):
+            if not f.startswith(lead) or (allow is not None and not allow(f)):
                 continue
             rest = f[len(lead) :]
             if "/" in rest:
@@ -159,25 +163,31 @@ class RepoView:
         out = [RepoEntry(d, "dir", 0) for d in dirs] + entries
         return out[:limit], len(out) > limit
 
-    def read_text(self, rel: str, max_bytes: int = 20_000) -> tuple[str, bool]:
+    def read_text(
+        self, rel: str, max_bytes: int = 20_000, allow: Callable[[str], bool] | None = None
+    ) -> tuple[str, bool]:
         norm = self._norm(rel)
         path = self.resolve(rel)
         if norm not in set(self.files()):
             raise RepoError("File not found, or ignored by git and therefore not visible.", 404)
+        if allow is not None and not allow(norm):
+            raise RepoError("This file is outside the task's read permission.", 403)
         with open(path, "rb") as fh:
             raw = fh.read(max_bytes + 1)
         if b"\0" in raw[:8192]:
             raise RepoError("Binary file: not readable as text.", 415)
         return raw[:max_bytes].decode("utf-8", errors="replace"), len(raw) > max_bytes
 
-    def search(self, query: str, path_glob: str = "", limit: int = 50) -> tuple[list[str], bool]:
+    def search(
+        self, query: str, path_glob: str = "", limit: int = 50, allow: Callable[[str], bool] | None = None
+    ) -> tuple[list[str], bool]:
         """Fixed-string, case-insensitive search. Returns ('path:line: text' lines, truncated)."""
         if not isinstance(query, str) or not query.strip() or len(query) > 200:
             raise RepoError("Search needs a query of 1-200 characters.")
         needle = query.strip().lower()
         hits: list[str] = []
         for f in self.files():
-            if path_glob and not fnmatch.fnmatch(f, path_glob):
+            if (path_glob and not fnmatch.fnmatch(f, path_glob)) or (allow is not None and not allow(f)):
                 continue
             p = self.root / f
             try:
@@ -195,22 +205,23 @@ class RepoView:
                         return hits[:limit], True
         return hits, False
 
-    def folders(self, depth: int = 2) -> str:
+    def folders(self, depth: int = 2, allow: Callable[[str], bool] | None = None) -> str:
         """Folders down to `depth` levels with their file counts: a short map for later read rounds."""
         counts: dict[str, int] = {}
-        for f in self.files():
+        files = [f for f in self.files() if allow is None or allow(f)]
+        for f in files:
             parts = f.split("/")[:-1]
             for d in range(1, min(depth, len(parts)) + 1):
                 key = "/".join(parts[:d]) + "/"
                 counts[key] = counts.get(key, 0) + 1
-        top = sum(1 for f in self.files() if "/" not in f)
+        top = sum(1 for f in files if "/" not in f)
         return "\n".join([f"./ ({top} files)", *(f"{k} ({n} files)" for k, n in sorted(counts.items()))])
 
-    def tree(self, max_chars: int = 12_000) -> str:
+    def tree(self, max_chars: int = 12_000, allow: Callable[[str], bool] | None = None) -> str:
         """Every visible file with its size, one per line, for prompts. Agents can then name the files
         they need in their first read round instead of listing folders round by round."""
         lines, used = [], 0
-        files = self.files()
+        files = [f for f in self.files() if allow is None or allow(f)]
         for i, f in enumerate(files):
             line = f"{f} ({_size(self.root / f)})"
             if used + len(line) + 1 > max_chars:

@@ -34,7 +34,11 @@ SAFETY_RULES = """Operating rules (enforced by the platform, not optional):
 SCHEMAS: dict[str, str] = {
     "plan": """{"summary": str, "tasks": [{"key": "T1", "title": str, "description": str,
   "assignee": <teammate handle>, "priority": "low"|"medium"|"high",
-  "depends_on": [<keys of earlier tasks>], "acceptance_criteria": [str]}]}
+  "depends_on": [<keys of earlier tasks>], "acceptance_criteria": [str],
+  "permissions": [{"capability": str, "scope": [<path pattern>], "reason": str}]}]}
+permissions is optional; the prompt lists the project's permission ceiling when it applies. The
+platform grants a request inside the delegated ceiling, sends anything beyond it to the human, and
+refuses what is off. Request only what a task needs.
 Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.
 Plan only work that produces new content. The platform runs peer review, your recommendation to the
 human and the final report as later steps: never plan a task that reviews or checks a teammate's
@@ -168,6 +172,12 @@ def fallback_visible(purpose: str, parsed: BaseModel | None) -> str:
 
 
 # ---- schemas -------------------------------------------------------------------------------------
+class PermissionRequest(BaseModel):
+    capability: str
+    scope: list[str] = Field(default_factory=list, max_length=20)
+    reason: str = ""
+
+
 class PlannedTask(BaseModel):
     key: str = Field(min_length=1, max_length=20)
     title: str = Field(min_length=1, max_length=200)
@@ -176,6 +186,7 @@ class PlannedTask(BaseModel):
     priority: Literal["low", "medium", "high"] = "medium"
     depends_on: list[str] = Field(default_factory=list)
     acceptance_criteria: list[str] = Field(default_factory=list)
+    permissions: list[PermissionRequest] = Field(default_factory=list, max_length=5)
 
 
 class Plan(BaseModel):

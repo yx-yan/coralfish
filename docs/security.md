@@ -18,7 +18,9 @@ network. This page describes what is enforced in code and what is not.
 | Action | Default |
 | --- | --- |
 | Read a file in the project workspace | automatic |
-| List, read or search the attached repository (read-only) | automatic for agents with the `repo.*` tools |
+| List, read or search the attached repository (read-only) | within the task's `repo.read` grant and the current ceiling (default: whole repository, delegated) |
+| A permission the manager requests beyond the delegated ceiling | **approval** (`grant`) |
+| A permission on a capability that is `off` or not available yet | **denied** |
 | Create a **new** draft note outside `documents/` | automatic |
 | Write to `documents/` (formal documents) | **approval** |
 | Overwrite any existing file | **approval** |
