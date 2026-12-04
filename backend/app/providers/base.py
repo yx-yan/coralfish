@@ -41,6 +41,8 @@ class StreamEvent:
     type: Literal["delta", "thinking", "done"]
     text: str = ""
     usage: Usage | None = None
+    # Vendor CLI session id (subscription adapters only), reported with "done".
+    session_id: str | None = None
 
 
 class ProviderError(Exception):
@@ -59,6 +61,30 @@ class ProviderNotConfigured(ProviderError):
             f"Provider '{provider}' has no API key configured. Add it to .env or switch the project to Mock mode.",
             retryable=False,
         )
+
+
+class GatewayBlocked(ProviderError):
+    """A subscription CLI call must not run (or must stop) for a reason a human has to resolve.
+
+    kind: "quota" (plan limit reached), "billing" (the call could cost extra or the billing route is
+    unconfirmed), "auth" (not signed in through the vendor's own tool) or "disabled" (the adapter is
+    not allowed in this deployment). Never retried automatically; the workflow pauses instead.
+    """
+
+    def __init__(
+        self,
+        kind: Literal["quota", "billing", "auth", "disabled"],
+        message: str,
+        *,
+        resets_at: int | None = None,
+        started: bool = False,
+        usage: Usage | None = None,
+    ):
+        super().__init__(message, retryable=False, usage=usage)
+        self.kind = kind
+        self.resets_at = resets_at
+        # True when a subprocess was already started (a model request may have been sent).
+        self.started = started
 
 
 class ModelProvider(Protocol):

@@ -1,6 +1,14 @@
 # Model providers
 
-## What is supported
+> **Subscription-first since 2026-12-04.** The main way to run agents is **Subscription mode**: the
+> vendors' official CLIs under your own login, through the Local Agent Gateway, with **Manual Chat**
+> as the no-cost fallback. See [provider-compatibility.md](provider-compatibility.md) for each
+> vendor's terms and test results, and [ADR 0007](decisions/0007-subscription-first-cli-gateway.md).
+>
+> This page covers the **optional Paid API mode** (off unless `RESEARCHOS_ALLOW_PAID_API=true`) and
+> the Mock provider. Nothing in ResearchOS needs a paid API.
+
+## Paid API providers (optional)
 
 | Provider id | Adapter | Auth | Status |
 | --- | --- | --- | --- |
@@ -64,31 +72,14 @@ cost is estimated only when both token counts and a price for the model exist in
 with Anthropic list prices and DeepSeek **peak** prices (cache-miss input), so DeepSeek estimates are
 an upper bound: off-peak is half price and cache hits are much cheaper.
 
-## Using existing subscriptions (research, December 2026)
+## Using existing subscriptions
 
-The goal was to reuse ChatGPT, Gemini and Claude subscriptions. Findings from the vendors' own
-documentation:
+Superseded: the first review (ADR 0004) looked only at third-party products and ruled subscriptions
+out. The re-review for personal local use, the adapters and the real test results are in
+[provider-compatibility.md](provider-compatibility.md).
 
-| Route | What the vendor documents | Decision |
-| --- | --- | --- |
-| Claude Pro/Max via Claude Code or the Claude Agent SDK | Third-party developers may not offer Claude.ai login or route requests through Free/Pro/Max plan credentials for their products, including agents built on the Agent SDK, unless approved; use API keys instead. | Not implemented. |
-| ChatGPT plan via Codex CLI / Codex SDK | Codex supports signing in with a ChatGPT plan for Codex itself, and recommends API-key authentication for programmatic workflows such as CI. | Not implemented. API key only. |
-| Google AI plan via Gemini CLI | Gemini CLI's terms state that accessing the services behind Gemini CLI from third-party software with Gemini CLI OAuth credentials is a violation. Headless mode is documented for the user's own scripting. | Not implemented. |
-
-Also out of scope by policy: browser cookies or session tokens, reverse-engineered web APIs, and
-any route that bypasses a vendor's authentication or plan limits.
-
-Sources:
-- Anthropic: [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview), [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
-- OpenAI: [Codex authentication](https://developers.openai.com/codex/auth)
-- Google: [Gemini CLI terms and privacy](https://geminicli.com/docs/resources/tos-privacy)
-
-**Future candidates** (only if the vendor documents the use case as supported): driving the
-official Codex CLI or Gemini CLI as a local subprocess under the user's own account for the user's
-own automation.
-
-**Important:** a chat subscription does not include API credit. Live mode is billed per token by
-each provider, separately from any subscription.
+**Important:** a chat subscription does not include API credit. Paid API mode is billed per token by
+each provider, separately from any subscription; Subscription mode never uses it.
 
 ## Adding a provider
 

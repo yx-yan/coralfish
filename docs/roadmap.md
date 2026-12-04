@@ -1,8 +1,31 @@
-# Roadmap
+# Roadmap and development plan
 
-Status as of v0.1.0. "Planned" means not implemented.
+"Planned" means not implemented. Since 2026-12-04 the project is **subscription-first**
+([ADR 0007](decisions/0007-subscription-first-cli-gateway.md)): the MVP must run end to end with no
+paid API key.
 
-## Done in v0.1
+## Subscription-first plan
+
+Priority order: prove CLI calls, message passing, task assignment, approval and resume first; polish
+the UI afterwards.
+
+| Step | Status |
+| --- | --- |
+| 1. Check local CLIs (install, version, login, flags) and vendor terms with real minimal tests | **Done** 2026-12-04: Claude Code verified; Codex and Gemini CLIs not installed; terms in `provider-compatibility.md` |
+| 2. Local Agent Gateway: detection, auth status, async subprocesses, prompt dispatch, stream parsing, structured responses, sessions, timeouts and cancellation, rate limits, permissions, error recovery | **Done** (`backend/app/gateway/`, `tests/test_gateway.py`) |
+| 3. Adapters: ClaudeCodeAdapter, CodexCLIAdapter, GeminiCLIAdapter | **Done**; Claude verified live, Codex unverified (not installed), Gemini disabled by policy |
+| 4. Modes: Subscription, Manual Chat, Mock; Paid API opt-in only | **Done** |
+| 5. Zero additional billing: no API fallback, API-key logins refused, extra usage stops, plan limits pause and resume, Unknown shown as Unknown | **Done** |
+| 6. Compliance table; adapters enabled only when allowed; Manual Chat fallback | **Done** |
+| 7. End-to-end MVP without a paid key: real multi-agent workflow on `claude -p` | **Done**: `scripts/verify_subscription.py --workflow` passed |
+| 8. Minimal UI: mode picker, Agent Gateway panel (status, probe, plan usage, consent), Manual inbox, per-agent CLI | **Done** |
+| 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | Planned: needs the CLI installed and signed in |
+| 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher via Manual Chat (Gemini) | Planned (works in tests with a fake CLI; needs step 9 for a real run) |
+| 11. Local Model Mode with Ollama | Planned |
+| 12. Re-evaluate Gemini CLI / Antigravity CLI when Google documents personal automation | Watching |
+| 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |
+
+## Done in v0.1 (before the subscription-first change)
 
 - Three default agents with editable name, handle, role, system prompt, provider, model, tools and
   output budget; custom agents.
@@ -23,8 +46,6 @@ Status as of v0.1.0. "Planned" means not implemented.
 
 ## Planned
 
-- **Verify OpenAI, Anthropic and Gemini live** (DeepSeek done 2026-12-04) and record the results in
-  `docs/providers.md`.
 - Parallel execution of independent tasks.
 - Multi-turn native tool calling (read a file, then act on it) behind the same policy gate.
 - Per-agent spending caps and per-provider rate limiting.
@@ -32,12 +53,14 @@ Status as of v0.1.0. "Planned" means not implemented.
 - Text extraction from PDF uploads for agent context.
 - Authentication and multi-user access control before any non-local deployment.
 - Alembic migrations.
-- Ollama preset and a local-model setup guide.
+- Ollama preset and a local-model setup guide (Local Model Mode).
+- Paid API adapters (optional extension): verify OpenAI, Anthropic and Gemini APIs live only if
+  someone wants that mode; DeepSeek was verified 2026-12-04.
 - Sandboxed code execution (container, no network, CPU/memory/time limits) behind approval.
 - User-defined workflow templates (possibly on LangGraph, see ADR 0001).
 - Export a workflow as a single Markdown/PDF bundle.
 
-## Candidates under policy review
+## Under policy review
 
-- Official CLI adapters (Codex CLI, Gemini CLI) under the user's own account, only if the vendor
-  documents that use as supported. See `docs/providers.md`.
+- Gemini CLI / Antigravity CLI under the user's own Google login: disabled until Google documents
+  that a personal app may start it. See `docs/provider-compatibility.md`.

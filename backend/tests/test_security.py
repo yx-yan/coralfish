@@ -166,13 +166,25 @@ def test_gitignore_excludes_secrets_and_local_data():
         assert not [t for t in tracked if t.endswith(".db")]
 
 
-async def test_live_mode_needs_consent_and_fails_safely_without_keys(h: Harness):
+async def test_paid_api_mode_is_off_by_default(h: Harness):
     pid = await h.project_id()
-    r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "live"})
-    assert r.status_code == 400 and "cloud" in r.json()["detail"]
     r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "live", "acknowledge_cloud": True})
-    assert r.status_code == 200 and r.json()["mode"] == "live"
-    wid = await start_goal(h, pid)
-    wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
-    assert wf["status"] == "failed" and "no API key" in wf["error"]
-    assert wf["iterations"] == 1  # not retried: missing configuration is not transient
+    assert r.status_code == 400 and "turned off" in r.json()["detail"]
+    r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "local"})
+    assert r.status_code == 400 and "planned" in r.json()["detail"]
+    settings = await h.get("/api/settings")
+    assert settings["allow_paid_api"] is False
+    assert {m["id"]: m["available"] for m in settings["modes"]}["live"] is False
+
+
+async def test_paid_api_mode_needs_opt_in_consent_and_fails_safely_without_keys(tmp_path):
+    async with Harness(tmp_path, RESEARCHOS_ALLOW_PAID_API="true") as h:
+        pid = await h.project_id()
+        r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "live"})
+        assert r.status_code == 400 and "cloud" in r.json()["detail"]
+        r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "live", "acknowledge_cloud": True})
+        assert r.status_code == 200 and r.json()["mode"] == "live"
+        wid = await start_goal(h, pid)
+        wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+        assert wf["status"] == "failed" and "no API key" in wf["error"]
+        assert wf["iterations"] == 1  # not retried: missing configuration is not transient

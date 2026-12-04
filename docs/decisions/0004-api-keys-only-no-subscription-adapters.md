@@ -1,6 +1,6 @@
 # ADR 0004: Official APIs with API keys only; no subscription or CLI adapters
 
-- Status: Accepted
+- Status: **Superseded** by [ADR 0007](0007-subscription-first-cli-gateway.md) (2026-12-04)
 - Date: 2026-12-04
 
 ## Context

@@ -7,6 +7,8 @@ import type {
   Approval,
   Dashboard,
   FileEntry,
+  GatewayStatus,
+  ManualRequest,
   MemoryItem,
   Message,
   Project,
@@ -38,6 +40,14 @@ export const useApprovals = scoped<Approval[]>("approvals", "/approvals");
 export const useFiles = scoped<FileEntry[]>("files", "/files");
 export const useActivity = scoped<ActivityEvent[]>("activity", "/activity");
 export const useDashboard = scoped<Dashboard>("dashboard", "/dashboard");
+export const useManual = scoped<ManualRequest[]>("manual", "/manual");
+
+export const useGateway = () =>
+  useQuery({
+    queryKey: ["gateway"],
+    queryFn: () => api.get<GatewayStatus>("/api/gateway"),
+    refetchInterval: 15000,
+  });
 
 export const useMemory = (pid: string, q: string, kind: string) =>
   useQuery({

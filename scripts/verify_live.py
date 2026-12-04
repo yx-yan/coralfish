@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Verify a real provider with real (billed) API calls.
+"""Verify a real provider with real (billed) API calls. OPTIONAL: ResearchOS never needs a paid API.
+
+For the subscription CLIs use scripts/verify_subscription.py instead.
 
     backend/.venv/bin/python scripts/verify_live.py                 # one short call (smoke test)
     backend/.venv/bin/python scripts/verify_live.py --workflow      # plus the full demo workflow, Live mode
@@ -60,7 +62,13 @@ async def workflow(settings_kwargs: dict) -> bool:
     from app.services.context import AppContext
 
     data = Path(tempfile.mkdtemp(prefix="researchos-live-"))
-    settings = Settings(**settings_kwargs, RESEARCHOS_DATA_DIR=str(data), RESEARCHOS_MOCK_DELAY_MS="0")
+    # This script is the explicit, human-run paid API check, so it turns the optional API mode on.
+    settings = Settings(
+        **settings_kwargs,
+        RESEARCHOS_DATA_DIR=str(data),
+        RESEARCHOS_MOCK_DELAY_MS="0",
+        RESEARCHOS_ALLOW_PAID_API="true",
+    )
     ctx = AppContext(settings)
     await ctx.startup()
     try:

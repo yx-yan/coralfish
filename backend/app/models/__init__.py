@@ -36,8 +36,10 @@ class Project(Timestamped, Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("prj"))
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str] = mapped_column(Text, default="")
-    # "mock" routes every call to the simulated provider; "live" uses each agent's configured provider.
-    mode: Mapped[str] = mapped_column(String(10), default="mock")
+    # mock: simulated provider. subscription: each agent's official CLI under the user's own login.
+    # manual: the human relays prompts through the vendors' web apps. live: paid API (optional, off by
+    # default). local: planned (Ollama).
+    mode: Mapped[str] = mapped_column(String(20), default="mock")
     live_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
@@ -54,6 +56,11 @@ class Agent(Timestamped, Base):
     title: Mapped[str] = mapped_column(String(80), default="")
     description: Mapped[str] = mapped_column(Text, default="")
     system_prompt: Mapped[str] = mapped_column(Text, default="")
+    # Subscription Mode: claude_code | codex_cli | gemini_cli | manual (None = default for the role).
+    cli: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Model alias passed to the CLI (e.g. "sonnet"); None = the CLI's own default.
+    cli_model: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # Paid API mode only.
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(80))
     tools: Mapped[list[str]] = mapped_column(JSON, default=list)
@@ -208,4 +215,35 @@ class ModelCall(Base):
     tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    # simulated | subscription | manual | api. Subscription and manual calls cost nothing extra.
+    billing: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Vendor CLI session id, when the CLI reported one.
+    session_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ManualRequest(Timestamped, Base):
+    """A prompt the human copies into a vendor's web app, and the reply they import back.
+
+    pending -> answered (reply imported) -> consumed (the engine parsed it and moved on)
+    answered -> invalid (reply had no valid JSON block; a new pending request replaces it)
+    pending -> cancelled (workflow cancelled)
+    """
+
+    __tablename__ = "manual_requests"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("man"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(30))
+    kind: Mapped[str] = mapped_column(String(20), default="chat")  # message kind of the eventual reply
+    target: Mapped[str] = mapped_column(String(80), default="")  # suggested web app
+    reason: Mapped[str] = mapped_column(Text, default="")  # why this call is manual
+    prompt: Mapped[str] = mapped_column(Text)  # complete text to copy
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # chat continuation
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String, nullable=True)

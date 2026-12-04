@@ -13,15 +13,20 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.routes import install_error_handlers, router
 from app.config import Settings
+from app.gateway import AgentGateway
 from app.logging_setup import install_redaction
 from app.providers.base import ModelProvider
 from app.services.context import AppContext
 
 
-def create_app(settings: Settings | None = None, provider_overrides: dict[str, ModelProvider] | None = None):
+def create_app(
+    settings: Settings | None = None,
+    provider_overrides: dict[str, ModelProvider] | None = None,
+    gateway: AgentGateway | None = None,
+):
     settings = settings or Settings()
     install_redaction(settings.secret_values())
-    ctx = AppContext(settings, provider_overrides)
+    ctx = AppContext(settings, provider_overrides, gateway)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

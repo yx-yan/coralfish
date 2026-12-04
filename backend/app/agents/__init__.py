@@ -1,12 +1,23 @@
-"""Default team. Roles are orchestration concepts; provider and model are plain, editable settings.
+"""Default team. Roles are orchestration concepts; CLI, provider and model are plain, editable settings.
 
-All three default to DeepSeek (one key, low cost). Any agent can be switched to OpenAI, Anthropic,
-Gemini or another OpenAI-compatible endpoint on the Agents page.
+Subscription Mode (the main mode) uses `cli` and `cli_model`: each agent runs on one vendor's official
+CLI under the user's own subscription. The default team spreads the work across vendors so agents
+really hand work to each other; an agent whose CLI is not enabled gets a Manual Chat prompt instead.
+`provider` and `model` are only used by the optional paid API mode.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+CLI_CHOICES = ("claude_code", "codex_cli", "gemini_cli", "manual")
+# For agents created before the `cli` column existed.
+DEFAULT_CLI_BY_ROLE = {"manager": "claude_code", "researcher": "gemini_cli", "reviewer": "codex_cli"}
+
+
+def effective_cli(cli: str | None, role: str) -> str:
+    return cli or DEFAULT_CLI_BY_ROLE.get(role, "claude_code")
+
 
 DEFAULT_TOOLS = ["workspace.read_file", "workspace.write_note", "workspace.write_file"]
 
@@ -23,6 +34,8 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "teammate whose role fits best, keep the discussion focused, and summarise results. Any "
             "decision that changes the research direction goes to the human for approval. Be concise."
         ),
+        "cli": "claude_code",
+        "cli_model": "sonnet",
         "provider": "deepseek",
         "model": "deepseek-v4-pro",
         "color": "indigo",
@@ -41,6 +54,8 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "citations or results. If you cannot verify a source, say so and give a search query instead. "
             "Mark every claim as verified or unverified."
         ),
+        "cli": "gemini_cli",
+        "cli_model": None,
         "provider": "deepseek",
         "model": "deepseek-flash",
         "color": "emerald",
@@ -58,6 +73,8 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "code, design experiments and critically review your teammates' work. Point out errors and "
             "unstated assumptions directly. Use LaTeX for maths."
         ),
+        "cli": "codex_cli",
+        "cli_model": None,
         "provider": "deepseek",
         "model": "deepseek-v4-pro",
         "color": "amber",

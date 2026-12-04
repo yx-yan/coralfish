@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, RotateCcw, Square } from "lucide-react";
+import { ClipboardPaste, Pause, Play, RotateCcw, Square } from "lucide-react";
+import { Link } from "react-router";
 import { api, p } from "@/lib/api";
 import type { Workflow } from "@/lib/types";
 import { humanize } from "@/lib/utils";
@@ -37,6 +38,13 @@ export function WorkflowBar({ pid, wf }: { pid: string; wf: Workflow }) {
           <Button size="sm" onClick={() => act.mutate("resume")}>
             <Play className="h-3 w-3" /> Resume
           </Button>
+        )}
+        {wf.status === "waiting_input" && (
+          <Link to={`/p/${pid}/manual`}>
+            <Button size="sm" variant="primary">
+              <ClipboardPaste className="h-3 w-3" /> Open Manual inbox
+            </Button>
+          </Link>
         )}
         {wf.status === "failed" && (
           <Button size="sm" onClick={() => act.mutate("retry")}>

@@ -9,7 +9,8 @@ import { ErrorNote, PageHeader, Section } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useSettings } from "@/lib/queries";
-import type { Limits, Project } from "@/lib/types";
+import { GatewayPanel } from "@/components/GatewayPanel";
+import type { Limits, Mode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const LIMIT_LABELS: Record<keyof Limits, string> = {
@@ -19,6 +20,14 @@ const LIMIT_LABELS: Record<keyof Limits, string> = {
   timeout_s: "Execution timeout (seconds)",
   retry_limit: "Retries per failed call",
   max_revisions: "Max re-plans",
+};
+
+const MODE_TEXT: Record<Mode, string> = {
+  subscription: "Each agent runs on an official CLI under your own subscription login. No API key.",
+  manual: "You copy prompts into the ChatGPT, Claude or Gemini web apps and import the answers.",
+  mock: "Free and offline. Replies are labelled as simulated.",
+  local: "Ollama on this machine. Planned for a later version.",
+  live: "Optional extension, off by default: API keys, billed per token.",
 };
 
 export function SettingsPage() {
@@ -60,45 +69,40 @@ function SettingsForm() {
         <Section title="Model mode">
           <div className="space-y-3 p-4 text-sm">
             <div className="grid gap-2 sm:grid-cols-2">
-              {(["mock", "live"] as const).map((m) => (
+              {settings.modes.map((m) => (
                 <button
-                  key={m}
+                  key={m.id}
                   type="button"
-                  onClick={() => m === "mock" && patch.mutate({ mode: "mock" })}
+                  disabled={!m.available}
+                  onClick={() => m.id !== "live" && patch.mutate({ mode: m.id })}
                   className={cn(
-                    "rounded-lg border p-3 text-left",
-                    project.mode === m
+                    "rounded-lg border p-3 text-left disabled:cursor-not-allowed disabled:opacity-50",
+                    project.mode === m.id
                       ? "border-indigo-500 ring-2 ring-indigo-500/20"
                       : "border-zinc-200 dark:border-zinc-800",
                   )}
-                  aria-pressed={project.mode === m}
+                  aria-pressed={project.mode === m.id}
                 >
-                  <div className="font-medium">{m === "mock" ? "Mock (simulated)" : "Live (API)"}</div>
-                  <div className="mt-0.5 text-xs text-zinc-500">
-                    {m === "mock"
-                      ? "Free and offline. Replies are labelled as simulated."
-                      : "Each agent calls its configured provider with your API key."}
-                  </div>
+                  <div className="font-medium">{m.label}</div>
+                  <div className="mt-0.5 text-xs text-zinc-500">{MODE_TEXT[m.id]}</div>
                 </button>
               ))}
             </div>
-            {!live && (
+            {settings.allow_paid_api && !live && (
               <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
-                <p className="font-medium">Before switching to Live mode</p>
+                <p className="font-medium">Before switching to Paid API mode (optional)</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4">
                   <li>
                     Prompts, agent context, project memory and referenced files are sent to third-party cloud
                     model providers and leave this machine.
                   </li>
                   <li>
-                    API usage is billed per token by each provider. Chat subscriptions do not include API
-                    credit.
+                    API usage is billed per token by each provider, separately from any chat subscription.
                   </li>
-                  <li>Execution limits below stop a workflow safely when reached.</li>
                 </ul>
                 <label className="mt-2 flex items-center gap-2">
                   <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /> I
-                  understand that content will be sent to cloud providers.
+                  understand that content will be sent to cloud providers and billed per token.
                 </label>
                 <Button
                   className="mt-2"
@@ -107,7 +111,7 @@ function SettingsForm() {
                   disabled={!ack}
                   onClick={() => patch.mutate({ mode: "live", acknowledge_cloud: true })}
                 >
-                  Switch to Live mode
+                  Switch to Paid API mode
                 </Button>
               </div>
             )}
@@ -115,26 +119,30 @@ function SettingsForm() {
           </div>
         </Section>
 
-        <Section title="Providers">
-          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-            {settings.providers.map((pr) => (
-              <li key={pr.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                {pr.configured ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                ) : (
-                  <CircleSlash className="h-4 w-4 text-zinc-400" />
-                )}
-                <span className="flex-1">{pr.label}</span>
-                <Badge tone={pr.configured ? "emerald" : "zinc"}>
-                  {pr.configured ? "Configured" : "No key"}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-          <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
-            Keys are read from the server's <code>.env</code> file and are never sent to the browser.
-          </p>
-        </Section>
+        <GatewayPanel />
+
+        {settings.allow_paid_api && (
+          <Section title="Paid API providers (optional)">
+            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              {settings.providers.map((pr) => (
+                <li key={pr.id} className="flex items-center gap-2 px-4 py-2 text-sm">
+                  {pr.configured ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <CircleSlash className="h-4 w-4 text-zinc-400" />
+                  )}
+                  <span className="flex-1">{pr.label}</span>
+                  <Badge tone={pr.configured ? "emerald" : "zinc"}>
+                    {pr.configured ? "Configured" : "No key"}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+            <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+              Keys are read from the server's <code>.env</code> file and are never sent to the browser.
+            </p>
+          </Section>
+        )}
 
         <Section title="Execution limits (new workflows)">
           <form

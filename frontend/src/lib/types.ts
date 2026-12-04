@@ -7,11 +7,14 @@ export type Limits = {
   max_revisions: number;
 };
 
+export type Mode = "subscription" | "manual" | "mock" | "live" | "local";
+export type CliId = "claude_code" | "codex_cli" | "gemini_cli" | "manual";
+
 export type Project = {
   id: string;
   name: string;
   description: string;
-  mode: "mock" | "live";
+  mode: Mode;
   live_acknowledged: boolean;
   limits: Limits;
   created_at: string;
@@ -26,6 +29,8 @@ export type Agent = {
   title: string;
   description: string;
   system_prompt: string;
+  cli: CliId;
+  cli_model: string | null;
   provider: string;
   model: string;
   tools: string[];
@@ -37,7 +42,8 @@ export type Agent = {
   status: "idle" | "working";
 };
 
-export type WorkflowStatus = "running" | "waiting_approval" | "paused" | "completed" | "failed" | "cancelled";
+export type WorkflowStatus =
+  "running" | "waiting_approval" | "waiting_input" | "paused" | "completed" | "failed" | "cancelled";
 
 export type Workflow = {
   id: string;
@@ -189,7 +195,87 @@ export type Dashboard = {
 
 export type ProviderStatus = { id: string; label: string; configured: boolean };
 
+export type ManualRequest = {
+  id: string;
+  workflow_id: string | null;
+  task_id: string | null;
+  agent_id: string | null;
+  purpose: string;
+  target: string;
+  reason: string;
+  prompt: string;
+  status: "pending" | "answered" | "consumed" | "invalid" | "cancelled";
+  reply: string | null;
+  error: string | null;
+  message_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type QuotaWindow = { utilization: number | null; resets_at: number | null; status: string | null };
+
+export type GatewayAdapter = {
+  id: Exclude<CliId, "manual">;
+  label: string;
+  web_app: string;
+  installed: boolean;
+  path: string | null;
+  version: string | null;
+  auth: {
+    logged_in: boolean | null;
+    method: string | null;
+    billing: "subscription" | "api" | "unknown";
+    detail: string;
+  };
+  compliance: {
+    verdict: "allowed" | "unconfirmed" | "not_allowed";
+    summary: string;
+    sources: string[];
+    checked_on: string;
+  };
+  probe: { ok: boolean; at: number; version: string | null; detail: string } | null;
+  quota: {
+    status: string | null;
+    resets_at: number | null;
+    window: string | null;
+    overage_status: string | null;
+    using_overage: boolean | null;
+    windows: Record<string, QuotaWindow>;
+    recorded_at: number | null;
+  } | null;
+  billing_confirmed: boolean;
+  extra_usage_acknowledged: boolean;
+  enabled: boolean;
+  reason: string;
+};
+
+export type GatewayStatus = {
+  deployment: "personal" | "shared";
+  adapters: GatewayAdapter[];
+  sessions: {
+    active: {
+      adapter: string;
+      pid: number;
+      model: string | null;
+      session_id: string | null;
+      started: number;
+    }[];
+    recent: {
+      adapter: string;
+      ok: boolean;
+      seconds: number;
+      session_id: string | null;
+      error: string | null;
+      finished: number;
+    }[];
+  };
+};
+
 export type AppSettings = {
+  modes: { id: Mode; label: string; available: boolean }[];
+  allow_paid_api: boolean;
+  deployment: "personal" | "shared";
+  cli_choices: CliId[];
   providers: ProviderStatus[];
   tools: { name: string; description: string; risk: string }[];
   shell_enabled: boolean;

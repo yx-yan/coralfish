@@ -32,7 +32,18 @@ class Settings(BaseSettings):
     frontend_dist: Path = Field(default=REPO_ROOT / "frontend" / "dist", alias="RESEARCHOS_FRONTEND_DIST")
 
     # --- model access ---------------------------------------------------------------------------
-    default_mode: Literal["mock", "live"] = Field(default="mock", alias="RESEARCHOS_DEFAULT_MODE")
+    # Modes: mock | subscription | manual | live (paid API, off unless allow_paid_api) | local (planned).
+    default_mode: Literal["mock", "subscription", "manual", "live"] = Field(
+        default="mock", alias="RESEARCHOS_DEFAULT_MODE"
+    )
+    # Paid, per-token API access is an optional extension. It is never needed and never used as a fallback.
+    allow_paid_api: bool = Field(default=False, alias="RESEARCHOS_ALLOW_PAID_API")
+    # "personal": one person on their own machine (loopback only). Anything else disables subscription CLIs.
+    deployment: Literal["personal", "shared"] = Field(default="personal", alias="RESEARCHOS_DEPLOYMENT")
+    # Optional explicit paths to the vendor CLIs (default: found on PATH).
+    claude_bin: str | None = Field(default=None, alias="RESEARCHOS_CLAUDE_BIN")
+    codex_bin: str | None = Field(default=None, alias="RESEARCHOS_CODEX_BIN")
+    gemini_bin: str | None = Field(default=None, alias="RESEARCHOS_GEMINI_BIN")
     mock_delay_ms: int = Field(default=12, alias="RESEARCHOS_MOCK_DELAY_MS")
     # Total time allowed for one model call, and the longest silence (no answer or reasoning data).
     provider_timeout_s: float = Field(default=900.0, alias="RESEARCHOS_PROVIDER_TIMEOUT_S")

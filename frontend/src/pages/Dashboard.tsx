@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { AgentAvatar } from "@/components/agent";
+import { AgentAvatar, engineLabel } from "@/components/agent";
 import { TASK_COLUMNS, WorkflowStatusBadge } from "@/components/status";
 import { Empty, PageHeader, Section } from "@/components/ui/page";
 import { usePid, useProject } from "@/lib/project";
@@ -161,9 +161,7 @@ export function DashboardPage() {
                   <AgentAvatar agent={a} />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">{a.name}</div>
-                    <div className="text-[11px] text-zinc-500">
-                      {project?.mode === "mock" ? "Mock provider (simulated)" : `${a.provider} · ${a.model}`}
-                    </div>
+                    <div className="text-[11px] text-zinc-500">{engineLabel(a, project?.mode)}</div>
                   </div>
                   <span className="text-xs text-zinc-500">{a.status === "working" ? "Working" : "Idle"}</span>
                 </li>

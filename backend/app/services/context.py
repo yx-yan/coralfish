@@ -14,6 +14,7 @@ from app.agents import DEFAULT_AGENTS, DEFAULT_TOOLS, DEMO_CONTEXT
 from app.config import Settings
 from app.db import Database
 from app.events import EventBus
+from app.gateway import AgentGateway
 from app.memory import MemoryStore
 from app.models import ActivityEvent, Agent, Project
 from app.providers.base import ModelProvider
@@ -48,7 +49,12 @@ def normalize_limits(limits: dict[str, Any]) -> dict[str, Any]:
 
 
 class AppContext:
-    def __init__(self, settings: Settings, provider_overrides: dict[str, ModelProvider] | None = None):
+    def __init__(
+        self,
+        settings: Settings,
+        provider_overrides: dict[str, ModelProvider] | None = None,
+        gateway: AgentGateway | None = None,
+    ):
         from app.orchestration.engine import Engine
 
         self.settings = settings
@@ -56,7 +62,8 @@ class AppContext:
         self.db = Database(settings.db_path)
         self.db.create_all()
         self.bus = EventBus()
-        self.providers = ProviderRegistry(settings, provider_overrides)
+        self.providers = ProviderRegistry(settings, provider_overrides, gateway)
+        self.gateway = self.providers.gateway
         self.memory = MemoryStore()
         self.policy = ToolPolicy()
         self.tools = ToolExecutor(self.policy)
@@ -118,7 +125,10 @@ class AppContext:
 
     # ---- projects ----------------------------------------------------------------------------
     def create_project(self, s: Session, name: str, description: str = "", context: str = "") -> Project:
-        p = Project(name=name, description=description, mode="mock", limits=dict(DEFAULT_LIMITS))
+        mode = self.settings.default_mode
+        if mode == "live" and not self.settings.allow_paid_api:
+            mode = "mock"  # never start in a paid mode that is turned off
+        p = Project(name=name, description=description, mode=mode, limits=dict(DEFAULT_LIMITS))
         s.add(p)
         s.flush()
         for i, spec in enumerate(DEFAULT_AGENTS):

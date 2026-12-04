@@ -11,8 +11,20 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from app.agents import CLI_CHOICES
 from app.memory import KINDS, STATUSES
-from app.models import ActivityEvent, Agent, Approval, MemoryItem, Message, ModelCall, Project, Task, Workflow
+from app.models import (
+    ActivityEvent,
+    Agent,
+    Approval,
+    ManualRequest,
+    MemoryItem,
+    Message,
+    ModelCall,
+    Project,
+    Task,
+    Workflow,
+)
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
@@ -52,6 +64,16 @@ def health() -> dict[str, str]:
 @router.get("/settings")
 def settings(ctx: Ctx) -> dict[str, Any]:
     return {
+        "modes": [
+            {"id": "subscription", "label": "Subscription", "available": True},
+            {"id": "manual", "label": "Manual Chat", "available": True},
+            {"id": "mock", "label": "Mock", "available": True},
+            {"id": "local", "label": "Local Model (planned)", "available": False},
+            {"id": "live", "label": "Paid API (optional)", "available": ctx.settings.allow_paid_api},
+        ],
+        "allow_paid_api": ctx.settings.allow_paid_api,
+        "deployment": ctx.gateway.deployment,
+        "cli_choices": list(CLI_CHOICES),
         "providers": ctx.providers.status(),
         "tools": [{"name": t.name, "description": t.description, "risk": t.risk} for t in TOOLS.values()],
         "shell_enabled": False,
@@ -71,7 +93,7 @@ class ProjectCreate(BaseModel):
 class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    mode: Literal["mock", "live"] | None = None
+    mode: Literal["mock", "subscription", "manual", "live", "local"] | None = None
     acknowledge_cloud: bool = False
     limits: dict[str, float] | None = None
 
@@ -103,6 +125,14 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             p.name = body.name
         if body.description is not None:
             p.description = body.description
+        if body.mode == "local":
+            raise HTTPException(400, "Local Model Mode (Ollama) is planned and not available yet.")
+        if body.mode == "live" and not ctx.settings.allow_paid_api:
+            raise HTTPException(
+                400,
+                "Paid API mode is turned off. ResearchOS never needs a paid API; set "
+                "RESEARCHOS_ALLOW_PAID_API=true only if you want this optional extension.",
+            )
         if body.mode == "live" and p.mode != "live":
             if not (body.acknowledge_cloud or p.live_acknowledged):
                 raise HTTPException(
@@ -136,7 +166,9 @@ def dashboard(pid: str, ctx: Ctx) -> dict[str, Any]:
         costs = [c.cost_usd for c in real if c.ok]
         by_provider: dict[str, dict[str, Any]] = {}
         for c in calls:
-            b = by_provider.setdefault(c.provider, {"provider": c.provider, "calls": 0, "failed": 0})
+            b = by_provider.setdefault(
+                c.provider, {"provider": c.provider, "billing": c.billing, "calls": 0, "failed": 0}
+            )
             b["calls"] += 1
             b["failed"] += 0 if c.ok else 1
         pending = s.scalar(
@@ -170,6 +202,8 @@ class AgentBody(BaseModel):
     title: str | None = Field(default=None, max_length=80)
     description: str | None = Field(default=None, max_length=2000)
     system_prompt: str | None = Field(default=None, max_length=20000)
+    cli: Literal["claude_code", "codex_cli", "gemini_cli", "manual"] | None = None
+    cli_model: str | None = Field(default=None, max_length=80)
     provider: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=80)
     tools: list[str] | None = None
@@ -191,6 +225,10 @@ def _apply_agent(ctx: AppContext, s: Any, a: Agent, body: AgentBody) -> None:
         data["handle"] = h
     if "provider" in data and data["provider"] not in {p["id"] for p in ctx.providers.status()}:
         raise HTTPException(400, f"Unknown provider '{data['provider']}'.")
+    if "cli_model" in data:
+        data["cli_model"] = (data["cli_model"] or "").strip() or None
+        if data["cli_model"] and not re.fullmatch(r"[A-Za-z0-9._:\-\[\]]{1,80}", data["cli_model"]):
+            raise HTTPException(400, "CLI model must be a model alias or id (letters, digits, . _ : - [ ]).")
     if "tools" in data:
         bad = [t for t in data["tools"] if t not in TOOLS or TOOLS[t].risk == "disabled"]
         if bad:
@@ -288,6 +326,27 @@ def get_workflow(pid: str, wid: str, ctx: Ctx) -> dict[str, Any]:
 async def workflow_action(pid: str, wid: str, action: Literal["pause", "resume", "cancel", "retry"], ctx: Ctx):
     getattr(ctx.engine, action)(pid, wid)
     return get_workflow(pid, wid, ctx)
+
+
+# ---- Manual Chat -------------------------------------------------------------------------------
+class ManualReply(BaseModel):
+    reply: str = Field(min_length=1, max_length=200_000)
+
+
+@router.get("/projects/{pid}/manual")
+def list_manual(pid: str, ctx: Ctx, status: str | None = None) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        stmt = select(ManualRequest).where(ManualRequest.project_id == pid)
+        if status:
+            stmt = stmt.where(ManualRequest.status == status)
+        return [serialize.manual_request(m) for m in s.scalars(stmt.order_by(ManualRequest.created_at.desc()))]
+
+
+@router.post("/projects/{pid}/manual/{mid}/reply")
+async def manual_reply(pid: str, mid: str, body: ManualReply, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    return ctx.engine.import_manual(pid, mid, body.reply)
 
 
 class LimitsBody(BaseModel):
@@ -513,3 +572,33 @@ def install_error_handlers(app) -> None:
     @app.exception_handler(WorkspaceError)
     async def _ws(_, exc: WorkspaceError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+
+# ---- Agent Gateway (subscription CLIs) ---------------------------------------------------------
+GatewayId = Literal["claude_code", "codex_cli", "gemini_cli"]
+
+
+@router.get("/gateway")
+async def gateway_status(ctx: Ctx, refresh: bool = False) -> dict[str, Any]:
+    return {
+        "deployment": ctx.gateway.deployment,
+        "adapters": await ctx.gateway.status(force=refresh),
+        "sessions": ctx.gateway.session_view(),
+    }
+
+
+@router.post("/gateway/{adapter_id}/probe")
+async def gateway_probe(adapter_id: GatewayId, ctx: Ctx) -> dict[str, Any]:
+    """Runs ONE real minimal call through the vendor CLI (uses a little of the plan). Human-initiated."""
+    result = await ctx.gateway.probe(adapter_id)
+    return {"result": result, "adapters": await ctx.gateway.status()}
+
+
+class ExtraUsageBody(BaseModel):
+    acknowledged: bool
+
+
+@router.post("/gateway/{adapter_id}/extra-usage")
+async def gateway_extra_usage(adapter_id: GatewayId, body: ExtraUsageBody, ctx: Ctx) -> dict[str, Any]:
+    ctx.gateway.acknowledge_extra_usage(adapter_id, body.acknowledged)
+    return {"adapters": await ctx.gateway.status()}

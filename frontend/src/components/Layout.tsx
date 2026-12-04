@@ -3,6 +3,7 @@ import {
   Bot,
   Brain,
   CheckCircle2,
+  ClipboardPaste,
   FolderOpen,
   KanbanSquare,
   LayoutDashboard,
@@ -17,7 +18,8 @@ import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import { usePid, useProject } from "@/lib/project";
-import { useApprovals, useProjects } from "@/lib/queries";
+import { useApprovals, useManual, useProjects } from "@/lib/queries";
+import type { Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Select } from "./ui/field";
 
@@ -26,6 +28,7 @@ const NAV = [
   { to: "chat", label: "Group Chat", icon: MessagesSquare },
   { to: "tasks", label: "Tasks", icon: KanbanSquare },
   { to: "approvals", label: "Approvals", icon: CheckCircle2 },
+  { to: "manual", label: "Manual inbox", icon: ClipboardPaste },
   { to: "agents", label: "Agents", icon: Bot },
   { to: "files", label: "Files", icon: FolderOpen },
   { to: "memory", label: "Memory", icon: Brain },
@@ -51,6 +54,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { data: projects } = useProjects();
   const { data: approvals } = useApprovals(pid);
   const pending = approvals?.filter((a) => a.status === "pending").length ?? 0;
+  const { data: manual } = useManual(pid);
+  const manualPending = manual?.filter((m) => m.status === "pending").length ?? 0;
   const { dark, toggle } = useTheme();
   const section = location.pathname.split("/")[3] ?? "chat";
 
@@ -96,6 +101,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Icon className="h-4 w-4" />
             <span className="flex-1">{label}</span>
+            {to === "manual" && manualPending > 0 && (
+              <span
+                className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-semibold text-white"
+                data-testid="manual-count"
+              >
+                {manualPending}
+              </span>
+            )}
             {to === "approvals" && pending > 0 && (
               <span
                 className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-semibold text-white"
@@ -129,26 +142,45 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+const BANNER: Record<Mode, { title: string; text: string; cls: string }> = {
+  subscription: {
+    title: "Subscription mode",
+    text: "Agents run on the official CLIs you signed in to. No API key; stops instead of incurring extra charges.",
+    cls: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300",
+  },
+  manual: {
+    title: "Manual Chat mode",
+    text: "You relay each prompt through the official web apps and import the answers (Manual inbox).",
+    cls: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300",
+  },
+  mock: {
+    title: "Mock mode",
+    text: "Every agent reply is simulated. No model is called and no account is needed.",
+    cls: "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300",
+  },
+  live: {
+    title: "Paid API mode",
+    text: "Optional extension: prompts go to the configured API providers and are billed per token.",
+    cls: "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300",
+  },
+  local: {
+    title: "Local Model mode",
+    text: "Planned (Ollama).",
+    cls: "border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300",
+  },
+};
+
 function ModeBanner({ connected }: { connected: boolean }) {
   const project = useProject();
   if (!project) return null;
-  const live = project.mode === "live";
+  const b = BANNER[project.mode] ?? BANNER.mock;
   return (
     <div
-      className={cn(
-        "flex items-center gap-2 border-b px-4 py-1.5 text-xs sm:px-6",
-        live
-          ? "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300"
-          : "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300",
-      )}
+      className={cn("flex items-center gap-2 border-b px-4 py-1.5 text-xs sm:px-6", b.cls)}
       data-testid="mode-banner"
     >
-      <span className="font-semibold">{live ? "Live mode" : "Mock mode"}</span>
-      <span className="hidden truncate sm:inline">
-        {live
-          ? "Prompts and referenced project content are sent to the configured cloud model providers."
-          : "Every agent reply is simulated. No model is called and no API key is needed."}
-      </span>
+      <span className="font-semibold">{b.title}</span>
+      <span className="hidden truncate sm:inline">{b.text}</span>
       <span
         className="ml-auto inline-flex items-center gap-1.5"
         title={connected ? "Live updates connected" : "Reconnecting"}

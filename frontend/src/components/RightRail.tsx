@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useAgentMap, useProject } from "@/lib/project";
 import { useActivity, useAgents, useApprovals, useTasks } from "@/lib/queries";
 import { timeAgo } from "@/lib/utils";
-import { AgentAvatar, PROVIDER_LABEL } from "./agent";
+import { AgentAvatar, engineLabel } from "./agent";
 import { TaskStatusBadge } from "./status";
 import { Empty } from "./ui/page";
 
@@ -28,7 +28,7 @@ export function RightRail({ pid }: { pid: string }) {
   const { data: approvals } = useApprovals(pid);
   const { data: activity } = useActivity(pid);
   const byId = useAgentMap(pid);
-  const mock = useProject()?.mode === "mock";
+  const mode = useProject()?.mode;
   const active = (tasks ?? []).filter((t) =>
     ["in_progress", "waiting_approval", "pending", "blocked"].includes(t.status),
   );
@@ -46,10 +46,7 @@ export function RightRail({ pid }: { pid: string }) {
               <AgentAvatar agent={a} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{a.name}</div>
-                <div className="truncate text-[11px] text-zinc-500">
-                  {mock ? "Simulated · " : ""}
-                  {PROVIDER_LABEL[a.provider] ?? a.provider} · {a.model}
-                </div>
+                <div className="truncate text-[11px] text-zinc-500">{engineLabel(a, mode)}</div>
               </div>
               <span
                 className={

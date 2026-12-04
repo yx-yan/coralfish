@@ -19,9 +19,13 @@ ask you before anything important happens: writing a formal document, overwritin
 committing to a research direction. Your decision is stored, and the workflow resumes, re-plans or
 closes accordingly, even after a server restart.
 
-Each agent can run on a different model provider: DeepSeek (the default team), OpenAI, Anthropic,
-Google Gemini, or any OpenAI-compatible endpoint. A built-in **Mock mode** runs the whole workflow with no API key, so
-anyone can try it for free.
+**Subscription-first: no API key needed.** Agents run on the official CLIs of the AI subscriptions
+you already pay for (Claude Code today; Codex CLI ready to verify), started on your own machine
+under the login you created with each CLI. A local **Agent Gateway** detects the CLIs, checks how
+each call would be billed and stops before anything costs extra. Any agent whose CLI is not
+available falls back to **Manual Chat**: you paste its prompt into the ChatGPT, Claude or Gemini web
+app and import the answer, and the workflow continues. A **Mock mode** runs everything offline, and
+paid APIs are an optional extension that is off by default.
 
 The first use case is academic research, but nothing in the engine is specific to a field.
 
@@ -34,6 +38,18 @@ shared project state (tasks, files, memory, decisions) that every agent works fr
 approval gate, enforced by the backend, in front of every consequential action.
 
 ## Key features
+
+- **Subscription mode.** Each agent is assigned an official CLI (`claude -p`, `codex exec`,
+  `gemini`) and a model alias. The gateway runs it as an async subprocess (argv list, prompt on stdin,
+  empty temp folder, API keys stripped from its environment), parses the CLI's own JSON event stream,
+  and shows sign-in, plan usage (or **Unknown**), extra-usage state, a verification probe and running
+  sessions in Settings.
+- **Zero additional billing.** Never switches to a paid API, refuses API-key logins, stops the moment
+  extra paid usage is in use, and pauses the workflow (state saved) when a plan limit is reached,
+  until you resume after the reset.
+- **Manual Chat mode.** Prompts land in a Manual inbox; you relay them through the official web apps
+  and import the answers, which drive the same tasks, reviews and approvals. No scraping, cookies or
+  browser automation.
 
 - **Multi-agent group chat.** Streaming replies, @mentions, automatic hand-off by the manager,
   Markdown, code and LaTeX, timestamps and agent identity on every message.
@@ -71,7 +87,11 @@ flowchart LR
   API -- SSE --> UI
   API --> ENG["Workflow engine<br/>(persisted state machine)"]
   ENG --> POL["Tool policy<br/>+ approval gate"] --> WS[("Project workspace")]
-  ENG --> REG["Provider registry"] --> P["Mock · DeepSeek · OpenAI<br/>Anthropic · Gemini · OpenAI-compatible"]
+  ENG --> REG["Router<br/>(mode)"]
+  REG --> GW["Local Agent Gateway"] --> CLI["claude -p · codex exec<br/>(your own login)"]
+  REG --> MAN["Manual inbox"] -.-> WEB["ChatGPT / Claude / Gemini<br/>web apps"]
+  REG --> MOCK["Mock"]
+  REG -.-> API["Paid APIs<br/>(optional, off)"]
   ENG --> DB[("SQLite: tasks, approvals,<br/>messages, memory, usage")]
 ```
 
@@ -96,7 +116,7 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
 | Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 |
 | Storage | SQLite (WAL) and a folder per project |
 | Real time | Server-Sent Events |
-| Providers | official `openai` (also for DeepSeek and compatible APIs), `anthropic` and `google-genai` SDKs |
+| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
 | Testing | Pytest, Vitest, Testing Library, Playwright |
 | Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose |
 
@@ -122,7 +142,8 @@ scripts/dev.sh     # API on 127.0.0.1:8000, web app on http://127.0.0.1:5173
 
 ## Demo mode
 
-Every project starts in **Mock mode**: no API key, no network calls, no cost. The Mock provider
+New projects start in **Mock mode** (change with `RESEARCHOS_DEFAULT_MODE`): no account, no network
+calls, no cost. The Mock provider
 returns deterministic, clearly labelled synthetic output, so the full flow can be tried:
 
 1. Open **Group Chat**, click **Use demo goal**, then **Start**.
@@ -133,35 +154,50 @@ returns deterministic, clearly labelled synthetic output, so the full flow can b
 The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggregator-demo.md), and
 [examples/api-walkthrough.sh](examples/api-walkthrough.sh) drives the same flow through the REST API.
 
-## Model provider configuration
+## Subscription mode (no API key)
 
-Add keys to `.env` (never committed), restart, then switch the project to **Live** in Settings. The
-switch asks you to confirm that prompts and project content will be sent to cloud providers.
+1. Install and sign in with the vendor's own CLI, as you normally would:
+   - Claude: install [Claude Code](https://code.claude.com), run `claude` and sign in with your
+     Claude account.
+   - ChatGPT: `npm install -g @openai/codex`, then `codex login` and choose **Sign in with ChatGPT**.
+   - Gemini: the Gemini CLI adapter is disabled until Google confirms this use; Gemini agents use
+     Manual Chat.
+2. Open **Settings → Agent Gateway**, check that the CLI is detected and signed in with a
+   subscription, and click **Run verification probe** (one tiny real call). If the CLI cannot tell
+   whether extra paid usage is on, confirm that in the same panel.
+3. Switch the project to **Subscription** and pick a CLI (and optional model alias such as `sonnet`)
+   for each agent on the **Agents** page.
 
-The default team runs on DeepSeek (`deepseek-v4-pro` for the manager and reviewer, `deepseek-flash`
-for the researcher), so one key is enough:
+Verify from the command line, with real calls under your plan:
 
 ```bash
-DEEPSEEK_API_KEY=...
-# optional, per agent:
-OPENAI_API_KEY=...
-ANTHROPIC_API_KEY=...
-GEMINI_API_KEY=...
-OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1   # e.g. Ollama
-OPENAI_COMPATIBLE_API_KEY=...
+backend/.venv/bin/python scripts/verify_subscription.py              # detect + probe
+backend/.venv/bin/python scripts/verify_subscription.py --workflow   # full demo workflow
 ```
 
-Check a provider with real (billed) calls: `backend/.venv/bin/python scripts/verify_live.py --workflow`.
+**Verification status (2026-12-04):** Claude Code 2.1.335 passed the probe and the full demo
+workflow on a `claude.ai` subscription login with no API key (8 calls, 0 failures, 136 s; the
+reviewer caught a sign error in the engineer's reward function and asked for revision). Codex CLI is
+implemented but not yet verified (not installed on the test machine). Vendor terms, CLI flags and
+results: [docs/provider-compatibility.md](docs/provider-compatibility.md).
 
-Pick each agent's provider and model on the **Agents** page. Chat subscriptions (ChatGPT, Claude,
-Gemini) do not include API credit, and driving their apps or CLIs from another program is not a
-supported use under the vendors' current terms; see [docs/providers.md](docs/providers.md).
+ResearchOS is for personal use on your own machine. It never reads or stores your logins, and the
+subscription adapters switch off in any shared deployment.
 
-**Verification status:** DeepSeek was verified live on 2026-12-04: the full demo workflow
-completed with real models (8 calls, 3 approval gates, about $0.10 at peak prices; details and the
-problems the live runs uncovered are in [docs/providers.md](docs/providers.md#live-verification)).
-The OpenAI, Anthropic and Gemini adapters are covered by mocked-transport tests only and have **not
-yet been verified against the live APIs**.
+## Manual Chat mode
+
+Switch the project to **Manual Chat** (or let Subscription mode fall back for an agent whose CLI is
+not enabled). Each step's complete prompt appears in the **Manual inbox**: copy it into a new chat in
+the suggested web app, paste the whole answer back and click **Import reply**. The workflow
+continues automatically; an answer without the required JSON block is rejected and the prompt goes
+back to the inbox.
+
+## Paid API mode (optional)
+
+Off by default. Set `RESEARCHOS_ALLOW_PAID_API=true` and add keys to `.env` (DeepSeek, OpenAI,
+Anthropic, Gemini or any OpenAI-compatible endpoint) only if you want per-token APIs; switching a
+project to it asks for explicit consent. DeepSeek was verified live on 2026-12-04
+([docs/providers.md](docs/providers.md#live-verification)).
 
 ## Human-in-the-loop workflow
 
@@ -180,7 +216,8 @@ to lose.
 - Shell execution is disabled. File access is confined to the project workspace (no `..`, no
   symlinks). Uploaded files are served as downloads only.
 - External text (files, uploads) is passed to models as untrusted data.
-- API keys stay on the server, are redacted from logs, and are git-ignored.
+- API keys stay on the server, are redacted from logs, and are git-ignored. Subscription CLIs get an
+  environment without them; ResearchOS never reads OAuth tokens or cookies.
 
 Full details: [docs/security.md](docs/security.md). Reporting: [SECURITY.md](SECURITY.md).
 
@@ -193,9 +230,9 @@ scripts/check.sh --e2e    # plus Playwright end-to-end tests (desktop and mobile
 
 | Suite | Covers |
 | --- | --- |
-| `backend/tests` (Pytest, 62 tests) | full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; Live-mode consent; chat routing; adapter tests against mocked transports |
+| `backend/tests` (Pytest, 88 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
 | `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown rendering without raw HTML, metric formatting |
-| `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, the mobile layout |
+| `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, Manual Chat import, the mobile layout |
 
 The Mock provider proves orchestration, state and UI behaviour. It does not prove that a real model
 follows the output contract; that needs the live verification listed in the roadmap.
@@ -203,7 +240,10 @@ follows the output contract; that needs the live verification listed in the road
 ## Current limitations
 
 - Single user, no authentication; local use only.
-- Only DeepSeek has been verified with real API calls; OpenAI, Anthropic and Gemini have not.
+- Only Claude Code is verified in Subscription mode; Codex CLI is unverified and Gemini CLI is
+  disabled by policy (Gemini works through Manual Chat).
+- Plan limits are shared with your other use of the same subscription; the Codex CLI does not report
+  remaining usage, so it shows as Unknown.
 - Tasks run one at a time; independent tasks are not yet parallel.
 - Agents cannot read a file and act on it within one step; referenced files are included up front.
 - Memory search is keyword based. PDF text extraction is not implemented.
@@ -212,8 +252,8 @@ follows the output contract; that needs the live verification listed in the road
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md). Next up: live verification of the other providers, parallel task
-execution, native multi-turn tool use behind the same gate, semantic memory, authentication.
+See [docs/roadmap.md](docs/roadmap.md). Next up: verify the Codex CLI, a real cross-vendor workflow
+(Claude Code + Codex + Manual Chat for Gemini), Local Model Mode with Ollama, parallel tasks.
 
 ## Contributing
 

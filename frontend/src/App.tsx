@@ -7,6 +7,7 @@ import { ApprovalsPage } from "./pages/Approvals";
 import { ChatPage } from "./pages/Chat";
 import { DashboardPage } from "./pages/Dashboard";
 import { FilesPage } from "./pages/Files";
+import { ManualPage } from "./pages/Manual";
 import { MemoryPage } from "./pages/Memory";
 import { SettingsPage } from "./pages/Settings";
 import { TasksPage } from "./pages/Tasks";
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="chat" element={<ChatPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="approvals" element={<ApprovalsPage />} />
+        <Route path="manual" element={<ManualPage />} />
         <Route path="agents" element={<AgentsPage />} />
         <Route path="files" element={<FilesPage />} />
         <Route path="memory" element={<MemoryPage />} />
