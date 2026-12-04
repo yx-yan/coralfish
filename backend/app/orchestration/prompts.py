@@ -90,6 +90,11 @@ def split_reply_detailed(text: str) -> tuple[str, dict[str, Any] | None, str]:
     """Like `split_reply`, plus a short reason when no usable JSON block was found."""
     matches = list(_JSON_BLOCK.finditer(text))
     if not matches:
+        # Copying from a chat web app drops the ``` fences of a rendered code block, so a reply that
+        # *ends* with a bare JSON object is accepted too. The schema check that follows is unchanged.
+        trailing = _trailing_object(text)
+        if trailing is not None:
+            return trailing
         return text.strip(), None, "the reply did not end with a fenced JSON block"
     last = matches[-1]
     raw = last.group(1)
@@ -105,6 +110,30 @@ def split_reply_detailed(text: str) -> tuple[str, dict[str, Any] | None, str]:
         return text.strip(), None, "the JSON block is not an object"
     visible = (text[: last.start()] + text[last.end() :]).strip()
     return visible, data, ""
+
+
+_LINE_START_BRACE = re.compile(r"(?m)^[ \t]*\{")
+# Label a web app prints above a code block, which ends up in copied text ("JSON", "json", "代码段").
+_CODE_LABEL = re.compile(r"(?:\n|^)[ \t]*(?:json|代码段|code)[ \t]*$", re.IGNORECASE)
+
+
+def _trailing_object(text: str) -> tuple[str, dict[str, Any], str] | None:
+    """Find a JSON object that starts at the beginning of a line and runs to the end of the text."""
+    body = text.rstrip()
+    if not body.endswith("}"):
+        return None
+    decoder = json.JSONDecoder()
+    for m in _LINE_START_BRACE.finditer(body):
+        start = m.end() - 1
+        for candidate in (body[start:], _repair_escapes(body[start:])):
+            try:
+                data, end = decoder.raw_decode(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(data, dict) and not candidate[end:].strip():
+                visible = _CODE_LABEL.sub("", body[:start].rstrip()).strip()
+                return visible, data, ""
+    return None
 
 
 def _repair_escapes(raw: str) -> str:

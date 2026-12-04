@@ -437,3 +437,30 @@ async def test_default_mode_applies_to_new_projects_but_never_a_disabled_paid_mo
         assert (await h.get("/api/projects"))[0]["mode"] == "subscription"
     async with Harness(tmp_path / "b", RESEARCHOS_DEFAULT_MODE="live") as h:
         assert (await h.get("/api/projects"))[0]["mode"] == "mock"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # copied from a web app: rendered code block, fences lost
+        'Survey text.\n  - a query\n\n{\n  "summary": "s", "findings": [], "open_questions": [], "tool_calls": []\n}\n',
+        # only the JSON
+        '{\n  "summary": "s", "findings": [], "open_questions": [], "tool_calls": []\n}',
+        # the web app's code-block label was copied too
+        'Survey text.\n\nJSON\n{"summary": "s", "findings": [], "open_questions": [], "tool_calls": []}',
+    ],
+)
+def test_reply_with_a_bare_trailing_json_object_is_accepted(reply):
+    from app.orchestration import prompts
+
+    visible, data, reason = prompts.split_reply_detailed(reply)
+    assert reason == "" and data["summary"] == "s"
+    assert "JSON" not in visible and "{" not in visible
+    prompts.parse_output("execute_task", data, reason)
+
+
+def test_json_in_the_middle_of_prose_is_still_rejected():
+    from app.orchestration import prompts
+
+    _, data, reason = prompts.split_reply_detailed('Text {"summary": "s"} and more text afterwards.')
+    assert data is None and reason
