@@ -32,7 +32,8 @@ and $0.50). Results are recorded here only after a real run.
 | openai, anthropic, gemini | not yet | Covered only by mocked-transport tests. |
 
 What the first live runs found (all fixed, each with a regression test; five failed runs before the
-pass, about $0.22 in total at peak prices):
+pass; $0.22 recorded at peak prices, plus five failed calls in the first two runs whose usage was
+not recorded because of issue 4 below):
 
 1. Reasoning models stream their thinking in `reasoning_content`; with only a total timeout the
    call looked silent and was cut at 180 s. Reasoning chunks are now heartbeats, with a 120 s idle
