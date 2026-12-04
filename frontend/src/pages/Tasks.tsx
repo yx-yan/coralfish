@@ -145,6 +145,39 @@ function TaskDetail({
               </ul>
             </section>
           )}
+          {t.output_data.code && (
+            <section>
+              <h3 className="mb-1 text-xs font-semibold text-zinc-500 uppercase">Code</h3>
+              <p className="text-xs">
+                Branch <code>{t.output_data.code.branch}</code>
+                {t.output_data.code.commit ? (
+                  <>
+                    {" "}
+                    at <code>{t.output_data.code.commit.slice(0, 10)}</code>
+                  </>
+                ) : (
+                  " (no commit)"
+                )}
+              </p>
+              {t.output_data.code.diffstat && (
+                <pre className="mt-1 overflow-x-auto rounded-md bg-zinc-50 p-2 text-xs dark:bg-zinc-900">
+                  {t.output_data.code.diffstat}
+                </pre>
+              )}
+              {(t.output_data.code.rejected ?? []).length > 0 && (
+                <ul
+                  className="mt-1 space-y-0.5 text-xs text-red-700 dark:text-red-300"
+                  aria-label="Discarded changes"
+                >
+                  {t.output_data.code.rejected!.map((r) => (
+                    <li key={r.path}>
+                      Discarded <code>{r.path}</code>: {r.reason}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           {t.feedback && (
             <section>
               <h3 className="mb-1 text-xs font-semibold text-zinc-500 uppercase">Human feedback</h3>

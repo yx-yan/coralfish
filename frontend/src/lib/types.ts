@@ -21,11 +21,23 @@ export type Project = {
   repo_path: string | null;
   /** Permission ceiling set by the human (ADR 0008), with defaults filled in. */
   permissions: Record<string, CeilingEntry>;
+  /** How coding tasks run code from the repository. */
+  repo_settings: { python?: string; prefixes?: string[]; version?: string; pythonpath?: string[] };
   created_at: string;
   updated_at: string;
 };
 
 export type RepoEntry = { path: string; type: "file" | "dir"; size: number };
+
+export type CodeResult = {
+  worktree: string;
+  branch: string;
+  base: string;
+  commit?: string | null;
+  files?: string[];
+  rejected?: { path: string; reason: string }[];
+  diffstat?: string;
+};
 
 export type PermissionLevel = "off" | "ask" | "delegate";
 export type CeilingEntry = { level: PermissionLevel; scope: string[] };
@@ -131,6 +143,7 @@ export type Task = {
     findings?: { title: string; content: string; verification: string }[];
     open_questions?: string[];
     tool_calls?: ToolCall[];
+    code?: CodeResult;
   };
   feedback: string | null;
   grants: Grant[] | null;

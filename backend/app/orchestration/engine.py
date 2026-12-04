@@ -399,7 +399,7 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
             )
         )
 
-    def _task_prompt(self, s: Session, wf: Workflow, task: Task) -> str:
+    def _task_prompt(self, s: Session, wf: Workflow, task: Task, coding_note: str = "") -> str:
         parts = [f"Overall goal: {wf.goal}", f"\nYour task ({task.key}): {task.title}", task.description]
         if task.acceptance_criteria:
             parts.append("\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in task.acceptance_criteria))
@@ -418,7 +418,9 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
         if files:
             parts.append(f"\nReferenced files:\n{files}")
         repo = self.ctx.repo(s, wf.project_id)
-        if repo is not None:
+        if coding_note:
+            parts.append(coding_note)  # a coding agent reads the worktree itself; no read rounds
+        elif repo is not None:
             allow = self._read_permission(s, wf.project_id, task)
             if allow is None:
                 parts.append(

@@ -221,6 +221,33 @@ step 1). Nothing is ever written to it.
 - **Decisions.** Approving a `grant` approval marks it granted by the human; rejecting refuses it.
   When no grant of a task is pending, the task returns to its earlier status and the workflow runs on.
 
+## Coding tasks
+
+[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md), step 3. A task whose grants
+include `repo.write` becomes a coding task when the project is in Subscription mode, its agent runs on
+Codex CLI and Codex is enabled; otherwise the prompt says why code cannot change and the agent
+describes the change instead.
+
+1. **Worktree.** `services/worktree.py` creates a worktree on branch `researchos/<workflow>-<task>`
+   from the repository's `HEAD`, under `data/worktrees/<project>/`, and a private temp folder beside
+   it. A resumed task reuses both.
+2. **Sandboxed run.** Codex runs with the worktree as its working folder and the `researchos`
+   permission profile (`codex_cli.coding_profile_args`): reads only of the worktree, `:minimal`
+   system paths and the interpreter's prefixes from the project's coding settings; writes only in the
+   worktree and the temp folder; no network; `approval_policy="never"`. Commands it runs get only
+   `PATH`, `HOME`/`TMPDIR` (the temp folder), `PYTHONPATH` (folders in the worktree, for editable
+   installs) and `PYTHONDONTWRITEBYTECODE`. The read rounds of section "Attached repository" are not
+   used: the agent reads the worktree itself.
+3. **Check and commit, outside the sandbox.** `check_and_commit` lists every change with
+   `git status`. A change outside the task's `repo.write` grant (checked again against the current
+   ceiling), a symbolic link, anything under `.git` or a file over 2 MB is discarded and reported;
+   the rest is committed on the task branch as "ResearchOS". Git runs without the user's config and
+   with hooks disabled, so nothing the agent wrote is executed. A discarded change fails the task;
+   allowed changes stay on the branch for inspection.
+4. **Review and report.** Peer review receives the diff (up to 20,000 characters). The report gets a
+   "Code changes" section written by the platform: branches, files, and the commands to inspect and
+   remove them. Merging is always done by the human.
+
 ## Chat routing
 
 Messages in Chat mode are answered by the agents they @mention (up to three). Without a mention,

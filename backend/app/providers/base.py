@@ -27,6 +27,20 @@ class ModelRequest:
     reasoning_effort: str | None = None
     # Hints for the mock provider only. Real providers ignore this field entirely.
     metadata: dict[str, Any] = field(default_factory=dict)
+    # A coding task (ADR 0008 step 3): the CLI works inside this worktree under a sandbox profile.
+    # Only adapters that support coding (Codex) accept it; others refuse the request.
+    coding: CodingRun | None = None
+
+
+@dataclass
+class CodingRun:
+    """Where and how a coding CLI may work. Every path is absolute and was validated by the engine."""
+
+    worktree: str
+    readable: list[str] = field(default_factory=list)  # extra read-only folders (the interpreter)
+    private_tmp: str = ""  # the only writable folder outside the worktree; HOME and TMPDIR for commands
+    path: list[str] = field(default_factory=list)  # PATH for commands run inside the sandbox
+    pythonpath: list[str] = field(default_factory=list)  # absolute folders inside the worktree
 
 
 @dataclass

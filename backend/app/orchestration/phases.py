@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -24,9 +25,11 @@ from app.orchestration.text import (
     fit_sections,
     resolve_output_ref,
 )
-from app.services import serialize
+from app.providers.base import CodingRun
+from app.services import serialize, worktree
 from app.services.repo import RepoError
 from app.services.workspace import WorkspaceError
+from app.services.worktree import WorktreeError
 from app.tools import ToolDenied, run_repo_read
 
 if TYPE_CHECKING:
@@ -182,7 +185,13 @@ class PhasesMixin:
                         task_id=task.id,
                     )
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
-                prompt = self._task_prompt(s, wf, task)
+                setup_error = None
+                try:
+                    coding, coding_note = self._coding_setup(s, wf, task, agent)
+                except WorktreeError as e:
+                    coding, coding_note = None, ""
+                    setup_error = f"Could not create the task's worktree: {e}"
+                prompt = self._task_prompt(s, wf, task, coding_note)
                 meta = {
                     "goal": wf.goal,
                     "task_title": task.title,
@@ -191,6 +200,8 @@ class PhasesMixin:
             project_id, agent_id = wf.project_id, agent.id
         if needs_output:
             try:
+                if setup_error:
+                    raise AgentCallFailed(setup_error)  # recorded as a failed task below
                 while True:
                     visible, result, msg_id = await self._call(
                         project_id=project_id,
@@ -201,8 +212,12 @@ class PhasesMixin:
                         workflow_id=wf_id,
                         task_id=task_id,
                         meta=meta,
+                        coding=coding,
                     )
                     assert isinstance(result, prompts.TaskResult)
+                    if coding is not None:
+                        self._commit_code(wf_id, task_id)  # raises AgentCallFailed on a rejected change
+                        break
                     next_prompt = self._run_reads(wf_id, task_id, agent_id, result, visible, msg_id)
                     if next_prompt is None:
                         break
@@ -228,7 +243,9 @@ class PhasesMixin:
                 task = s.get(Task, task_id)
                 agent = s.get(Agent, agent_id)
                 task.output = visible
+                code = (task.output_data or {}).get("code")  # set by the code check; keep it
                 task.output_data = {
+                    **({"code": code} if code else {}),
                     "summary": result.summary,
                     "findings": [f.model_dump() for f in result.findings],
                     "open_questions": result.open_questions,
@@ -392,9 +409,18 @@ class PhasesMixin:
             "ask": "each task that needs to read must request repo.read, and the human approves each request",
             "off": "reading is switched off for this project",
         }[read["level"]]
+        write = ceil["repo.write"]
+        write_rule = {
+            "delegate": f"granted within {write['scope']}; anything beyond goes to the human",
+            "ask": "each request goes to the human",
+            "off": "switched off for this project",
+        }[write["level"]]
         out = (
-            f"\nPermission ceiling for repo.read: {read['level']} ({rule}). Writing code, running tests "
-            "and experiments, and network access are not available yet.\n"
+            f"\nPermission ceiling for repo.read: {read['level']} ({rule}).\nrepo.write (change code): "
+            f"{write['level']} ({write_rule}). A task that must change code requests repo.write with exact "
+            "path patterns, and must be assigned to a teammate on Codex CLI; the code is written in an isolated "
+            "branch that the human reviews and merges. Running experiments and network access are not available "
+            "yet.\n"
         )
         out += (
             f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "
@@ -409,6 +435,106 @@ class PhasesMixin:
             except RepoError:
                 pass
         return out
+
+    def _coding_setup(self, s: Session, wf: Workflow, task: Task, agent: Agent) -> tuple[CodingRun | None, str]:
+        """For a task with a repo.write grant: create (or reuse) its worktree and describe the rules.
+        Returns (coding run, prompt note). Without a usable setup the task runs as a text task and
+        the note says why."""
+        project = s.get(Project, wf.project_id)
+        allow = permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "repo.write")
+        if allow is None:
+            return None, ""
+        scope = [
+            p
+            for g in task.grants or []
+            if g["capability"] == "repo.write" and g["status"] == "granted"
+            for p in g["scope"]
+        ]
+        problems = []
+        if not project.repo_path:
+            problems.append("no repository is attached")
+        if effective_cli(agent.cli, agent.role) != "codex_cli":
+            problems.append(f"@{agent.handle} does not run on Codex CLI, the only coding agent so far")
+        if project.mode != "subscription":
+            problems.append("the project is not in Subscription mode")
+        elif not self.ctx.gateway.cached_enabled("codex_cli"):
+            problems.append("Codex CLI is not enabled in the Agent Gateway")
+        if problems:
+            note = "\nThis task may not change code here: " + "; ".join(problems) + ". Describe the changes instead."
+            return None, note
+        code = dict((task.input or {}).get("code") or {})
+        if not code:
+            base_dir = self.ctx.settings.data_dir / "worktrees" / project.id
+            code = worktree.create(Path(project.repo_path), base_dir, worktree.branch_name(wf.id, task.key))
+            task.input = {**(task.input or {}), "code": code}
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                "system",
+                "worktree.created",
+                f"{task.key}: worktree on branch {code['branch']} from {code['base'][:10]}",
+                workflow_id=wf.id,
+                task_id=task.id,
+            )
+        rs = project.repo_settings or {}
+        private_tmp = Path(code["worktree"] + ".tmp")
+        private_tmp.mkdir(parents=True, exist_ok=True)
+        prefixes = list(rs.get("prefixes") or [])
+        run = CodingRun(
+            worktree=code["worktree"],
+            readable=prefixes,
+            private_tmp=str(private_tmp),
+            path=[f"{p}/bin" for p in prefixes] + ["/usr/bin", "/bin"],
+            pythonpath=[str(Path(code["worktree"]) / x) for x in rs.get("pythonpath") or []],
+        )
+        python = rs.get("python")
+        test_line = (
+            f"Run Python with `{python}` (for tests, `{python} -m pytest -q`); PYTHONPATH already points at the "
+            "worktree's code."
+            if python
+            else "No interpreter is configured for this repository, so you cannot run code: say what should be tested."
+        )
+        note = (
+            f"\nYou are a coding agent in a git worktree of '{Path(project.repo_path).name}' on branch "
+            f"`{code['branch']}`. Your working folder is that worktree. Edit only files matching: "
+            f"{', '.join(scope)}. Any other change is discarded and fails the task. {test_line} There is no "
+            "network, nothing outside the worktree can be read, and git does not work here: do not commit, the "
+            "platform commits your changes after checking them. When you are done, describe what you changed and "
+            "end with the JSON block of this reply."
+        )
+        return run, note
+
+    def _commit_code(self, wf_id: str, task_id: str) -> None:
+        """Check the worktree from outside the sandbox and commit what the task was allowed to change."""
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
+            project = s.get(Project, wf.project_id)
+            allow = permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "repo.write")
+            code = dict((task.input or {}).get("code") or {})
+            wt = Path(code["worktree"])
+            result = worktree.check_and_commit(wt, allow, f"ResearchOS {wf_id} {task.key}: {task.title}"[:200])
+            stat, _ = worktree.diff(wt, code["base"])
+            code.update(result, diffstat=stat)
+            task.output_data = {**(task.output_data or {}), "code": code}
+            summary = f"{task.key}: {len(result['files'])} file(s) committed on {code['branch']}"
+            if result["rejected"]:
+                summary += f", {len(result['rejected'])} change(s) discarded"
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                "system",
+                "code.checked",
+                summary,
+                workflow_id=wf_id,
+                task_id=task_id,
+                data={"rejected": result["rejected"], "files": result["files"]},
+            )
+            self.ctx.emit(s, wf.project_id, "task.updated", {"id": task_id})
+            rejected = result["rejected"]
+        if rejected:
+            listing = "; ".join(f"{r['path']} ({r['reason']})" for r in rejected[:10])
+            raise AgentCallFailed(f"Code check failed, discarded: {listing}. Allowed changes stay on the branch.")
 
     def _run_reads(
         self, wf_id: str, task_id: str, agent_id: str, result: prompts.TaskResult, visible: str, msg_id: str
@@ -566,7 +692,7 @@ class PhasesMixin:
                     header = f"### {t.key} {t.title}"
                     if t.acceptance_criteria:
                         header += "\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in t.acceptance_criteria)
-                    sections.append((header + "\nOutput:", t.output or ""))
+                    sections.append((header + "\nOutput:", (t.output or "") + self._diff_for_review(t)))
                 own = any(t.assignee_id == reviewer.id for t in group)
                 note = (
                     " You wrote some of these outputs yourself because no other teammate is available: be "
@@ -599,6 +725,38 @@ class PhasesMixin:
             wf.phase = "synthesizing"
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return True
+
+    def _code_section(self, s: Session, wf: Workflow) -> str:
+        """Written by the platform, not the model: where each task's code is and how to inspect it."""
+        rows = []
+        for t in self._current_tasks(s, wf):
+            code = (t.output_data or {}).get("code") or {}
+            if code.get("branch"):
+                files = ", ".join(f"`{f}`" for f in code.get("files") or []) or "none"
+                rows.append(
+                    f"- **{t.key}** on branch `{code['branch']}` (from `{code['base'][:10]}`): {files}"
+                    + (f"; discarded: {len(code['rejected'])}" if code.get("rejected") else "")
+                )
+        if not rows:
+            return ""
+        project = s.get(Project, wf.project_id)
+        return (
+            "\n\n## Code changes (added by ResearchOS)\n\n" + "\n".join(rows) + "\n\nInspect a branch in the "
+            f"repository with `git -C {project.repo_path} diff <base>..<branch>`. Merging is up to you. "
+            "To remove a worktree and its branch: `git worktree remove <path>` and `git branch -D <branch>`.\n"
+        )
+
+    @staticmethod
+    def _diff_for_review(t: Task) -> str:
+        """The committed code of a coding task, so the reviewer judges the change, not its description."""
+        code = (t.output_data or {}).get("code") or {}
+        if not code.get("commit"):
+            return ""
+        try:
+            stat, text = worktree.diff(code["worktree"], code["base"])
+        except WorktreeError as e:
+            return f"\n\n[Code on branch {code.get('branch')} could not be read: {e}]"
+        return f"\n\nCode committed on branch `{code['branch']}`:\n{stat}\n\n```diff\n{text}\n```"
 
     @staticmethod
     def _reviews(s: Session, wf_id: str, revision: int) -> list[Message]:
@@ -716,6 +874,7 @@ class PhasesMixin:
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             ws = self.ctx.workspace(project_id)
+            visible += self._code_section(s, wf)
             path = ws.write_text(f"reports/report-{wf_id}-r{wf.revision}.md", visible, overwrite=True)
             wf.report_path = path
             wf.status = "completed"

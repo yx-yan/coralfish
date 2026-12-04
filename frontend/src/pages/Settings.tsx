@@ -50,6 +50,19 @@ function SettingsForm() {
   const [ack, setAck] = useState(false);
   const [newProject, setNewProject] = useState({ name: "", description: "", context: "" });
   const [repoPath, setRepoPath] = useState(project?.repo_path ?? "");
+  const [python, setPython] = useState(project?.repo_settings?.python ?? "");
+  const [pythonpath, setPythonpath] = useState((project?.repo_settings?.pythonpath ?? []).join(", "));
+  const coding = useMutation({
+    mutationFn: () =>
+      api.patch<Project>(p(pid), {
+        repo_python: python,
+        repo_pythonpath: pythonpath
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  });
   const repo = useMutation({
     mutationFn: (path: string) => api.patch<Project>(p(pid), { repo_path: path }),
     onSuccess: (pr) => {
@@ -185,6 +198,45 @@ function SettingsForm() {
               )}
             </div>
           </form>
+          {project?.repo_path && (
+            <form
+              className="space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-800"
+              onSubmit={(e) => {
+                e.preventDefault();
+                coding.mutate();
+              }}
+            >
+              <p className="text-xs text-zinc-500">
+                Coding tasks (Codex) work on their own branch in a git worktree. Commands they run can read
+                only the worktree and this interpreter&apos;s environment, with no network.
+              </p>
+              <Field
+                label="Python interpreter"
+                hint={
+                  project.repo_settings?.version
+                    ? `Python ${project.repo_settings.version}; readable: ${(project.repo_settings.prefixes ?? []).join(", ")}`
+                    : "Absolute path, e.g. /opt/miniconda3/envs/myenv/bin/python. Leave empty if code should not run."
+                }
+              >
+                <Input
+                  value={python}
+                  onChange={(e) => setPython(e.target.value)}
+                  aria-label="Python interpreter"
+                />
+              </Field>
+              <Field label="PYTHONPATH (folders in the repository)" hint="Comma separated, e.g. src">
+                <Input
+                  value={pythonpath}
+                  onChange={(e) => setPythonpath(e.target.value)}
+                  aria-label="PYTHONPATH"
+                />
+              </Field>
+              <ErrorNote error={coding.error} />
+              <Button type="submit" disabled={coding.isPending}>
+                Save coding settings
+              </Button>
+            </form>
+          )}
         </Section>
 
         {project && (

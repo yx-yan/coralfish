@@ -81,7 +81,11 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   login only through the CLI's own status command or the selected auth *type*. No scraping,
   reverse-engineered APIs, cookie injection or browser automation.
 - **Subprocesses:** `CLIProcess` only: argv lists (never `shell=True` or string commands), prompt on
-  stdin, `clean_env()`, empty temp working directory, own process group. CLI built-in tools stay off.
+  stdin, `clean_env()`, empty temp working directory, own process group. CLI built-in tools stay off,
+  except for a coding task with a `repo.write` grant (ADR 0008): Codex then runs in the task's worktree
+  under the `researchos` permission profile (`codex_cli.coding_profile_args`; never `--sandbox`, which
+  would replace it), and `services/worktree.py` checks and commits the result outside the sandbox. Git
+  runs with argv lists, without the user's git config, and with hooks disabled.
 - **Compliance is code.** An adapter is enabled only when `compliance.py` says `allowed` for the
   deployment, with a source; changing a verdict needs the vendor's documentation and an update to
   `docs/provider-compatibility.md`. Gemini CLI is `unconfirmed` (disabled); Gemini runs through the

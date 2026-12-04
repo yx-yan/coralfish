@@ -6,7 +6,8 @@ test("the human sets the permission ceiling; network stays locked off", async ({
   try {
     await page.goto(`/p/${pid}/settings`);
     await expect(page.getByLabel("network level")).toBeDisabled();
-    await expect(page.getByLabel("repo.write level")).toBeDisabled();
+    await expect(page.getByLabel("experiment.run level")).toBeDisabled();
+    await expect(page.getByLabel("repo.write level")).toBeEnabled();
     await page.getByLabel("repo.read level").selectOption("ask");
     await page.getByLabel("repo.read scope").fill("src/**\nreports/**");
     await page.getByRole("button", { name: "Save permissions" }).click();

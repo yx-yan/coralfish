@@ -20,6 +20,7 @@ network. This page describes what is enforced in code and what is not.
 | Read a file in the project workspace | automatic |
 | List, read or search the attached repository (read-only) | within the task's `repo.read` grant and the current ceiling (default: whole repository, delegated) |
 | A permission the manager requests beyond the delegated ceiling | **approval** (`grant`) |
+| Change code (coding task, Codex) | only with a `repo.write` grant; in the task's own worktree and branch; checked and committed outside the sandbox; merging is always yours |
 | A permission on a capability that is `off` or not available yet | **denied** |
 | Create a **new** draft note outside `documents/` | automatic |
 | Write to `documents/` (formal documents) | **approval** |

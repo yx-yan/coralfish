@@ -14,12 +14,14 @@ target must stay inside the repository.
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 # Never shown to agents, even when tracked by git.
 DENY_PATTERNS = (
@@ -74,6 +76,46 @@ def validate_repo_path(raw: str) -> Path:
     if not (root / ".git").exists():
         raise RepoError("That folder is not the root of a git repository (no .git).")
     return root
+
+
+def validate_python(raw: str) -> dict[str, Any]:
+    """The interpreter a human sets for coding tasks: absolute, executable, and runnable. Its
+    `sys.prefix` and `sys.base_prefix` become the only extra folders the sandbox may read."""
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw or any(c in raw for c in '"\\\n'):
+        raise RepoError("Give the absolute path of a Python interpreter.")
+    p = Path(os.path.expanduser(raw.strip()))
+    if not p.is_absolute() or not p.is_file() or not os.access(p, os.X_OK):
+        raise RepoError("That interpreter does not exist or is not executable.", 404)
+    try:
+        out = subprocess.run(
+            [str(p), "-I", "-c", "import json, sys; print(json.dumps([sys.prefix, sys.base_prefix, sys.version]))"],
+            capture_output=True,
+            timeout=20,
+            check=True,
+            env={"PATH": "/usr/bin:/bin"},
+        ).stdout
+        prefix, base_prefix, version = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        raise RepoError(f"Could not run that interpreter: {e}") from e
+    prefixes = list(dict.fromkeys(str(Path(x).resolve()) for x in (prefix, base_prefix)))
+    for x in prefixes:
+        if Path(x) == Path.home() or Path(x) == Path("/"):
+            raise RepoError(f"The interpreter's prefix {x} is too broad to grant read access to.")
+    return {"python": str(p), "prefixes": prefixes, "version": version.split()[0]}
+
+
+def validate_pythonpath(raw: list[str], repo_root: Path) -> list[str]:
+    out = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip() or len(item) > 200:
+            raise RepoError("Each PYTHONPATH entry must be a folder inside the repository.")
+        rel = PurePosixPath(item.strip().replace("\\", "/"))
+        if rel.is_absolute() or ".." in rel.parts or any(c in item for c in '"\n'):
+            raise RepoError(f"PYTHONPATH entry '{item}' must be relative to the repository, without '..'.")
+        if not (repo_root / rel).is_dir():
+            raise RepoError(f"'{item}' is not a folder in the repository.", 404)
+        out.append(rel.as_posix())
+    return out
 
 
 class RepoView:
