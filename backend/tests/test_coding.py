@@ -193,7 +193,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
         assert sys.executable not in " ".join(argv)  # the prefix is granted, not the binary path
         assert "Edit only files matching: src/**" in coding_runs[0]["prompt"]
         # Coding rules, not the text-task rule that only allows proposing tool calls.
-        assert "Edit files and run commands there directly" in coding_runs[0]["prompt"]
+        assert "do the work, do not only propose it" in coding_runs[0]["prompt"]
         assert "only *propose* tool calls" not in coding_runs[0]["prompt"]
         assert "JSON schema for this reply (code_task)" in coding_runs[0]["prompt"]
         # The reviewer saw the diff.
