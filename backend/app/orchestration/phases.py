@@ -166,6 +166,9 @@ class PhasesMixin:
         return await self._run_task(wf_id, task_id)
 
     async def _run_task(self, wf_id: str, task_id: str) -> bool:
+        # Whether Codex may run is decided live, like routing does; the gateway's cached flag is only
+        # filled when someone opens its status, so it is empty right after a restart.
+        codex_usable, _ = await self.ctx.gateway.usable("codex_cli")
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             task = s.get(Task, task_id)
@@ -187,7 +190,7 @@ class PhasesMixin:
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
                 setup_error = None
                 try:
-                    coding, coding_note = self._coding_setup(s, wf, task, agent)
+                    coding, coding_note = self._coding_setup(s, wf, task, agent, codex_usable)
                 except WorktreeError as e:
                     coding, coding_note = None, ""
                     setup_error = f"Could not create the task's worktree: {e}"
@@ -206,7 +209,7 @@ class PhasesMixin:
                     visible, result, msg_id = await self._call(
                         project_id=project_id,
                         agent_id=agent_id,
-                        purpose="execute_task",
+                        purpose="code_task" if coding is not None else "execute_task",
                         prompt=prompt,
                         kind="task_output",
                         workflow_id=wf_id,
@@ -436,7 +439,9 @@ class PhasesMixin:
                 pass
         return out
 
-    def _coding_setup(self, s: Session, wf: Workflow, task: Task, agent: Agent) -> tuple[CodingRun | None, str]:
+    def _coding_setup(
+        self, s: Session, wf: Workflow, task: Task, agent: Agent, codex_usable: bool
+    ) -> tuple[CodingRun | None, str]:
         """For a task with a repo.write grant: create (or reuse) its worktree and describe the rules.
         Returns (coding run, prompt note). Without a usable setup the task runs as a text task and
         the note says why."""
@@ -457,7 +462,7 @@ class PhasesMixin:
             problems.append(f"@{agent.handle} does not run on Codex CLI, the only coding agent so far")
         if project.mode != "subscription":
             problems.append("the project is not in Subscription mode")
-        elif not self.ctx.gateway.cached_enabled("codex_cli"):
+        elif not codex_usable:
             problems.append("Codex CLI is not enabled in the Agent Gateway")
         if problems:
             note = "\nThis task may not change code here: " + "; ".join(problems) + ". Describe the changes instead."
@@ -532,9 +537,13 @@ class PhasesMixin:
             )
             self.ctx.emit(s, wf.project_id, "task.updated", {"id": task_id})
             rejected = result["rejected"]
+            changed = bool(result["files"])
         if rejected:
             listing = "; ".join(f"{r['path']} ({r['reason']})" for r in rejected[:10])
             raise AgentCallFailed(f"Code check failed, discarded: {listing}. Allowed changes stay on the branch.")
+        if not changed:
+            # Review and a proposal built on a coding task that changed nothing would only waste calls.
+            raise AgentCallFailed("The coding agent finished without changing any file in its worktree.")
 
     def _run_reads(
         self, wf_id: str, task_id: str, agent_id: str, result: prompts.TaskResult, visible: str, msg_id: str

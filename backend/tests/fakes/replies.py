@@ -44,6 +44,10 @@ def reply_for(purpose: str, tag: str = "fake") -> str:
                 ],
             }
         )
+    if purpose == "code_task":
+        return f"Changed the code ({tag})." + _block(
+            {"summary": f"code by {tag}", "findings": [], "open_questions": [], "tests_run": []}
+        )
     if purpose == "execute_task":
         return f"Task result from {tag}." + _block(
             {"summary": f"done by {tag}", "findings": [], "open_questions": [], "tool_calls": []}

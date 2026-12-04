@@ -169,6 +169,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
+        h.ctx.gateway._enabled_cache.clear()  # as right after a restart: nobody opened the gateway status
         r = await h.post(f"/api/projects/{pid}/messages", {"content": "Fix the reward sign.", "mode": "goal"}, 201)
         await h.idle()
         wid = r.json()["workflow"]["id"]
@@ -191,6 +192,10 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
         assert "--sandbox" not in argv and 'default_permissions="researchos"' in argv
         assert sys.executable not in " ".join(argv)  # the prefix is granted, not the binary path
         assert "Edit only files matching: src/**" in coding_runs[0]["prompt"]
+        # Coding rules, not the text-task rule that only allows proposing tool calls.
+        assert "do the work, do not only propose it" in coding_runs[0]["prompt"]
+        assert "only *propose* tool calls" not in coding_runs[0]["prompt"]
+        assert "JSON schema for this reply (code_task)" in coding_runs[0]["prompt"]
         # The reviewer saw the diff.
         reviews = [r for r in runs if "Review your teammates" in r["prompt"]]
         assert reviews and "+    return x" in reviews[0]["prompt"]
@@ -243,3 +248,17 @@ async def test_coding_needs_codex_otherwise_the_task_only_describes_changes(h: H
     [prompts_] = seen.values()
     assert "may not change code here" in prompts_[0] and "not in Subscription mode" in prompts_[0]
     assert not (h.ctx.settings.data_dir / "worktrees").exists()
+
+
+async def test_a_coding_task_that_changes_nothing_fails(tmp_path, repo_dir, codex, monkeypatch):
+    monkeypatch.setenv("FAKE_CODEX_EDITS", "{}")
+    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    async with Harness(tmp_path / "data", **env) as h:
+        pid = await coding_project(h, repo_dir, ["src/**"])
+        scripted_plan(h, coding_plan())
+        r = await h.post(f"/api/projects/{pid}/messages", {"content": "Fix the reward sign.", "mode": "goal"}, 201)
+        await h.idle()
+        wf = await h.get(f"/api/projects/{pid}/workflows/{r.json()['workflow']['id']}")
+        assert wf["status"] == "failed" and "without changing any file" in (wf["error"] or ""), wf
+        runs = [json.loads(x) for x in codex.read_text().splitlines()]
+        assert not any("Review your teammates" in r["prompt"] for r in runs)  # no review of nothing
