@@ -3,10 +3,14 @@
 
     backend/.venv/bin/python scripts/verify_subscription.py              # detect + probe each allowed CLI
     backend/.venv/bin/python scripts/verify_subscription.py --workflow   # plus the full demo workflow
+    backend/.venv/bin/python scripts/verify_subscription.py --workflow --cli codex_cli \
+        --manager-model "" --model "" --confirm-extra-usage                # Codex on the plan's default model
 
 Each probe and every workflow call runs the vendor's own CLI under the login you created with it,
 so it uses a little of your plan's limits. The workflow uses a throwaway data directory, puts every
-agent on --cli, auto-approves the gates and stops at 15 calls. Results go in docs/provider-compatibility.md
+agent on --cli, auto-approves the gates and stops at 15 calls. A CLI that does not report its extra-usage
+status (Codex) stays disabled until you pass --confirm-extra-usage, which records that you checked your plan
+settings and no extra credits will be bought or spent. Results go in docs/provider-compatibility.md
 only after a real run.
 """
 
@@ -73,6 +77,14 @@ async def run(args: argparse.Namespace) -> bool:
             print(f"\n{args.cli} did not pass its probe; the workflow was not started.")
             return False
 
+        if args.confirm_extra_usage:
+            ctx.gateway.acknowledge_extra_usage(args.cli, True)
+            print(f"\nExtra usage confirmed for {args.cli} by --confirm-extra-usage.")
+        enabled = {a["id"]: a for a in await ctx.gateway.status()}[args.cli]
+        if not enabled["enabled"]:
+            print(f"\n{args.cli} is not enabled: {enabled['reason']}\nThe workflow was not started.")
+            return False
+
         print(f"\n== Demo workflow in Subscription mode, every agent on {args.cli}")
         with ctx.tx() as s:
             project = s.scalars(select(Project)).first()
@@ -133,9 +145,16 @@ async def run(args: argparse.Namespace) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workflow", action="store_true")
-    ap.add_argument("--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli"])
+    ap.add_argument(
+        "--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli", "antigravity_cli"]
+    )
     ap.add_argument("--manager-model", default="sonnet", help="CLI model alias for the manager")
     ap.add_argument("--model", default="haiku", help="CLI model alias for the other agents")
+    ap.add_argument(
+        "--confirm-extra-usage",
+        action="store_true",
+        help="you checked the plan: no automatic top-up and no purchased credits that --cli could spend",
+    )
     ok = asyncio.run(run(ap.parse_args()))
     print("\nRESULT:", "PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
