@@ -208,9 +208,10 @@ step 1). Nothing is ever written to it.
   `experiment.run` ask; `network` off and locked there. Only `repo.read` is usable in this step;
   requests for the others are refused as not available yet.
 - **Grants (manager, checked by code).** A planned task may carry `permissions` requests. At plan
-  time `evaluate_request` decides each one: inside a delegated scope it is granted; on an `ask`
-  capability or beyond the delegated scope it becomes a `grant` approval and the task waits
-  (`waiting_approval`); on `off` or an unavailable capability it is refused and logged. With
+  time `split_request` decides each one pattern by pattern: the patterns inside a delegated scope
+  are granted, and only the rest becomes a `grant` approval while the task waits
+  (`waiting_approval`). On an `ask` capability the whole request goes to the human; on `off` or an
+  unavailable capability it is refused and logged. Rejecting the excess keeps the granted part. With
   `repo.read` delegated, every task gets the ceiling's read scope by default; a request for
   `repo.read` replaces that default with the requested (narrower or approved) scope.
 - **Use time.** `path_checker` decides each read again: a default or manager grant must also lie
