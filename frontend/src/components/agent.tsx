@@ -17,6 +17,7 @@ export const PROVIDER_LABEL: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   gemini: "Gemini",
+  deepseek: "DeepSeek",
   openai_compatible: "OpenAI-compatible",
   mock: "Mock",
 };

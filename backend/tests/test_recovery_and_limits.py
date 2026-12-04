@@ -66,7 +66,7 @@ async def test_provider_failure_fails_safely_and_can_be_retried(h: Harness):
     agents = await h.get(f"/api/projects/{pid}/agents")
     assert all(a["status"] == "idle" for a in agents)
 
-    await _set_model(h, pid, "manager", "gpt-5.6")
+    await _set_model(h, pid, "manager", "deepseek-v4-pro")
     await h.post(f"/api/projects/{pid}/workflows/{wid}/retry", status=200)
     await h.idle()
     assert (await h.get(f"/api/projects/{pid}/workflows/{wid}"))["status"] == "waiting_approval"

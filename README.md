@@ -19,8 +19,8 @@ ask you before anything important happens: writing a formal document, overwritin
 committing to a research direction. Your decision is stored, and the workflow resumes, re-plans or
 closes accordingly, even after a server restart.
 
-Each agent can run on a different model provider (OpenAI, Anthropic, Google Gemini, or any
-OpenAI-compatible endpoint). A built-in **Mock mode** runs the whole workflow with no API key, so
+Each agent can run on a different model provider: DeepSeek (the default team), OpenAI, Anthropic,
+Google Gemini, or any OpenAI-compatible endpoint. A built-in **Mock mode** runs the whole workflow with no API key, so
 anyone can try it for free.
 
 The first use case is academic research, but nothing in the engine is specific to a field.
@@ -71,7 +71,7 @@ flowchart LR
   API -- SSE --> UI
   API --> ENG["Workflow engine<br/>(persisted state machine)"]
   ENG --> POL["Tool policy<br/>+ approval gate"] --> WS[("Project workspace")]
-  ENG --> REG["Provider registry"] --> P["Mock · OpenAI · Anthropic<br/>Gemini · OpenAI-compatible"]
+  ENG --> REG["Provider registry"] --> P["Mock · DeepSeek · OpenAI<br/>Anthropic · Gemini · OpenAI-compatible"]
   ENG --> DB[("SQLite: tasks, approvals,<br/>messages, memory, usage")]
 ```
 
@@ -96,7 +96,7 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
 | Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 |
 | Storage | SQLite (WAL) and a folder per project |
 | Real time | Server-Sent Events |
-| Providers | official `openai`, `anthropic` and `google-genai` SDKs |
+| Providers | official `openai` (also for DeepSeek and compatible APIs), `anthropic` and `google-genai` SDKs |
 | Testing | Pytest, Vitest, Testing Library, Playwright |
 | Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose |
 
@@ -138,13 +138,20 @@ The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggre
 Add keys to `.env` (never committed), restart, then switch the project to **Live** in Settings. The
 switch asks you to confirm that prompts and project content will be sent to cloud providers.
 
+The default team runs on DeepSeek (`deepseek-v4-pro` for the manager and reviewer, `deepseek-flash`
+for the researcher), so one key is enough:
+
 ```bash
+DEEPSEEK_API_KEY=...
+# optional, per agent:
 OPENAI_API_KEY=...
 ANTHROPIC_API_KEY=...
 GEMINI_API_KEY=...
-OPENAI_COMPATIBLE_BASE_URL=https://api.deepseek.com   # or http://localhost:11434/v1 for Ollama
+OPENAI_COMPATIBLE_BASE_URL=http://localhost:11434/v1   # e.g. Ollama
 OPENAI_COMPATIBLE_API_KEY=...
 ```
+
+Check a provider with real (billed) calls: `backend/.venv/bin/python scripts/verify_live.py --workflow`.
 
 Pick each agent's provider and model on the **Agents** page. Chat subscriptions (ChatGPT, Claude,
 Gemini) do not include API credit, and driving their apps or CLIs from another program is not a

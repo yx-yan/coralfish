@@ -17,6 +17,7 @@ PROVIDER_LABELS = {
     "openai": "OpenAI API",
     "anthropic": "Anthropic API",
     "gemini": "Google Gemini API",
+    "deepseek": "DeepSeek API",
     "openai_compatible": "OpenAI-compatible API",
     "mock": "Mock (simulated)",
 }
@@ -58,6 +59,10 @@ class ProviderRegistry:
             "openai": OpenAIProvider(key(settings.openai_api_key)),
             "anthropic": AnthropicProvider(key(settings.anthropic_api_key)),
             "gemini": GeminiProvider(key(settings.gemini_api_key)),
+            # DeepSeek speaks the OpenAI Chat Completions format at its own base URL.
+            "deepseek": OpenAIProvider(
+                key(settings.deepseek_api_key), name="deepseek", base_url=settings.deepseek_base_url
+            ),
             "openai_compatible": OpenAIProvider(
                 key(settings.openai_compatible_api_key),
                 name="openai_compatible",

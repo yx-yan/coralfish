@@ -1,9 +1,14 @@
 {
   "_comment": "USD per million tokens. Used only to estimate cost when a provider reports token usage. Models not listed here show cost as 'unavailable'. Check each provider's pricing page before relying on these numbers.",
-  "_source": "Anthropic first-party API list prices, Nov 2026.",
+  "_sources": {
+    "anthropic": "Anthropic first-party API list prices, Nov 2026.",
+    "deepseek": "https://api-docs.deepseek.com/quick_start/pricing, read 2026-12-04. PEAK rates, cache-miss input: an upper bound. Off-peak is half; cache hits are much cheaper."
+  },
   "models": {
     "claude-opus-5-5": { "input_per_mtok": 4.0, "output_per_mtok": 20.0 },
     "claude-sonnet-5-5": { "input_per_mtok": 2.0, "output_per_mtok": 10.0 },
-    "claude-haiku-5-5": { "input_per_mtok": 0.1, "output_per_mtok": 0.5 }
+    "claude-haiku-5-5": { "input_per_mtok": 0.1, "output_per_mtok": 0.5 },
+    "deepseek-flash": { "input_per_mtok": 0.3, "output_per_mtok": 1.2 },
+    "deepseek-v4-pro": { "input_per_mtok": 1.32, "output_per_mtok": 3.96 }
   }
 }

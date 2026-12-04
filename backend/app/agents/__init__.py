@@ -1,4 +1,8 @@
-"""Default team. Roles are orchestration concepts; provider and model are plain, editable settings."""
+"""Default team. Roles are orchestration concepts; provider and model are plain, editable settings.
+
+All three default to DeepSeek (one key, low cost). Any agent can be switched to OpenAI, Anthropic,
+Gemini or another OpenAI-compatible endpoint on the Agents page.
+"""
 
 from __future__ import annotations
 
@@ -19,9 +23,10 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "teammate whose role fits best, keep the discussion focused, and summarise results. Any "
             "decision that changes the research direction goes to the human for approval. Be concise."
         ),
-        "provider": "openai",
-        "model": "gpt-5.6",
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
         "color": "indigo",
+        "max_output_tokens": 8000,
     },
     {
         "handle": "researcher",
@@ -35,9 +40,10 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "citations or results. If you cannot verify a source, say so and give a search query instead. "
             "Mark every claim as verified or unverified."
         ),
-        "provider": "gemini",
-        "model": "gemini-pro-latest",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
         "color": "emerald",
+        "max_output_tokens": 8000,
     },
     {
         "handle": "engineer",
@@ -50,9 +56,10 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "code, design experiments and critically review your teammates' work. Point out errors and "
             "unstated assumptions directly. Use LaTeX for maths."
         ),
-        "provider": "anthropic",
-        "model": "claude-opus-5-5",
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
         "color": "amber",
+        "max_output_tokens": 8000,
     },
 ]
 

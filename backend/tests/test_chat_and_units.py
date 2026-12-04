@@ -133,3 +133,24 @@ async def test_openai_adapter_maps_auth_errors_to_non_retryable():
     with pytest.raises(ProviderError) as e:
         [x async for x in p.stream(ModelRequest(system="s", messages=[ChatTurn("user", "hi")], model="m"))]
     assert e.value.retryable is False
+
+
+async def test_deepseek_provider_uses_its_base_url_and_key(tmp_path):
+    from app.config import Settings
+    from app.providers.registry import ProviderRegistry
+
+    s = Settings(_env_file=None, DEEPSEEK_API_KEY="sk-deepseek-test-123456")
+    reg = ProviderRegistry(s)
+    status = {p["id"]: p for p in reg.status()}
+    assert status["deepseek"]["configured"] is True and status["deepseek"]["label"] == "DeepSeek API"
+    p = reg.resolve("deepseek", "live")
+    assert p.name == "deepseek" and not p.simulated
+    assert "sk-deepseek-test-123456" in s.secret_values()
+    assert reg.prices.estimate("deepseek-flash", 1_000_000, 1_000_000) == pytest.approx(1.5)
+
+
+async def test_default_team_runs_on_deepseek(h: Harness):
+    pid = await h.project_id()
+    agents = await h.get(f"/api/projects/{pid}/agents")
+    assert {a["provider"] for a in agents} == {"deepseek"}
+    assert {a["model"] for a in agents} == {"deepseek-v4-pro", "deepseek-flash"}

@@ -16,8 +16,8 @@ Status as of v0.1.0. "Planned" means not implemented.
 - Per-project workspace with upload, browse, preview, download and delete; decision records.
 - Shared memory with verification status and keyword retrieval.
 - Dashboard with honest usage reporting; activity log; light/dark mode; mobile layout.
-- Provider adapters for OpenAI, Anthropic, Gemini and OpenAI-compatible APIs (live calls not yet
-  verified), Mock provider.
+- Provider adapters for DeepSeek (default team), OpenAI, Anthropic, Gemini and OpenAI-compatible
+  APIs, Mock provider; `scripts/verify_live.py` for real-call verification.
 - Docker image and Compose file; CI for lint, tests, E2E and Docker build.
 
 ## Planned

@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
+    deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+    deepseek_base_url: str = Field(default="https://api.deepseek.com", alias="DEEPSEEK_BASE_URL")
     openai_compatible_api_key: SecretStr | None = Field(default=None, alias="OPENAI_COMPATIBLE_API_KEY")
     openai_compatible_base_url: str | None = Field(default=None, alias="OPENAI_COMPATIBLE_BASE_URL")
 
@@ -69,6 +71,7 @@ class Settings(BaseSettings):
             self.openai_api_key,
             self.anthropic_api_key,
             self.gemini_api_key,
+            self.deepseek_api_key,
             self.openai_compatible_api_key,
         ):
             if s is not None and s.get_secret_value():

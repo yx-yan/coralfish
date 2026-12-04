@@ -15,7 +15,7 @@ a task board, approvals, files and memory. Read `docs/architecture.md` first, th
 backend/app/
   orchestration/engine.py   state machine, model calls, retries, budgets, approvals, chat routing
   orchestration/prompts.py  per-purpose instructions, JSON schemas, reply parsing
-  providers/                mock, openai (+compatible), anthropic, gemini adapters; registry; prices
+  providers/                mock, openai (+deepseek, +compatible), anthropic, gemini adapters; registry; prices
   tools/__init__.py         tool catalogue, ToolPolicy, ToolExecutor (the approval gate)
   services/workspace.py     confined per-project file access
   services/context.py       AppContext: settings, db, event bus, engine; default limits; seeding
@@ -57,7 +57,8 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   Unknown tokens or cost stay `None` and render as "unavailable".
 - **Secrets** come from `Settings` (`SecretStr`), never reach the API or logs, and are listed in
   `Settings.secret_values()` for redaction. Never commit `.env` or `data/`.
-- **No real API calls in tests.** Use the Mock provider or mocked transports.
+- **No real API calls in tests.** Use the Mock provider or mocked transports. Real-call checks live in
+  `scripts/verify_live.py` and are run by a human, never in CI.
 - Keep the server bound to loopback; there is no authentication.
 - Do not mark Planned features as done in docs. Screenshots must come from real runs.
 

@@ -105,7 +105,7 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
           </Select>
         </Field>
         <Field label="Model">
-          <Input value={d.model ?? ""} onChange={set("model")} required placeholder="e.g. claude-opus-5-5" />
+          <Input value={d.model ?? ""} onChange={set("model")} required placeholder="e.g. deepseek-v4-pro" />
         </Field>
         <Field label="Max output tokens per call">
           <Input

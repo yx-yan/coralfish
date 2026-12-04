@@ -22,16 +22,17 @@ flowchart LR
   WS[("Workspace folders<br/>data/workspaces/&lt;project&gt;/")]
   subgraph Providers
     MOCK["Mock (simulated)"]
+    DS["DeepSeek API<br/>(default team)"]
     OAI["OpenAI API"]
     ANT["Anthropic API"]
     GEM["Gemini API"]
-    COMP["OpenAI-compatible<br/>(e.g. DeepSeek, Ollama)"]
+    COMP["OpenAI-compatible<br/>(e.g. Ollama, vLLM)"]
   end
 
   UI -- commands --> API
   SSE -- events --> UI
   API --> ENG
-  ENG --> REG --> MOCK & OAI & ANT & GEM & COMP
+  ENG --> REG --> MOCK & DS & OAI & ANT & GEM & COMP
   ENG --> POL --> WS
   ENG --> MEM --> DB
   ENG --> DB
