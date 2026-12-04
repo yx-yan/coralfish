@@ -19,7 +19,8 @@ def resolve_output_ref(call: dict[str, Any], visible: str) -> dict[str, Any]:
 # full; only when the total exceeds the budget are the longest outputs cut, each to a fair share,
 # with a visible marker so the reader knows the text was shortened by the platform.
 REVIEW_CONTEXT_CHARS = 60_000
-REPO_READS_CONTEXT_CHARS = 120_000  # all repository read results shown to one task, across rounds
+REPO_READS_CONTEXT_CHARS = 40_000  # repository read results shown in full (the latest rounds)
+FULL_READ_ROUNDS = 2  # earlier rounds are summarised by the agent's own notes
 READ_ROUNDS = 8  # read rounds per task before the agent must answer
 DEPENDENCY_CONTEXT_CHARS = 24_000
 SYNTHESIS_REVIEW_CHARS = 12_000

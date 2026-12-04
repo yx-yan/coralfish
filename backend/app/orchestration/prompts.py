@@ -48,8 +48,10 @@ decision brief, recommendation or report task. Reviewing literature is research,
   "reads": [{"tool": "repo.list"|"repo.read_file", "args": {"path": str}}
             | {"tool": "repo.search", "args": {"query": str, "path_glob": str}}]}
 reads is only for an attached repository (the task says when there is one): to read files before
-answering, list up to 10 reads, keep the markdown to one line saying what you are reading, and stop.
-The platform runs them and asks you again with the results. In your final answer, reads is empty.
+answering, list up to 10 reads and stop. Use the markdown for working notes: what you learned so far
+that you will need later (exact numbers, file and function names), under 200 words. Results older
+than two rounds are dropped from later prompts and only your notes remain. The platform runs the
+reads and asks you again with the results. In your final answer, reads is empty.
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
 Paths are relative to the project workspace. Use its folders: context/, literature/, data/, code/,

@@ -159,14 +159,27 @@ step 1). Nothing is ever written to it.
   so ignored data and run outputs are invisible. `.git/`, `.env*`, key files and other secrets
   patterns are always hidden. Paths follow the same rules as the workspace (no absolute paths, `..`
   or symbolic links), and binary files are not read.
-- **Planning.** The manager's plan prompt includes the top-level listing and the README's first
-  8,000 characters, so tasks can name the files to start from.
+- **Planning.** The manager's plan prompt includes every readable file with its size and the
+  README's first 8,000 characters, so tasks can name the files to start from.
 - **Read rounds.** A task's reply may contain `reads` (`repo.list`, `repo.read_file`,
-  `repo.search`; up to 10 per round). The engine runs them, saves the results on the task, marks
-  that reply as a `read_request` message and calls the agent again with the results in
-  `<untrusted>` tags (up to 120,000 characters in all). After 8 rounds the agent must answer. Each
-  round is a model call within the workflow's call budget. Saved rounds make a restart or a Manual
-  Chat import continue from the same round; a redo requested by the human starts with fresh rounds.
+  `repo.search`; up to 10 per round). The engine runs them, saves the results and the agent's
+  working notes on the task, marks that reply as a `read_request` message and calls the agent
+  again. After 8 rounds the agent must answer. Each round is a model call within the workflow's
+  call and token budgets. Saved rounds make a restart or a Manual Chat import continue from the
+  same round; a redo requested by the human starts with fresh rounds.
+- **Keeping prompts small.** CLI calls do not keep a session, so every round resends the prompt.
+  - The first call lists every readable file with its size, so the agent can name files at once
+    instead of listing folders round by round. Later calls get a folder map.
+  - Only the latest two rounds are shown in full (up to 40,000 characters, in `<untrusted>` tags).
+    Earlier rounds are reduced to the agent's own notes and the list of what was read; the agent
+    can request a file again.
+  - Tables and logs (`.csv`, `.json`, `.txt` and similar) are read from the top only (6,000
+    bytes), with a hint to search for the rows needed. Other files are read up to 20,000 bytes.
+
+  Replaying the reads of the first real run on the thesis repository (`wf_28363eff097f`, 2026-12-04)
+  through this layout gives 24% fewer repository characters over all calls and cuts the largest
+  prompt from about 114,000 to 45,000 characters. Fewer rounds from naming files up front is not
+  part of that figure.
 - **Who may read.** Attaching a repository adds the three read tools to every agent; remove them on
   the Agents page to keep an agent out. Repository tools are refused as `tool_calls`.
 
