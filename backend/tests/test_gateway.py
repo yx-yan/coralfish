@@ -152,6 +152,7 @@ def test_codex_login_status_and_events():
     )
     assert argv[:2] == ["/bin/codex", "exec"] and argv[-1] == "-" and "--json" in argv
     assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert {"--ephemeral", "--ignore-user-config", "--skip-git-repo-check"} <= set(argv)
     assert stdin.startswith("<instructions>\nSYS") and stdin.endswith("hi")
     run = RunState()
     a.handle({"type": "thread.started", "thread_id": "th1"}, run)

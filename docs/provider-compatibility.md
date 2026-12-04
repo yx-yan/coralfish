@@ -16,7 +16,7 @@ disables every subscription adapter (`RESEARCHOS_DEPLOYMENT=shared` or a non-loo
 | Vendor | Access method | Subscription use | Personal local | Shared | Tested on this machine | Adapter |
 | --- | --- | --- | --- | --- | --- | --- |
 | Anthropic | Claude Code CLI `claude -p --output-format stream-json` | Claude Pro/Max/Team login (`claude.ai`) | **allowed** | not allowed | **Pass** (2.1.335, 2026-12-04): probe + full workflow | **Enabled** after the probe |
-| OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | Not installed; not tested | Implemented, **disabled until a probe passes here** |
+| OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | **Pass** (0.174.0, 2026-12-04): raw call + probe | **Enabled** after the probe and the user's extra-credit confirmation |
 | Google | Gemini CLI `gemini --output-format stream-json` | Google account login | **unconfirmed** | not allowed | Not installed; not tested | Implemented, **disabled by policy**: use Manual Chat |
 | Any | Official web apps (ChatGPT, Claude, Gemini) | Any plan | allowed (the human copies and pastes) | n/a | Covered by tests (`test_gateway.py`, `e2e/manual.spec.ts`) | **Manual Chat mode** |
 | Any | Paid API keys | Not a subscription | Optional extension, off by default (`RESEARCHOS_ALLOW_PAID_API`) | n/a | DeepSeek verified 2026-12-04 (`docs/providers.md`) | Paid API mode |
@@ -106,11 +106,14 @@ not allowed.
 **How ResearchOS calls it** (`backend/app/gateway/codex_cli.py`):
 
 ```
-codex exec --json --sandbox read-only --skip-git-repo-check [-m <model>] [-c model_reasoning_effort="..."] -
+codex exec --json --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config
+           [-m <model>] [-c model_reasoning_effort="..."] -
 ```
 
 The prompt (with the agent's instructions at the top, since `exec` documents no system-prompt flag)
-goes through stdin. Events: `thread.started`, `item.*` (answer = last `agent_message`),
+goes through stdin. `--ephemeral` keeps no session files and `--ignore-user-config` keeps the
+user's `config.toml` (MCP servers, approval reviewers, profiles) out; the login still comes from the
+CLI's own auth store. Events: `thread.started`, `item.*` (answer = last `agent_message`),
 `turn.completed` (usage), `turn.failed`, `error`. Login is read with `codex login status` ("Logged in
 using ChatGPT" = subscription; "API key" = refused). `OPENAI_API_KEY` and `CODEX_API_KEY` are removed
 from the environment.
@@ -119,10 +122,18 @@ from the environment.
 enabled, so ResearchOS shows **Unknown** and requires the user to confirm in Settings that no extra
 credits will be bought before the adapter is enabled. A usage-limit error pauses the workflow.
 
-**Test results:** none. The Codex CLI is not installed on this machine (2026-12-04). The adapter is
-covered by unit tests against the documented event shapes only, and stays disabled until
-`scripts/verify_subscription.py` (or the Settings probe) passes here. To enable:
-`npm install -g @openai/codex`, `codex login` (choose Sign in with ChatGPT), then run the probe.
+**Test results on this machine** (macOS, Codex CLI 0.174.0 from `npm install -g @openai/codex`,
+2026-12-04):
+
+| Test | Result |
+| --- | --- |
+| `codex login status` | `Logged in using ChatGPT` |
+| Raw minimal call in an empty folder, read-only sandbox, API-key variables removed | Pass: `PONG`; events `thread.started` → `turn.started` → `item.completed` (`agent_message`) → `turn.completed` with `input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Without `--ignore-user-config` Codex warned that the user's saved approval reviewer rejects requests in `exec`; the adapter now ignores user config. |
+| Settings probe through the adapter | Pass: `PONG` in 4.2 s |
+| Full workflow with an agent on Codex | Not run yet |
+
+Even a one-word reply reported about 18k input tokens (Codex's own instructions, mostly cached),
+so each call uses a noticeable slice of the plan window.
 
 ## Google: Gemini CLI
 

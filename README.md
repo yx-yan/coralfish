@@ -20,7 +20,7 @@ committing to a research direction. Your decision is stored, and the workflow re
 closes accordingly, even after a server restart.
 
 **Subscription-first: no API key needed.** Agents run on the official CLIs of the AI subscriptions
-you already pay for (Claude Code today; Codex CLI ready to verify), started on your own machine
+you already pay for (Claude Code and Codex CLI), started on your own machine
 under the login you created with each CLI. A local **Agent Gateway** detects the CLIs, checks how
 each call would be billed and stops before anything costs extra. Any agent whose CLI is not
 available falls back to **Manual Chat**: you paste its prompt into the ChatGPT, Claude or Gemini web
@@ -177,8 +177,8 @@ backend/.venv/bin/python scripts/verify_subscription.py --workflow   # full demo
 
 **Verification status (2026-12-04):** Claude Code 2.1.335 passed the probe and the full demo
 workflow on a `claude.ai` subscription login with no API key (8 calls, 0 failures, 136 s; the
-reviewer caught a sign error in the engineer's reward function and asked for revision). Codex CLI is
-implemented but not yet verified (not installed on the test machine). Vendor terms, CLI flags and
+reviewer caught a sign error in the engineer's reward function and asked for revision). Codex CLI
+0.174.0 passed the probe on a ChatGPT login; a full workflow on Codex is still to be run. Vendor terms, CLI flags and
 results: [docs/provider-compatibility.md](docs/provider-compatibility.md).
 
 ResearchOS is for personal use on your own machine. It never reads or stores your logins, and the
@@ -240,8 +240,8 @@ follows the output contract; that needs the live verification listed in the road
 ## Current limitations
 
 - Single user, no authentication; local use only.
-- Only Claude Code is verified in Subscription mode; Codex CLI is unverified and Gemini CLI is
-  disabled by policy (Gemini works through Manual Chat).
+- Claude Code is verified end to end in Subscription mode; Codex CLI has passed the probe only;
+  Gemini CLI is disabled by policy (Gemini works through Manual Chat).
 - Plan limits are shared with your other use of the same subscription; the Codex CLI does not report
   remaining usage, so it shows as Unknown.
 - Tasks run one at a time; independent tasks are not yet parallel.
