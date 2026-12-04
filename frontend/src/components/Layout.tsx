@@ -1,0 +1,207 @@
+import {
+  Activity,
+  Bot,
+  Brain,
+  CheckCircle2,
+  FolderOpen,
+  KanbanSquare,
+  LayoutDashboard,
+  Menu,
+  MessagesSquare,
+  Moon,
+  Settings,
+  Sun,
+  X,
+} from "lucide-react";
+import { useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useProjectEvents } from "@/lib/events";
+import { usePid, useProject } from "@/lib/project";
+import { useApprovals, useProjects } from "@/lib/queries";
+import { cn } from "@/lib/utils";
+import { Select } from "./ui/field";
+
+const NAV = [
+  { to: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "chat", label: "Group Chat", icon: MessagesSquare },
+  { to: "tasks", label: "Tasks", icon: KanbanSquare },
+  { to: "approvals", label: "Approvals", icon: CheckCircle2 },
+  { to: "agents", label: "Agents", icon: Bot },
+  { to: "files", label: "Files", icon: FolderOpen },
+  { to: "memory", label: "Memory", icon: Brain },
+  { to: "activity", label: "Activity", icon: Activity },
+  { to: "settings", label: "Settings", icon: Settings },
+];
+
+function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const toggle = () => {
+    const next = !dark;
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("theme", next ? "dark" : "light");
+    setDark(next);
+  };
+  return { dark, toggle };
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const pid = usePid();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { data: projects } = useProjects();
+  const { data: approvals } = useApprovals(pid);
+  const pending = approvals?.filter((a) => a.status === "pending").length ?? 0;
+  const { dark, toggle } = useTheme();
+  const section = location.pathname.split("/")[3] ?? "chat";
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2 px-4 pt-4 pb-3">
+        <img src="/favicon.svg" alt="" className="h-6 w-6" />
+        <div className="leading-tight">
+          <div className="text-sm font-semibold tracking-tight">ResearchOS</div>
+          <div className="text-[10px] text-zinc-500">Human in control</div>
+        </div>
+      </div>
+      <div className="px-3 pb-3">
+        <Select
+          aria-label="Project"
+          value={pid}
+          onChange={(e) => {
+            navigate(`/p/${e.target.value}/${section}`);
+            onNavigate?.();
+          }}
+        >
+          {projects?.map((pr) => (
+            <option key={pr.id} value={pr.id}>
+              {pr.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <nav className="flex-1 space-y-0.5 px-2" aria-label="Main">
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={`/p/${pid}/${to}`}
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
+                isActive
+                  ? "bg-zinc-200/70 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100",
+              )
+            }
+          >
+            <Icon className="h-4 w-4" />
+            <span className="flex-1">{label}</span>
+            {to === "approvals" && pending > 0 && (
+              <span
+                className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-semibold text-white"
+                data-testid="pending-count"
+              >
+                {pending}
+              </span>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="flex items-center justify-between border-t border-zinc-200 px-3 py-2 dark:border-zinc-800">
+        <a
+          href="https://github.com/yx-yan/research-os"
+          target="_blank"
+          rel="noreferrer"
+          className="text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+        >
+          v0.1.0 · MIT
+        </a>
+        <button
+          type="button"
+          onClick={toggle}
+          className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          aria-label="Toggle dark mode"
+        >
+          {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ModeBanner({ connected }: { connected: boolean }) {
+  const project = useProject();
+  if (!project) return null;
+  const live = project.mode === "live";
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 border-b px-4 py-1.5 text-xs sm:px-6",
+        live
+          ? "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300"
+          : "border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-500/20 dark:bg-violet-500/10 dark:text-violet-300",
+      )}
+      data-testid="mode-banner"
+    >
+      <span className="font-semibold">{live ? "Live mode" : "Mock mode"}</span>
+      <span className="hidden truncate sm:inline">
+        {live
+          ? "Prompts and referenced project content are sent to the configured cloud model providers."
+          : "Every agent reply is simulated. No model is called and no API key is needed."}
+      </span>
+      <span
+        className="ml-auto inline-flex items-center gap-1.5"
+        title={connected ? "Live updates connected" : "Reconnecting"}
+      >
+        <span className={cn("h-1.5 w-1.5 rounded-full", connected ? "bg-emerald-500" : "bg-zinc-400")} />
+        <span className="hidden sm:inline">{connected ? "Connected" : "Reconnecting"}</span>
+      </span>
+    </div>
+  );
+}
+
+export function Layout() {
+  const pid = usePid();
+  const connected = useProjectEvents(pid);
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex h-full">
+      <aside className="hidden w-56 shrink-0 border-r border-zinc-200 bg-zinc-50/60 md:block dark:border-zinc-800 dark:bg-zinc-900/40">
+        <Sidebar />
+      </aside>
+      {open && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-64 bg-white shadow-xl dark:bg-zinc-950">
+            <button
+              type="button"
+              className="absolute top-3 right-3 p-1"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <Sidebar onNavigate={() => setOpen(false)} />
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-zinc-200 px-3 py-2 md:hidden dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Open menu"
+            className="rounded-md p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <span className="text-sm font-semibold">ResearchOS</span>
+        </div>
+        <ModeBanner connected={connected} />
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-white text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-indigo-500;
+  }
+}
+
+.prose-chat {
+  @apply prose prose-sm prose-zinc max-w-none dark:prose-invert;
+  @apply prose-headings:font-semibold prose-headings:tracking-tight prose-h2:text-[15px] prose-h2:mt-4 prose-h2:mb-2;
+  @apply prose-p:my-1.5 prose-li:my-0.5 prose-pre:bg-zinc-900 prose-pre:text-zinc-100 prose-pre:text-xs;
+  @apply prose-table:text-xs prose-th:py-1 prose-td:py-1 prose-code:before:content-none prose-code:after:content-none;
+  @apply prose-code:rounded prose-code:bg-zinc-100 prose-code:px-1 prose-code:py-0.5 prose-code:font-normal dark:prose-code:bg-zinc-800;
+  @apply prose-blockquote:border-l-amber-400 prose-blockquote:text-zinc-500 prose-blockquote:font-normal prose-blockquote:not-italic;
+}
+.prose-chat pre code {
+  @apply bg-transparent p-0;
+}
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.cursor-blink::after {
+  content: "▍";
+  margin-left: 1px;
+  animation: blink 1s steps(1) infinite;
+  color: var(--color-indigo-500);
+}
+
+.prose-chat blockquote p:first-of-type::before,
+.prose-chat blockquote p:last-of-type::after {
+  content: none;
+}

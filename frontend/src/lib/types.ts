@@ -1,0 +1,198 @@
+export type Limits = {
+  max_iterations: number;
+  max_tokens: number;
+  max_cost_usd: number;
+  timeout_s: number;
+  retry_limit: number;
+  max_revisions: number;
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  description: string;
+  mode: "mock" | "live";
+  live_acknowledged: boolean;
+  limits: Limits;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Agent = {
+  id: string;
+  handle: string;
+  name: string;
+  role: "manager" | "researcher" | "reviewer" | "custom";
+  title: string;
+  description: string;
+  system_prompt: string;
+  provider: string;
+  model: string;
+  tools: string[];
+  max_output_tokens: number;
+  color: string;
+  enabled: boolean;
+  position: number;
+  status: "idle" | "working";
+};
+
+export type WorkflowStatus = "running" | "waiting_approval" | "paused" | "completed" | "failed" | "cancelled";
+
+export type Workflow = {
+  id: string;
+  goal: string;
+  input_files: string[];
+  status: WorkflowStatus;
+  phase: string;
+  revision: number;
+  feedback: string | null;
+  limits: Limits;
+  iterations: number;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  cost_usd: number | null;
+  active_seconds: number;
+  error: string | null;
+  decision_summary: string | null;
+  report_path: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+};
+
+export type TaskStatus =
+  | "backlog"
+  | "pending"
+  | "in_progress"
+  | "waiting_approval"
+  | "blocked"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type ToolCall = {
+  tool: string;
+  args: { path?: string; content?: string };
+  reason: string;
+  state: "proposed" | "executed" | "denied" | "failed" | "awaiting_approval" | "rejected";
+  result?: string;
+  error?: string;
+  approval_id?: string;
+};
+
+export type Task = {
+  id: string;
+  workflow_id: string | null;
+  key: string;
+  revision: number;
+  title: string;
+  description: string;
+  assignee_id: string | null;
+  status: TaskStatus;
+  priority: "low" | "medium" | "high";
+  depends_on: string[];
+  acceptance_criteria: string[];
+  input: Record<string, unknown>;
+  output: string | null;
+  output_data: {
+    summary?: string;
+    findings?: { title: string; content: string; verification: string }[];
+    open_questions?: string[];
+    tool_calls?: ToolCall[];
+  };
+  feedback: string | null;
+  attempts: number;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+  logs?: ActivityEvent[];
+};
+
+export type Approval = {
+  id: string;
+  workflow_id: string | null;
+  task_id: string | null;
+  agent_id: string | null;
+  kind: "decision" | "tool";
+  title: string;
+  proposed_action: string;
+  reason: string;
+  alternatives: string[];
+  expected_outcome: string;
+  risk: string;
+  risk_level: "low" | "medium" | "high";
+  estimated_cost: string | null;
+  payload: { tool?: string; args?: { path?: string }; preview?: string };
+  status: "pending" | "approved" | "rejected" | "changes_requested" | "cancelled";
+  decision_note: string | null;
+  decided_at: string | null;
+  created_at: string;
+};
+
+export type Message = {
+  id: string;
+  workflow_id: string | null;
+  task_id: string | null;
+  author_type: "user" | "agent" | "system";
+  agent_id: string | null;
+  kind: string;
+  content: string;
+  data: Record<string, unknown>;
+  status: "streaming" | "complete" | "error" | "stopped";
+  simulated: boolean;
+  created_at: string;
+};
+
+export type MemoryItem = {
+  id: string;
+  kind: string;
+  title: string;
+  content: string;
+  status: "confirmed" | "agent_inferred" | "unverified";
+  source: string;
+  workflow_id: string | null;
+  task_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ActivityEvent = {
+  id: number;
+  workflow_id: string | null;
+  task_id: string | null;
+  actor: string;
+  type: string;
+  summary: string;
+  data: Record<string, unknown>;
+  created_at: string;
+};
+
+export type FileEntry = { path: string; type: "file" | "dir"; size: number; modified: string };
+
+export type Dashboard = {
+  current_goal: string | null;
+  workflows: Workflow[];
+  task_counts: Partial<Record<TaskStatus, number>>;
+  pending_approvals: number;
+  reports: string[];
+  usage: {
+    calls: number;
+    simulated_calls: number;
+    failed_calls: number;
+    tokens_in: number | null;
+    tokens_out: number | null;
+    cost_usd: number | null;
+    by_provider: { provider: string; calls: number; failed: number }[];
+  };
+};
+
+export type ProviderStatus = { id: string; label: string; configured: boolean };
+
+export type AppSettings = {
+  providers: ProviderStatus[];
+  tools: { name: string; description: string; risk: string }[];
+  shell_enabled: boolean;
+  default_limits: Limits;
+  memory_kinds: string[];
+  memory_statuses: string[];
+};
