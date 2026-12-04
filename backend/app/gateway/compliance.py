@@ -53,6 +53,22 @@ COMPLIANCE: dict[str, Compliance] = {
             "https://developers.openai.com/codex/noninteractive",
         ],
     ),
+    "antigravity_cli": Compliance(
+        personal_local="allowed",
+        shared="not_allowed",
+        summary=(
+            "Google: the Antigravity terms explicitly allow running the unmodified harness through its "
+            "supported interfaces, including calling it as a tool or subagent from another harness and "
+            "using the CLI in headless mode. They forbid using Antigravity credentials in other software "
+            "and repurposing the harness as a raw model proxy. ResearchOS runs it as a subagent (its own "
+            "system prompt kept, instructions in the user message) and never touches its credentials."
+        ),
+        sources=[
+            "https://antigravity.google/terms",
+            "https://antigravity.google/docs/cli/headless",
+            "https://antigravity.google/docs/plans",
+        ],
+    ),
     "gemini_cli": Compliance(
         personal_local="unconfirmed",
         shared="not_allowed",

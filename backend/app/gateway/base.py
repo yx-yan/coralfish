@@ -96,6 +96,9 @@ class CLIAdapter:
         raise NotImplementedError  # pragma: no cover
 
     # Shared ---------------------------------------------------------------------------------------
+    async def after_run(self, path: str) -> None:
+        """Optional hook after a successful run (e.g. refresh plan usage). No-op by default."""
+
     def version_argv(self, path: str) -> list[str]:
         return [path, "--version"]
 
@@ -144,6 +147,7 @@ class CLIAdapter:
                 if text:
                     yield StreamEvent("delta", text=text)
             self.gw.record_run(self.id, ok=True, seconds=time.time() - started, session_id=run.session_id)
+            await self.after_run(path)
             yield StreamEvent("done", usage=run.usage, session_id=run.session_id)
         except ProviderError as e:
             self.gw.record_run(self.id, ok=False, seconds=time.time() - started, error=str(e))

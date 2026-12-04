@@ -8,7 +8,7 @@ export type Limits = {
 };
 
 export type Mode = "subscription" | "manual" | "mock" | "live" | "local";
-export type CliId = "claude_code" | "codex_cli" | "gemini_cli" | "manual";
+export type CliId = "claude_code" | "codex_cli" | "antigravity_cli" | "gemini_cli" | "manual";
 
 export type Project = {
   id: string;

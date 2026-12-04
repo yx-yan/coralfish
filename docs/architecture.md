@@ -27,6 +27,7 @@ flowchart LR
   subgraph CLIs["Official CLIs, user's own login"]
     CC["claude -p"]
     CX["codex exec"]
+    AG["agy (Antigravity)"]
     GC["gemini (disabled)"]
   end
   WEB["Official web apps<br/>(human copies and pastes)"]
@@ -37,7 +38,7 @@ flowchart LR
   SSE -- events --> UI
   API --> ENG
   ENG --> REG
-  REG -- subscription --> GW --> CC & CX & GC
+  REG -- subscription --> GW --> CC & CX & AG & GC
   REG -- manual / fallback --> MAN -.-> WEB
   REG -- mock --> MOCK
   REG -. live, opt-in .-> API_

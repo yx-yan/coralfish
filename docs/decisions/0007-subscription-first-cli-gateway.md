@@ -47,6 +47,13 @@ plan windows and the extra-usage state, and that a full ResearchOS workflow runs
 7. CLI built-in tools stay off (`--tools ""`, read-only sandbox, plan mode). ResearchOS keeps its
    own backend-enforced tool gate (ADR 0005).
 
+## Addendum (2026-12-04): Antigravity CLI
+
+Gemini CLI no longer serves Google One plans; Antigravity CLI replaced it, and its terms explicitly
+allow calling it as a subagent in headless mode. An `antigravity_cli` adapter was added. A real test
+showed that headless mode ran tools (file write, shell command) despite the documentation, so the
+adapter always passes `toolPermission: "strict"` and `useG1Credits: false`.
+
 ## Consequences
 
 - Claude Code is the only adapter enabled today. Codex is ready but unverified here (not installed);

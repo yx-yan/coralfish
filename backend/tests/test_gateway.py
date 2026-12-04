@@ -27,10 +27,10 @@ from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderE
 FAKES = Path(__file__).parent / "fakes"
 
 
-def fake_bin(tmp: Path, name: str = "claude") -> str:
+def fake_bin(tmp: Path, name: str = "claude", script: str = "fake_claude.py") -> str:
     path = tmp / "bin" / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES / "fake_claude.py"}" "$@"\n')
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES / script}" "$@"\n')
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return str(path)
 
@@ -506,3 +506,108 @@ async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monk
     assert seen["prompt"].count(long_output.strip()) == len(tasks)
     assert "truncated by ResearchOS" not in seen["prompt"].split("Acceptance criteria", 1)[1]
     assert criteria and all(c in seen["prompt"] for c in criteria)
+
+
+# ---- Antigravity CLI ---------------------------------------------------------------------------
+def test_antigravity_argv_keeps_the_harness_and_denies_tools_and_credits():
+    from app.gateway.antigravity_cli import AntigravityCLIAdapter
+
+    a = AntigravityCLIAdapter(gateway=None)  # type: ignore[arg-type]
+    req = ModelRequest(
+        "SYS RULES", [ChatTurn("user", "the task $(id)")], "gemini-4-carbon-medium", reasoning_effort="low"
+    )
+    argv, stdin, env = a.build("/bin/agy", req, "/w")
+    assert "-p" not in argv and "--print" not in argv  # -p would put the prompt on argv
+    assert argv[argv.index("--input-format") + 1] == argv[argv.index("--output-format") + 1] == "stream-json"
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"useG1Credits": False, "toolPermission": "strict"}
+    assert "--dangerously-skip-permissions" not in argv and "--system-prompt" not in " ".join(argv)
+    assert argv[argv.index("--model") + 1] == "gemini-4-carbon-medium" and "--sandbox" in argv
+    msg = json.loads(stdin)
+    assert msg["event"] == "user" and "SYS RULES" in msg["message"]["content"]
+    assert msg["message"]["content"].endswith("the task $(id)") and all("$(id)" not in x for x in argv)
+
+
+def test_antigravity_usage_parsing():
+    from app.gateway.antigravity_cli import parse_usage
+
+    out = (
+        "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-10T06:57:24Z\n"
+        "Gemini Models\tFive Hour Limit Remaining\t0%\t2026-12-04T09:06:09Z\n"
+        "Claude and GPT models\tWeekly Limit Remaining\t100%\t1970-01-01T00:00:00Z\n"
+    )
+    info = parse_usage(out)
+    assert info["status"] == "rejected" and info["rateLimitType"] == "five_hour" and info["resetsAt"]
+    assert info["unifiedWindows"]["weekly"]["utilization"] == 0.01
+    assert info["overageStatus"] == "disabled" and not info["isUsingOverage"]
+    assert parse_usage("garbage") is None
+
+
+def test_antigravity_empty_answer_after_a_denied_tool_is_a_failed_call():
+    from app.gateway.antigravity_cli import AntigravityCLIAdapter
+
+    a = AntigravityCLIAdapter(gateway=None)  # type: ignore[arg-type]
+    run = RunState()
+    a.handle(
+        {
+            "event": "step_update",
+            "step_update": {"step_type": "tool", "state": "DONE", "tool_info": {"name": "search_web"}},
+        },
+        run,
+    )
+    a.handle({"event": "result", "result": {"status": "SUCCESS", "response": "", "usage": {}}}, run)
+    with pytest.raises(ProviderError) as e:
+        a.finish(run, 0, "")
+    assert "search_web" in str(e.value) and e.value.retryable
+    bad = RunState()
+    a.handle({"event": "result", "result": {"status": "ERROR", "error": "Quota exceeded for model"}}, bad)
+    with pytest.raises(GatewayBlocked) as q:
+        a.finish(bad, 1, "")
+    assert q.value.kind == "quota"
+
+
+def agy_env(tmp: Path) -> dict[str, str]:
+    return {**gateway_env(tmp), "RESEARCHOS_ANTIGRAVITY_BIN": fake_bin(tmp, "agy", "fake_agy.py")}
+
+
+async def test_cross_vendor_workflow_with_antigravity_researcher(tmp_path, scenario, monkeypatch):
+    log = scenario("ok")
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "ok")
+    async with Harness(tmp_path / "data", **agy_env(tmp_path)) as h:
+        st = {a["id"]: a for a in (await h.get("/api/gateway?refresh=true"))["adapters"]}
+        ag = st["antigravity_cli"]
+        assert ag["compliance"]["verdict"] == "allowed" and ag["auth"]["billing"] == "subscription"
+        assert ag["quota"]["windows"]["five_hour"]["utilization"] == 0.05 and ag["billing_confirmed"]
+        assert (await h.post("/api/gateway/antigravity_cli/probe")).json()["result"]["ok"]
+        assert (await h.post("/api/gateway/claude_code/probe")).json()["result"]["ok"]
+        pid = await h.project_id()
+        agents = {a["handle"]: a for a in await h.get(f"/api/projects/{pid}/agents")}
+        assert agents["researcher"]["cli"] == "antigravity_cli"  # the new default
+        await h.client.patch(f"/api/projects/{pid}/agents/{agents['engineer']['id']}", json={"cli": "claude_code"})
+        await set_mode(h, pid, "subscription")
+        wid = await start_goal(h, pid)
+        wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+        assert wf["status"] == "waiting_approval", wf
+        runs = [json.loads(x) for x in log.read_text().splitlines()]
+        agy_runs = [r for r in runs if r.get("cli") == "agy" and "connectivity probe" not in r["content"]]
+        assert len(agy_runs) == 1 and "Survey approaches" in agy_runs[0]["content"]
+        # The engineer's task (T2, on Claude) received the Antigravity researcher's output.
+        claude_t2 = [r for r in runs if r.get("cli") != "agy" and "Design the framework" in json.dumps(r)]
+        assert claude_t2
+        msgs = await h.get(f"/api/projects/{pid}/messages")
+        assert any("Task result from antigravity" in m["content"] for m in msgs)
+
+
+async def test_antigravity_exhausted_plan_pauses_before_starting(tmp_path, scenario, monkeypatch):
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "exhausted")
+    async with Harness(tmp_path / "data", **agy_env(tmp_path)) as h:
+        await h.get("/api/gateway?refresh=true")
+        with pytest.raises(GatewayBlocked) as e:
+            await h.ctx.gateway.require_usable("antigravity_cli")
+        assert e.value.kind in ("quota", "disabled")
+
+
+async def test_antigravity_logged_out_is_not_enabled(tmp_path, monkeypatch, scenario):
+    monkeypatch.setenv("FAKE_AGY_SCENARIO", "logged_out")
+    async with Harness(tmp_path / "data", **agy_env(tmp_path)) as h:
+        ag = {a["id"]: a for a in (await h.get("/api/gateway?refresh=true"))["adapters"]}["antigravity_cli"]
+        assert ag["auth"]["logged_in"] is False and not ag["enabled"] and "sign in" in ag["reason"]

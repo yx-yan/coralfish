@@ -33,6 +33,7 @@ if args[:2] == ["auth", "status"]:
         print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"}))
     sys.exit(0)
 
+prompt = sys.stdin.read()
 log = os.environ.get("FAKE_CLI_LOG")
 if log:
     with open(log, "a") as f:
@@ -42,13 +43,12 @@ if log:
                     "argv": args,
                     "cwd": os.getcwd(),
                     "pid": os.getpid(),
+                    "prompt": prompt,
                     "anthropic_key": "ANTHROPIC_API_KEY" in os.environ,
                 }
             )
             + "\n"
         )
-
-prompt = sys.stdin.read()
 system = args[args.index("--system-prompt") + 1] if "--system-prompt" in args else ""
 sid = "sess-" + str(os.getpid())
 emit(

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     claude_bin: str | None = Field(default=None, alias="RESEARCHOS_CLAUDE_BIN")
     codex_bin: str | None = Field(default=None, alias="RESEARCHOS_CODEX_BIN")
     gemini_bin: str | None = Field(default=None, alias="RESEARCHOS_GEMINI_BIN")
+    antigravity_bin: str | None = Field(default=None, alias="RESEARCHOS_ANTIGRAVITY_BIN")
     mock_delay_ms: int = Field(default=12, alias="RESEARCHOS_MOCK_DELAY_MS")
     # Total time allowed for one model call, and the longest silence (no answer or reasoning data).
     provider_timeout_s: float = Field(default=900.0, alias="RESEARCHOS_PROVIDER_TIMEOUT_S")

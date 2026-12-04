@@ -20,7 +20,7 @@ committing to a research direction. Your decision is stored, and the workflow re
 closes accordingly, even after a server restart.
 
 **Subscription-first: no API key needed.** Agents run on the official CLIs of the AI subscriptions
-you already pay for (Claude Code and Codex CLI), started on your own machine
+you already pay for (Claude Code, Codex CLI and Antigravity CLI for Gemini), started on your own machine
 under the login you created with each CLI. A local **Agent Gateway** detects the CLIs, checks how
 each call would be billed and stops before anything costs extra. Any agent whose CLI is not
 available falls back to **Manual Chat**: you paste its prompt into the ChatGPT, Claude or Gemini web
@@ -116,7 +116,7 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
 | Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 |
 | Storage | SQLite (WAL) and a folder per project |
 | Real time | Server-Sent Events |
-| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
+| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Antigravity CLI for Gemini (`agy`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
 | Testing | Pytest, Vitest, Testing Library, Playwright |
 | Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose |
 
@@ -160,8 +160,9 @@ The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggre
    - Claude: install [Claude Code](https://code.claude.com), run `claude` and sign in with your
      Claude account.
    - ChatGPT: `npm install -g @openai/codex`, then `codex login` and choose **Sign in with ChatGPT**.
-   - Gemini: the Gemini CLI adapter is disabled until Google confirms this use; Gemini agents use
-     Manual Chat.
+   - Gemini: install the [Antigravity CLI](https://antigravity.google/docs/getting-started)
+     (`agy`) and sign in with your Google account. (Gemini CLI no longer serves Google One plans and
+     stays disabled.)
 2. Open **Settings → Agent Gateway**, check that the CLI is detected and signed in with a
    subscription, and click **Run verification probe** (one tiny real call). If the CLI cannot tell
    whether extra paid usage is on, confirm that in the same panel.
@@ -230,7 +231,7 @@ scripts/check.sh --e2e    # plus Playwright end-to-end tests (desktop and mobile
 
 | Suite | Covers |
 | --- | --- |
-| `backend/tests` (Pytest, 94 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
+| `backend/tests` (Pytest, 100 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
 | `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown rendering without raw HTML, metric formatting |
 | `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, Manual Chat import, the mobile layout |
 
@@ -240,8 +241,8 @@ follows the output contract; that needs the live verification listed in the road
 ## Current limitations
 
 - Single user, no authentication; local use only.
-- Claude Code is verified end to end in Subscription mode; Codex CLI has passed the probe only;
-  Gemini CLI is disabled by policy (Gemini works through Manual Chat).
+- Claude Code, Codex CLI and Antigravity CLI are verified in Subscription mode; Gemini CLI is
+  disabled by policy. Antigravity runs as a subagent with all its tools denied.
 - Plan limits are shared with your other use of the same subscription; the Codex CLI does not report
   remaining usage, so it shows as Unknown.
 - Tasks run one at a time; independent tasks are not yet parallel.

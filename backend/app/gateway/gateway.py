@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.gateway.antigravity_cli import AntigravityCLIAdapter
 from app.gateway.base import CLIAdapter, Detection
 from app.gateway.claude_code import SAFE_OVERAGE, ClaudeCodeAdapter
 from app.gateway.codex_cli import CodexCLIAdapter
@@ -76,6 +77,7 @@ class AgentGateway:
             "claude_code": ClaudeCodeAdapter(self, settings.claude_bin),
             "codex_cli": CodexCLIAdapter(self, settings.codex_bin),
             "gemini_cli": GeminiCLIAdapter(self, settings.gemini_bin),
+            "antigravity_cli": AntigravityCLIAdapter(self, settings.antigravity_bin),
         }
         self._detections: dict[str, Detection] = {}
         self._locks: dict[str, asyncio.Lock] = {}
