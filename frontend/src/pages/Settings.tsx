@@ -48,6 +48,15 @@ function SettingsForm() {
   const [limits, setLimits] = useState<Partial<Limits>>(project?.limits ?? {});
   const [ack, setAck] = useState(false);
   const [newProject, setNewProject] = useState({ name: "", description: "", context: "" });
+  const [repoPath, setRepoPath] = useState(project?.repo_path ?? "");
+  const repo = useMutation({
+    mutationFn: (path: string) => api.patch<Project>(p(pid), { repo_path: path }),
+    onSuccess: (pr) => {
+      setRepoPath(pr.repo_path ?? "");
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["agents", pid] });
+    },
+  });
   const patch = useMutation({
     mutationFn: (body: object) => api.patch<Project>(p(pid), body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
@@ -143,6 +152,39 @@ function SettingsForm() {
             </p>
           </Section>
         )}
+
+        <Section title="Repository (read-only)">
+          <form
+            className="space-y-3 p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              repo.mutate(repoPath);
+            }}
+          >
+            <Field
+              label="Local git repository"
+              hint="Absolute path. Agents can list, read and search the files git shows (ignored files, .git and secrets stay hidden). Nothing is ever written to it."
+            >
+              <Input
+                value={repoPath}
+                onChange={(e) => setRepoPath(e.target.value)}
+                placeholder="/Users/you/projects/thesis"
+                aria-label="Repository path"
+              />
+            </Field>
+            <ErrorNote error={repo.error} />
+            <div className="flex gap-2">
+              <Button type="submit" variant="primary" disabled={!repoPath.trim() || repo.isPending}>
+                {project?.repo_path ? "Change repository" : "Attach repository"}
+              </Button>
+              {project?.repo_path && (
+                <Button type="button" onClick={() => repo.mutate("")} disabled={repo.isPending}>
+                  Detach
+                </Button>
+              )}
+            </div>
+          </form>
+        </Section>
 
         <Section title="Execution limits (new workflows)">
           <form

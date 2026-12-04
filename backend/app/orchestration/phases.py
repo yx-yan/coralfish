@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,14 +16,17 @@ from app.orchestration.common import (
     BudgetExceeded,
 )
 from app.orchestration.text import (
+    READ_ROUNDS,
     REVIEW_CONTEXT_CHARS,
     SYNTHESIS_REVIEW_CHARS,
     TRUNCATION_NOTE,
     fit_sections,
     resolve_output_ref,
 )
+from app.services import serialize
+from app.services.repo import RepoError
 from app.services.workspace import WorkspaceError
-from app.tools import ToolDenied
+from app.tools import ToolDenied, run_repo_read
 
 if TYPE_CHECKING:
     from app.services.context import AppContext
@@ -48,9 +51,12 @@ class PhasesMixin:
                 prev = s.scalars(select(Task).where(Task.workflow_id == wf_id, Task.revision == revision - 1))
                 previous = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in prev)
             files = self._files_context(project_id, wf.input_files)
+            repo_note = self._repo_for_planning(s, project_id)
         prompt = f"Goal from the human:\n{goal}\n\nProject memory:\n{memory}\n"
         if files:
             prompt += f"\nReferenced files:\n{files}\n"
+        if repo_note:
+            prompt += repo_note
         if revision:
             prompt += (
                 f"\nThis is revision {revision}. The human requested changes:\n{feedback}\n"
@@ -183,16 +189,22 @@ class PhasesMixin:
             project_id, agent_id = wf.project_id, agent.id
         if needs_output:
             try:
-                visible, result, _ = await self._call(
-                    project_id=project_id,
-                    agent_id=agent_id,
-                    purpose="execute_task",
-                    prompt=prompt,
-                    kind="task_output",
-                    workflow_id=wf_id,
-                    task_id=task_id,
-                    meta=meta,
-                )
+                while True:
+                    visible, result, msg_id = await self._call(
+                        project_id=project_id,
+                        agent_id=agent_id,
+                        purpose="execute_task",
+                        prompt=prompt,
+                        kind="task_output",
+                        workflow_id=wf_id,
+                        task_id=task_id,
+                        meta=meta,
+                    )
+                    assert isinstance(result, prompts.TaskResult)
+                    next_prompt = self._run_reads(wf_id, task_id, agent_id, result, visible, msg_id)
+                    if next_prompt is None:
+                        break
+                    prompt = next_prompt
             except AgentCallFailed as e:
                 with self.ctx.tx() as s:
                     task = s.get(Task, task_id)
@@ -279,6 +291,69 @@ class PhasesMixin:
             self.ctx.emit(s, project_id, "task.updated", {"id": task_id})
             self.ctx.emit(s, project_id, "memory.updated", {})
         return True
+
+    def _repo_for_planning(self, s: Session, project_id: str) -> str:
+        """Top-level listing and the README's opening, so the plan can name real files."""
+        repo = self.ctx.repo(s, project_id)
+        if repo is None:
+            return ""
+        out = (
+            f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "
+            f"name the files or folders a task should start from.\nTop level:\n"
+            f"{prompts.untrusted(repo.name + '/', repo.overview())}\n"
+        )
+        readme = next((f for f in repo.files() if f.lower() in ("readme.md", "readme.rst", "readme.txt")), None)
+        if readme:
+            try:
+                text, truncated = repo.read_text(readme, max_bytes=8_000)
+                out += f"\n{prompts.untrusted(readme, text + (' [truncated]' if truncated else ''))}\n"
+            except RepoError:
+                pass
+        return out
+
+    def _run_reads(
+        self, wf_id: str, task_id: str, agent_id: str, result: prompts.TaskResult, visible: str, msg_id: str
+    ) -> str | None:
+        """Run a reply's repository reads and return the prompt for the next round, or None when the
+        reply is the task's answer. The results are saved on the task before the next call, so a
+        restart (or a Manual Chat import) continues from the same round."""
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
+            agent = s.get(Agent, agent_id)
+            repo = self.ctx.repo(s, wf.project_id)
+            done = list((task.input or {}).get("reads", []))
+            if not result.reads or repo is None or len(done) >= READ_ROUNDS:
+                return None  # an answer; reads without a repository or past the last round are ignored
+            calls = []
+            for r in result.reads:
+                call: dict[str, Any] = {"tool": r.tool, "args": r.args}
+                try:
+                    call["result"] = run_repo_read(r.tool, r.args, agent.tools or [], repo)
+                except ToolDenied as e:
+                    call["error"] = str(e)
+                calls.append(call)
+            done.append({"round": len(done) + 1, "calls": calls})
+            task.input = {**(task.input or {}), "reads": done}
+            msg = s.get(Message, msg_id)
+            if msg is not None:
+                targets = ", ".join(str(c["args"].get("path") or c["args"].get("query") or "") for c in calls)
+                msg.kind = "read_request"
+                msg.content = visible.strip() or f"Reading: {targets}"
+                self.ctx.emit(s, wf.project_id, "message.updated", serialize.message(msg))
+            failed = sum("error" in c for c in calls)
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                agent.handle,
+                "repo.read",
+                f"{task.key} read round {len(done)}: {len(calls)} request(s)"
+                + (f", {failed} refused" if failed else ""),
+                workflow_id=wf_id,
+                task_id=task_id,
+            )
+            self.ctx.emit(s, wf.project_id, "task.updated", {"id": task_id})
+            return self._task_prompt(s, wf, task)
 
     def _process_tool_calls(self, s: Session, wf: Workflow, task: Task, agent: Agent) -> str:
         data = copy.deepcopy(task.output_data or {})

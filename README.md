@@ -249,7 +249,8 @@ follows the output contract; that needs the live verification listed in the road
 - Plan limits are shared with your other use of the same subscription; the Codex CLI does not report
   remaining usage, so it shows as Unknown.
 - Tasks run one at a time; independent tasks are not yet parallel.
-- Agents cannot read a file and act on it within one step; referenced files are included up front.
+- Agents can read an attached repository over several rounds before answering, but cannot write to
+  it or run anything yet (ADR 0008 steps 2-5). Other referenced files are included up front.
 - Memory search is keyword based. PDF text extraction is not implemented.
 - Token budgets are enforced only when the provider reports usage (Mock mode reports none).
 - No database migrations yet.

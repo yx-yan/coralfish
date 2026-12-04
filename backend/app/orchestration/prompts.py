@@ -44,7 +44,12 @@ decision brief, recommendation or report task. Reviewing literature is research,
   "findings": [{"title": str, "content": str, "verification": "verified"|"unverified"|"agent_inferred"}],
   "open_questions": [str],
   "tool_calls": [{"tool": "workspace.write_note"|"workspace.write_file", "args": {"path": str,
-    "content": str}, "reason": str}]}
+    "content": str}, "reason": str}],
+  "reads": [{"tool": "repo.list"|"repo.read_file", "args": {"path": str}}
+            | {"tool": "repo.search", "args": {"query": str, "path_glob": str}}]}
+reads is only for an attached repository (the task says when there is one): to read files before
+answering, list up to 10 reads, keep the markdown to one line saying what you are reading, and stop.
+The platform runs them and asks you again with the results. In your final answer, reads is empty.
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
 Paths are relative to the project workspace. Use its folders: context/, literature/, data/, code/,
@@ -188,11 +193,17 @@ class ToolCall(BaseModel):
     reason: str = ""
 
 
+class ReadRequest(BaseModel):
+    tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
 class TaskResult(BaseModel):
     summary: str = ""
     findings: list[Finding] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     tool_calls: list[ToolCall] = Field(default_factory=list, max_length=5)
+    reads: list[ReadRequest] = Field(default_factory=list, max_length=10)
 
 
 class Review(BaseModel):

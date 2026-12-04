@@ -19,6 +19,7 @@ from app.memory import MemoryStore
 from app.models import ActivityEvent, Agent, Project
 from app.providers.base import ModelProvider
 from app.providers.registry import ProviderRegistry
+from app.services.repo import RepoView
 from app.services.workspace import Workspace
 from app.tools import ToolExecutor, ToolPolicy
 
@@ -67,6 +68,7 @@ class AppContext:
         self.memory = MemoryStore()
         self.policy = ToolPolicy()
         self.tools = ToolExecutor(self.policy)
+        self._repos: dict[str, RepoView] = {}
         self.engine = Engine(self)
 
     # ---- lifecycle ---------------------------------------------------------------------------
@@ -122,6 +124,16 @@ class AppContext:
         ws = Workspace(self.settings.workspaces_dir / project_id)
         ws.ensure()
         return ws
+
+    def repo(self, s: Session, project_id: str) -> RepoView | None:
+        """The project's attached repository (read-only), or None."""
+        p = s.get(Project, project_id)
+        if p is None or not p.repo_path:
+            return None
+        view = self._repos.get(p.repo_path)
+        if view is None:
+            view = self._repos[p.repo_path] = RepoView(p.repo_path)
+        return view
 
     # ---- projects ----------------------------------------------------------------------------
     def create_project(self, s: Session, name: str, description: str = "", context: str = "") -> Project:

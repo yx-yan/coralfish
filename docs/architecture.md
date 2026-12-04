@@ -111,6 +111,7 @@ lose on restart.
 | `backend/app/gateway/` | Local Agent Gateway: `process.py` (async subprocesses), `claude_code.py`, `codex_cli.py`, `gemini_cli.py`, `compliance.py` (vendor verdicts), `gateway.py` (detection, enablement, billing guard, quota, probes, sessions) |
 | `backend/app/tools/__init__.py` | Tool catalogue, `ToolPolicy` (allow / approval / deny), `ToolExecutor` |
 | `backend/app/services/workspace.py` | Confined file access per project |
+| `backend/app/services/repo.py` | `RepoView`: read-only, confined view of an attached git repository |
 | `backend/app/memory/__init__.py` | Memory rows and retrieval |
 | `backend/app/api/routes.py` | REST endpoints and SSE |
 | `backend/app/models/__init__.py` | SQLAlchemy models |
@@ -121,12 +122,12 @@ lose on restart.
 
 | Table | Key fields |
 | --- | --- |
-| `projects` | name, mode (`subscription`/`manual`/`mock`/`live`; `local` planned), paid-API consent, default limits |
+| `projects` | name, mode (`subscription`/`manual`/`mock`/`live`; `local` planned), paid-API consent, default limits, attached repository path (read-only) |
 | `agents` | handle, role (`manager`/`researcher`/`reviewer`/`custom`), CLI (`claude_code`/`codex_cli`/`gemini_cli`/`manual`), CLI model alias, API provider and model (paid API mode only), system prompt, tools, max output tokens |
 | `workflows` | goal, status, phase, revision, feedback, limits, iterations, tokens, cost, active seconds |
-| `tasks` | key, title, description, assignee, status, priority, depends_on, acceptance criteria, input, output, output_data (findings, tool calls), attempts |
+| `tasks` | key, title, description, assignee, status, priority, depends_on, acceptance criteria, input (including repository read rounds), output, output_data (findings, tool calls), attempts |
 | `approvals` | kind (`decision`/`tool`), proposed action, reason, alternatives, expected outcome, risk, estimated cost, payload, status, note |
-| `messages` | author, kind (plan, task_output, review, proposal, report, chat, event), content, status, simulated |
+| `messages` | author, kind (plan, task_output, read_request, review, proposal, report, chat, event), content, status, simulated |
 | `memory_items` | kind, status (`confirmed`/`agent_inferred`/`unverified`), source |
 | `activity_events` | append-only log; task execution logs are the events with that task id |
 | `model_calls` | provider, model, purpose, ok/error, tokens, cost, duration, simulated, billing route, CLI session id |
@@ -148,6 +149,26 @@ criteria) and 12,000 for the reviews in the manager's proposal. Outputs that fit
 over budget, the longest ones are cut to a fair share and end with
 `[truncated by ResearchOS: showing X of Y characters]`, and the prompt tells the reader that such a
 cut is not a defect in the work.
+
+## Attached repository (read-only)
+
+A project may attach one local git repository ([ADR 0008](decisions/0008-repository-access-coding-and-experiments.md),
+step 1). Nothing is ever written to it.
+
+- **What agents see.** `RepoView` lists files with `git ls-files --cached --others --exclude-standard`,
+  so ignored data and run outputs are invisible. `.git/`, `.env*`, key files and other secrets
+  patterns are always hidden. Paths follow the same rules as the workspace (no absolute paths, `..`
+  or symbolic links), and binary files are not read.
+- **Planning.** The manager's plan prompt includes the top-level listing and the README's first
+  8,000 characters, so tasks can name the files to start from.
+- **Read rounds.** A task's reply may contain `reads` (`repo.list`, `repo.read_file`,
+  `repo.search`; up to 10 per round). The engine runs them, saves the results on the task, marks
+  that reply as a `read_request` message and calls the agent again with the results in
+  `<untrusted>` tags (up to 120,000 characters in all). After 8 rounds the agent must answer. Each
+  round is a model call within the workflow's call budget. Saved rounds make a restart or a Manual
+  Chat import continue from the same round; a redo requested by the human starts with fresh rounds.
+- **Who may read.** Attaching a repository adds the three read tools to every agent; remove them on
+  the Agents page to keep an agent out. Repository tools are refused as `tool_calls`.
 
 ## Chat routing
 

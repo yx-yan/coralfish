@@ -1,0 +1,202 @@
+"""Read-only view of a local git repository attached to a project (ADR 0008, step 1).
+
+ResearchOS never copies, moves or writes the repository. Agents see only the files that git itself
+would show: tracked files plus untracked files that are not ignored (`git ls-files --cached --others
+--exclude-standard`). Ignored data and run outputs (for example `runs/`) are therefore invisible.
+On top of that, secrets patterns and `.git/` are always hidden, symbolic links are never followed,
+and binary files are not read.
+
+Every path goes through `RepoView.resolve`, with the same rules as `Workspace.resolve`: relative
+paths only, no `..`, no NUL bytes, no symbolic link anywhere along the path, and the resolved
+target must stay inside the repository.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+# Never shown to agents, even when tracked by git.
+DENY_PATTERNS = (
+    ".git",
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa*",
+    "id_ed25519*",
+    "*.keystore",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "credentials*",
+    "*secret*",
+)
+MAX_FILE_BYTES = 1_000_000  # larger files are not searched
+LIST_CACHE_S = 5.0
+
+
+class RepoError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass
+class RepoEntry:
+    path: str
+    type: str  # file | dir
+    size: int
+
+
+def denied(rel: str) -> bool:
+    """True when any part of the path matches a secrets pattern or is `.git`."""
+    return any(fnmatch.fnmatch(part.lower(), pat) for part in PurePosixPath(rel).parts for pat in DENY_PATTERNS)
+
+
+def validate_repo_path(raw: str) -> Path:
+    """The path a human may attach: an absolute, existing git working tree without symlinked root."""
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise RepoError("Give the absolute path of a local git repository.")
+    p = Path(os.path.expanduser(raw.strip()))
+    if not p.is_absolute():
+        raise RepoError("The repository path must be absolute.")
+    if not p.is_dir():
+        raise RepoError("That folder does not exist.", 404)
+    root = p.resolve()
+    if not (root / ".git").exists():
+        raise RepoError("That folder is not the root of a git repository (no .git).")
+    return root
+
+
+class RepoView:
+    def __init__(self, root: str | Path):
+        self.root = Path(root).resolve()
+        self._files: list[str] | None = None
+        self._files_at = 0.0
+
+    @property
+    def name(self) -> str:
+        return self.root.name
+
+    # ---- which files exist -------------------------------------------------------------------
+    def files(self) -> list[str]:
+        """Visible files (relative POSIX paths), sorted. Cached for a few seconds."""
+        if self._files is not None and time.monotonic() - self._files_at < LIST_CACHE_S:
+            return self._files
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+                cwd=self.root,
+                capture_output=True,
+                timeout=30,
+                check=True,
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_OPTIONAL_LOCKS": "0"},
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as e:
+            raise RepoError(f"Could not list the repository with git: {e}", 500) from e
+        names = {n.decode("utf-8", errors="replace") for n in out.split(b"\0") if n}
+        visible = []
+        for rel in names:
+            if denied(rel):
+                continue
+            try:
+                p = self.resolve(rel)
+            except RepoError:
+                continue
+            if p.is_file():
+                visible.append(rel)
+        self._files = sorted(visible)
+        self._files_at = time.monotonic()
+        return self._files
+
+    def resolve(self, rel: str) -> Path:
+        if not isinstance(rel, str) or "\x00" in rel:
+            raise RepoError("A relative repository path is required.")
+        p = PurePosixPath(rel.strip().replace("\\", "/"))
+        if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
+            raise RepoError("Path is outside the repository.", 403)
+        parts = [part for part in p.parts if part not in ("", ".")]
+        cur = self.root
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise RepoError("Symbolic links in the repository are not followed.", 403)
+        resolved = cur.resolve()
+        if resolved != self.root and not resolved.is_relative_to(self.root):
+            raise RepoError("Path is outside the repository.", 403)
+        if parts and denied("/".join(parts)):
+            raise RepoError("This path is hidden from agents (git internals or secrets).", 403)
+        return cur
+
+    def _norm(self, rel: str) -> str:
+        return "/".join(part for part in PurePosixPath(rel.strip().replace("\\", "/")).parts if part not in ("", "."))
+
+    # ---- reading -------------------------------------------------------------------------------
+    def list(self, prefix: str = "", limit: int = 300) -> tuple[list[RepoEntry], bool]:
+        """Direct children of a folder: sub-folders and files. Returns (entries, truncated)."""
+        self.resolve(prefix or ".")
+        base = self._norm(prefix)
+        lead = f"{base}/" if base else ""
+        dirs: dict[str, None] = {}
+        entries: list[RepoEntry] = []
+        for f in self.files():
+            if not f.startswith(lead):
+                continue
+            rest = f[len(lead) :]
+            if "/" in rest:
+                dirs.setdefault(lead + rest.split("/", 1)[0], None)
+            else:
+                entries.append(RepoEntry(f, "file", (self.root / f).stat().st_size))
+        if base and not dirs and not entries:
+            raise RepoError("Folder not found (or nothing visible in it).", 404)
+        out = [RepoEntry(d, "dir", 0) for d in dirs] + entries
+        return out[:limit], len(out) > limit
+
+    def read_text(self, rel: str, max_bytes: int = 20_000) -> tuple[str, bool]:
+        norm = self._norm(rel)
+        path = self.resolve(rel)
+        if norm not in set(self.files()):
+            raise RepoError("File not found, or ignored by git and therefore not visible.", 404)
+        with open(path, "rb") as fh:
+            raw = fh.read(max_bytes + 1)
+        if b"\0" in raw[:8192]:
+            raise RepoError("Binary file: not readable as text.", 415)
+        return raw[:max_bytes].decode("utf-8", errors="replace"), len(raw) > max_bytes
+
+    def search(self, query: str, path_glob: str = "", limit: int = 50) -> tuple[list[str], bool]:
+        """Fixed-string, case-insensitive search. Returns ('path:line: text' lines, truncated)."""
+        if not isinstance(query, str) or not query.strip() or len(query) > 200:
+            raise RepoError("Search needs a query of 1-200 characters.")
+        needle = query.strip().lower()
+        hits: list[str] = []
+        for f in self.files():
+            if path_glob and not fnmatch.fnmatch(f, path_glob):
+                continue
+            p = self.root / f
+            try:
+                if p.stat().st_size > MAX_FILE_BYTES:
+                    continue
+                raw = p.read_bytes()
+            except OSError:
+                continue
+            if b"\0" in raw[:8192]:
+                continue
+            for i, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
+                if needle in line.lower():
+                    hits.append(f"{f}:{i}: {line.strip()[:200]}")
+                    if len(hits) > limit:
+                        return hits[:limit], True
+        return hits, False
+
+    def overview(self, limit: int = 80) -> str:
+        """Top-level listing for prompts."""
+        entries, truncated = self.list("", limit)
+        lines = [f"{e.path}/" if e.type == "dir" else e.path for e in entries]
+        return "\n".join(lines) + ("\n..." if truncated else "")

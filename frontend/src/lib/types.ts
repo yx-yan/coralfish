@@ -17,9 +17,13 @@ export type Project = {
   mode: Mode;
   live_acknowledged: boolean;
   limits: Limits;
+  /** Absolute path of the local git repository attached read-only, or null. */
+  repo_path: string | null;
   created_at: string;
   updated_at: string;
 };
+
+export type RepoEntry = { path: string; type: "file" | "dir"; size: number };
 
 export type Agent = {
   id: string;

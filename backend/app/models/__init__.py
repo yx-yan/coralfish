@@ -42,6 +42,8 @@ class Project(Timestamped, Base):
     mode: Mapped[str] = mapped_column(String(20), default="mock")
     live_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Absolute path of a local git repository attached read-only (ADR 0008). None: no repository.
+    repo_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
 
 
 class Agent(Timestamped, Base):

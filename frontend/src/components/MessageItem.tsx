@@ -11,6 +11,7 @@ import { Badge } from "./ui/badge";
 const KIND_LABEL: Record<string, string> = {
   plan: "Plan",
   task_output: "Task output",
+  read_request: "Read request",
   review: "Peer review",
   proposal: "Proposal",
   report: "Report",

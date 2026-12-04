@@ -33,7 +33,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 
 | Step | Status |
 | --- | --- |
-| 1. Attach a repository read-only: `RepoView`, `repo.*` read tools, bounded read loop, attach and browse UI | Planned |
+| 1. Attach a repository read-only: `RepoView`, `repo.*` read tools, bounded read loop, attach and browse UI | **Done** (tests and E2E); real run on the thesis repository pending |
 | 2. Permission ceiling and task grants: data model, Settings UI, validation at plan time, approvals for `ask` grants | Planned |
 | 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | Planned |
 | 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | Planned |
@@ -61,7 +61,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 ## Planned
 
 - Parallel execution of independent tasks.
-- Multi-turn native tool calling (read a file, then act on it) behind the same policy gate.
+- Multi-turn tool calling beyond repository reads (read rounds exist for an attached repository; ADR 0008).
 - Per-agent spending caps and per-provider rate limiting.
 - Semantic memory search (embeddings, `sqlite-vec`), memory summarisation.
 - Text extraction from PDF uploads for agent context.

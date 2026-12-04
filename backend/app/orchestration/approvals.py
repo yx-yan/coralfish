@@ -115,6 +115,8 @@ class ApprovalsMixin:
             task.output = None
             task.feedback = note
             task.status = "pending"
+            # The redo starts with fresh read rounds.
+            task.input = {k: v for k, v in (task.input or {}).items() if k != "reads"}
         task.output_data = data
         self.ctx.emit(s, a.project_id, "task.updated", {"id": task.id})
 
