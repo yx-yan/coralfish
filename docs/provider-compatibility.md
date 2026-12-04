@@ -136,6 +136,67 @@ credits will be bought before the adapter is enabled. A usage-limit error pauses
 Even a one-word reply reported about 18k input tokens (Codex's own instructions, mostly cached),
 so each call uses a noticeable slice of the plan window.
 
+### Codex CLI as a coding agent (ADR 0008, step 3)
+
+Real tests on this machine, Codex CLI 0.174.0, 2026-12-04, in a throwaway repository and git worktree
+under the ResearchOS data folder (not under `/tmp`). `codex sandbox -P <profile>` runs any command
+under the same macOS seatbelt policy without a model call; two `codex exec` runs then checked the
+same policy end to end.
+
+**The built-in `:workspace` profile (what `--sandbox workspace-write` gives) is not enough:**
+
+| Action from inside the worktree | `:workspace` | Custom `researchos` profile |
+| --- | --- | --- |
+| Write a file in the worktree | allowed | allowed |
+| Write the main repository's working copy or `.git` | denied | denied |
+| Write the worktree's `.git` pointer file | denied | denied |
+| Write a sibling folder, the home folder | denied | denied |
+| Write `/tmp`, `$TMPDIR` | **allowed** | denied |
+| **Read a file outside the worktree** | **allowed** (any file the user can read) | denied |
+| Network (`curl https://example.com`) | denied | denied |
+| `git commit` inside the worktree | denied | denied (git cannot read the main `.git`) |
+
+The `-c sandbox_workspace_write.exclude_*` overrides had no effect on `:workspace`. The custom profile
+is passed entirely with `-c` (ResearchOS ignores the user's `config.toml`):
+
+```
+-c 'default_permissions="researchos"'
+-c 'permissions.researchos.extends=":workspace"'
+-c 'permissions.researchos.filesystem={":root"="deny", ":minimal"="read", ":tmpdir"="deny",
+     ":slash_tmp"="deny", "<interpreter prefix>"="read", "<private tmp>"="write"}'
+-c 'permissions.researchos.network={enabled=false}'
+-c 'approval_policy="never"'
+```
+
+`--sandbox` must not be passed: Codex then uses the older sandbox settings and ignores the profile.
+
+**End to end (`codex exec --json --ephemeral --ignore-user-config -C <worktree>`):**
+
+| Test | Result |
+| --- | --- |
+| Add a function and an assertion, run the tests with an allowed interpreter | Pass: edits applied, `test ok` |
+| Read a canary file outside the worktree | Refused: `Operation not permitted` |
+| `curl https://example.com` | Refused: `Could not resolve host` |
+| `apply_patch` (Codex's own edit tool) inside the worktree | Pass |
+| `apply_patch` to a file outside the worktree | Refused: "writing outside of the project; rejected by user approval settings" |
+
+**What this means for ResearchOS:**
+- Git does not work inside the sandbox (the worktree's git data lives in the main repository).
+  ResearchOS runs `git status`, `git diff` and commits itself, outside the sandbox, as ADR 0008
+  already planned.
+- Tools are denied unless their folder is readable: `/usr/bin/git` is an Xcode shim that needs
+  `/Library/Developer/CommandLineTools` and a writable system cache. The interpreter must be the
+  one the human sets for the repository, with its prefix granted read access.
+- Editable installs (`pip install -e .`) point at the original repository, which the sandbox cannot
+  read; tests must run with `PYTHONPATH=<worktree>/src` so they import the worktree's code. On a copy
+  of a research repository this made 24 tests pass; one test that reads real market data outside the
+  repository failed with `PermissionError`, so data folders need an explicit read grant (step 4).
+- Run with a minimal environment: `PATH` limited to system and interpreter folders, `HOME` and
+  `TMPDIR` set to a private writable folder, `PYTHONDONTWRITEBYTECODE=1` (otherwise
+  `__pycache__/` appears in the diff).
+- Cost: a two-file edit with one test run used 52,483 input tokens (48,256 cached) and 353 output
+  tokens.
+
 ## Google: Gemini CLI
 
 **What the vendor documents** ([Terms and privacy](https://geminicli.com/docs/resources/tos-privacy),

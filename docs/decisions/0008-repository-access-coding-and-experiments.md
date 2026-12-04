@@ -161,10 +161,26 @@ Each step is a separate pull request, usable on its own:
 - ResearchOS stays local-only and single-user. None of this is safe to expose on a network, which
   `SECURITY.md` already states.
 
+## Addendum (2026-12-04): what confines Codex
+
+Real tests before step 3 (details and commands in `docs/provider-compatibility.md`):
+
+- Codex's built-in `workspace-write` sandbox confines writes and network but **not reads**: a coding
+  agent could read any file the user can read, and write `/tmp`. ResearchOS therefore passes a custom
+  permission profile with `-c` (`:root` deny, `:minimal` read, temp folders denied, network off, read
+  for the interpreter's prefix, write for a private temp folder) and `approval_policy="never"`, and
+  never `--sandbox`, which would override the profile.
+- With that profile Codex could edit and test code in the worktree, and was refused when reading a
+  file outside it, writing outside it (shell and `apply_patch`) and reaching the network.
+- Git does not work inside the sandbox, which matches section 4: ResearchOS inspects and commits.
+- Each repository needs a human-set interpreter (read access to its prefix) and, for editable
+  installs, `PYTHONPATH` pointing at the worktree. Data folders outside the repository need an
+  explicit read grant, which belongs to step 4.
+
 ## Open questions
 
-- Which CLI flags really confine Codex and Claude Code to a worktree without network. Answered by
-  real tests before steps 3 and 5.
+- Which CLI flags confine Claude Code to a worktree without network. Answered by a real test before
+  step 5. (Codex: answered above.)
 - How to deny network to jobs on macOS (`sandbox-exec` profiles are deprecated but work; a
   container is heavier and slower for local training). Answered by a real test before step 4.
 - Whether GPU (Apple MPS) jobs need different limits.
