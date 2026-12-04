@@ -169,6 +169,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
+        h.ctx.gateway._enabled_cache.clear()  # as right after a restart: nobody opened the gateway status
         r = await h.post(f"/api/projects/{pid}/messages", {"content": "Fix the reward sign.", "mode": "goal"}, 201)
         await h.idle()
         wid = r.json()["workflow"]["id"]
