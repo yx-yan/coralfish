@@ -28,6 +28,7 @@ backend/app/
                             paid API adapters (openai/+deepseek/+compatible, anthropic, gemini), prices
   tools/__init__.py         tool catalogue, ToolPolicy, ToolExecutor (the approval gate)
   services/workspace.py     confined per-project file access
+  services/repo.py          RepoView: read-only, confined view of an attached git repository (ADR 0008)
   services/context.py       AppContext: settings, db, event bus, engine; default limits; seeding
   memory/__init__.py        memory store and retrieval
   api/routes.py             REST + SSE
@@ -60,7 +61,8 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
 - **Approvals are enforced in code.** Never move a permission decision into a prompt. New tools go
   into `TOOLS` with a risk level, are evaluated by `ToolPolicy`, and gated calls must raise
   `ApprovalRequired` without `approved=True`. Add tests in `test_security.py`.
-- **All file access goes through `Workspace.resolve`.** No `open()` on user-supplied paths.
+- **All file access goes through `Workspace.resolve`** (or `RepoView.resolve` for an attached
+  repository, which is read-only and never written). No `open()` on user-supplied paths.
 - **Every query is scoped by project id.** Use `_owned()` in routes.
 - **The database is the source of truth.** Events are notifications; the UI refetches.
 - **Each engine step commits before the next starts**, so restarts resume cleanly. Do not hold

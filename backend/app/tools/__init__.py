@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.services.repo import RepoError, RepoView
 from app.services.workspace import PROTECTED_DIRS, Workspace, WorkspaceError
 
 
@@ -35,6 +36,9 @@ TOOLS: dict[str, ToolSpec] = {
             "Create or overwrite a formal project file. Always needs human approval.",
             "gated",
         ),
+        ToolSpec("repo.list", "List a folder of the attached repository (read-only).", "low"),
+        ToolSpec("repo.read_file", "Read a text file of the attached repository (read-only).", "low"),
+        ToolSpec("repo.search", "Search the attached repository for a fixed string (read-only).", "low"),
         ToolSpec("shell.exec", "Run a shell command. Disabled in this version.", "disabled"),
     )
 }
@@ -65,6 +69,8 @@ class ToolPolicy:
             return PolicyDecision("deny", f"This agent is not permitted to use '{tool}'.")
         if not isinstance(args, dict):
             return PolicyDecision("deny", "Tool arguments must be an object.")
+        if tool in REPO_READ_TOOLS:
+            return PolicyDecision("deny", "Repository tools are read requests: put them in 'reads', not 'tool_calls'.")
         path = args.get("path")
         try:
             target = ws.resolve(path)
@@ -86,6 +92,34 @@ class ToolPolicy:
         if target.exists():
             return PolicyDecision("approval", f"Overwrites the existing file '{rel}'.")
         return PolicyDecision("approval", f"Writes the formal file '{rel}'.")
+
+
+REPO_READ_TOOLS = ("repo.list", "repo.read_file", "repo.search")
+REPO_READ_MAX_CHARS = 20_000
+
+
+def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo: RepoView | None) -> str:
+    """Run one read-only repository request. Raises ToolDenied with the reason when it is refused."""
+    if tool not in REPO_READ_TOOLS:
+        raise ToolDenied(f"'{tool}' is not a repository read tool.")
+    if repo is None:
+        raise ToolDenied("No repository is attached to this project.")
+    if tool not in agent_tools:
+        raise ToolDenied(f"This agent is not permitted to use '{tool}'.")
+    if not isinstance(args, dict):
+        raise ToolDenied("Tool arguments must be an object.")
+    try:
+        if tool == "repo.list":
+            entries, truncated = repo.list(str(args.get("path") or ""))
+            lines = [f"{e.path}/" if e.type == "dir" else f"{e.path} ({e.size} bytes)" for e in entries]
+            return "\n".join(lines) + ("\n[more entries not shown]" if truncated else "") or "(empty)"
+        if tool == "repo.read_file":
+            text, truncated = repo.read_text(str(args.get("path") or ""), max_bytes=REPO_READ_MAX_CHARS)
+            return text + (f"\n[truncated at {REPO_READ_MAX_CHARS:,} bytes]" if truncated else "")
+        hits, truncated = repo.search(str(args.get("query") or ""), str(args.get("path_glob") or ""))
+        return "\n".join(hits) + ("\n[more matches not shown]" if truncated else "") or "(no matches)"
+    except RepoError as e:
+        raise ToolDenied(str(e)) from e
 
 
 class ToolExecutor:

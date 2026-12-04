@@ -27,6 +27,7 @@ def project(p: Project) -> dict[str, Any]:
         "mode": p.mode,
         "live_acknowledged": p.live_acknowledged,
         "limits": p.limits,
+        "repo_path": p.repo_path,
         "created_at": iso(p.created_at),
         "updated_at": iso(p.updated_at),
     }

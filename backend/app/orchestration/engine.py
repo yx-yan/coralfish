@@ -47,11 +47,14 @@ from app.orchestration.manual import ManualChatMixin
 from app.orchestration.phases import PhasesMixin
 from app.orchestration.text import (
     DEPENDENCY_CONTEXT_CHARS,
+    READ_ROUNDS,
+    REPO_READS_CONTEXT_CHARS,
     TRUNCATION_NOTE,
     fit_sections,
 )
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS
+from app.services.repo import RepoView
 from app.services.workspace import WorkspaceError
 
 if TYPE_CHECKING:
@@ -406,7 +409,38 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
         files = self._files_context(wf.project_id, wf.input_files)
         if files:
             parts.append(f"\nReferenced files:\n{files}")
+        repo = self.ctx.repo(s, wf.project_id)
+        if repo is not None:
+            parts.append(self._repo_context(repo, (task.input or {}).get("reads", [])))
         return "\n".join(parts)
+
+    @staticmethod
+    def _repo_context(repo: RepoView, reads: list[dict[str, Any]]) -> str:
+        """The attached repository, the results of earlier read rounds and how many rounds are left."""
+        left = READ_ROUNDS - len(reads)
+        out = [
+            f"\nAttached repository '{repo.name}' (read-only). Top level:",
+            prompts.untrusted(f"{repo.name}/", repo.overview()),
+        ]
+        if reads:
+            sections = []
+            for r in reads:
+                for c in r["calls"]:
+                    args = c.get("args") or {}
+                    target = str(args.get("path") or args.get("query") or "")[:200]
+                    label = f"{c['tool']} {target}".replace('"', "'").strip()
+                    body = c.get("result") if "result" in c else f"[refused: {c.get('error')}]"
+                    sections.append((f"### Round {r['round']}: {label}", prompts.untrusted(label, body or "")))
+            out.append(f"\nResults of your earlier reads:{TRUNCATION_NOTE}")
+            out.append(fit_sections(sections, REPO_READS_CONTEXT_CHARS))
+        if left > 0:
+            out.append(
+                f"\nYou may request up to {left} more read round(s) with 'reads' before answering. Read only "
+                "what the task needs."
+            )
+        else:
+            out.append("\nYou have used every read round: answer now with what you have and leave 'reads' empty.")
+        return "\n".join(out)
 
     def _files_context(self, project_id: str, files: list[str]) -> str:
         ws = self.ctx.workspace(project_id)

@@ -18,6 +18,7 @@ network. This page describes what is enforced in code and what is not.
 | Action | Default |
 | --- | --- |
 | Read a file in the project workspace | automatic |
+| List, read or search the attached repository (read-only) | automatic for agents with the `repo.*` tools |
 | Create a **new** draft note outside `documents/` | automatic |
 | Write to `documents/` (formal documents) | **approval** |
 | Overwrite any existing file | **approval** |
@@ -42,6 +43,11 @@ installation, network calls from tools, sending email or messages, access to rem
 - Uploads keep only a sanitised base name. Downloads are served as `application/octet-stream`
   attachments so uploaded HTML/SVG never runs in the app's origin.
 - Each project has its own workspace folder and every API query is filtered by project id.
+- An attached repository is only ever read, through `RepoView.resolve` with the same rules. Agents
+  see only the files `git ls-files` shows (tracked, or untracked and not ignored); `.git/`, `.env*`,
+  key files and other secrets patterns are always hidden, symbolic links are not followed, and
+  binary files are not read. The ResearchOS data folder cannot be attached. `RepoView` runs `git`
+  with an argv list and a minimal environment.
 
 ## Untrusted content and prompt injection
 
@@ -81,7 +87,7 @@ installation, network calls from tools, sending email or messages, access to rem
 ## Data leaving your machine
 
 In **Mock mode** nothing leaves the machine. In **Subscription mode** prompts, agent context,
-project memory and referenced files go to the vendor of each agent's CLI under your own account and
+project memory, referenced files and whatever an agent reads from an attached repository go to the vendor of each agent's CLI under your own account and
 that vendor's terms. In **Manual Chat** nothing is sent automatically; you decide what to paste.
 **Paid API mode** is off unless `RESEARCHOS_ALLOW_PAID_API=true`, and switching to it requires an
 explicit acknowledgement (enforced by the API) that content is sent to the configured cloud

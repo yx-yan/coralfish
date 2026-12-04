@@ -27,8 +27,9 @@ from app.models import (
 )
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
+from app.services.repo import RepoError, RepoView, validate_repo_path
 from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
-from app.tools import TOOLS
+from app.tools import REPO_READ_TOOLS, TOOLS
 
 router = APIRouter(prefix="/api")
 _HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,39}$")
@@ -96,6 +97,8 @@ class ProjectPatch(BaseModel):
     mode: Literal["mock", "subscription", "manual", "live", "local"] | None = None
     acknowledge_cloud: bool = False
     limits: dict[str, float] | None = None
+    # Absolute path of a local git repository to attach read-only; "" detaches it.
+    repo_path: str | None = Field(default=None, max_length=1000)
 
 
 @router.get("/projects")
@@ -146,8 +149,31 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             ctx.activity(s, pid, "human", "project.mode", f"Model mode set to {body.mode}")
         if body.limits:
             p.limits = {**DEFAULT_LIMITS, **(p.limits or {}), **normalize_limits(body.limits)}
+        if body.repo_path is not None:
+            _attach_repo(ctx, s, p, body.repo_path)
         ctx.emit(s, pid, "project.updated", {})
         return serialize.project(p)
+
+
+def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
+    """Attach (or with "" detach) a read-only repository. Attaching gives every agent the read tools,
+    which the human can remove per agent."""
+    if not raw.strip():
+        if p.repo_path:
+            ctx.activity(s, p.id, "human", "repo.detached", f"Detached repository {p.repo_path}")
+        p.repo_path = None
+        return
+    try:
+        root = validate_repo_path(raw)
+        if root == ctx.settings.data_dir.resolve() or root.is_relative_to(ctx.settings.data_dir.resolve()):
+            raise RepoError("The ResearchOS data folder cannot be attached.")
+        RepoView(root).files()  # git must be able to list it
+    except RepoError as e:
+        raise HTTPException(e.status, str(e)) from e
+    p.repo_path = str(root)
+    for a in s.scalars(select(Agent).where(Agent.project_id == p.id)):
+        a.tools = list(dict.fromkeys([*(a.tools or []), *REPO_READ_TOOLS]))
+    ctx.activity(s, p.id, "human", "repo.attached", f"Attached repository {root} (read-only)")
 
 
 @router.get("/projects/{pid}/dashboard")
@@ -432,6 +458,34 @@ def file_raw(pid: str, path: str, ctx: Ctx) -> Response:
     )
 
 
+# ---- attached repository (read-only) -----------------------------------------------------------
+def _repo(ctx: AppContext, pid: str) -> RepoView:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        repo = ctx.repo(s, pid)
+    if repo is None:
+        raise HTTPException(404, "No repository is attached to this project.")
+    return repo
+
+
+@router.get("/projects/{pid}/repo")
+def repo_info(pid: str, ctx: Ctx) -> dict[str, Any]:
+    repo = _repo(ctx, pid)
+    return {"path": str(repo.root), "name": repo.name, "files": len(repo.files())}
+
+
+@router.get("/projects/{pid}/repo/list")
+def repo_list(pid: str, ctx: Ctx, path: str = "") -> dict[str, Any]:
+    entries, truncated = _repo(ctx, pid).list(path)
+    return {"entries": [e.__dict__ for e in entries], "truncated": truncated}
+
+
+@router.get("/projects/{pid}/repo/content")
+def repo_content(pid: str, path: str, ctx: Ctx) -> dict[str, Any]:
+    text, truncated = _repo(ctx, pid).read_text(path, max_bytes=200_000)
+    return {"path": path, "text": text, "truncated": truncated}
+
+
 @router.post("/projects/{pid}/files", status_code=201)
 async def upload_file(
     pid: str,
@@ -571,6 +625,10 @@ def install_error_handlers(app) -> None:
 
     @app.exception_handler(WorkspaceError)
     async def _ws(_, exc: WorkspaceError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(RepoError)
+    async def _repo_error(_, exc: RepoError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 
