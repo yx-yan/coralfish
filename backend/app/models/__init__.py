@@ -58,6 +58,8 @@ class Agent(Timestamped, Base):
     model: Mapped[str] = mapped_column(String(80))
     tools: Mapped[list[str]] = mapped_column(JSON, default=list)
     max_output_tokens: Mapped[int] = mapped_column(Integer, default=4000)
+    # low | high | max, or None for the provider default. Sent to OpenAI-format providers.
+    reasoning_effort: Mapped[str | None] = mapped_column(String(10), nullable=True)
     color: Mapped[str] = mapped_column(String(20), default="slate")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     position: Mapped[int] = mapped_column(Integer, default=0)

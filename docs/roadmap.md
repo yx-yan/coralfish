@@ -17,12 +17,14 @@ Status as of v0.1.0. "Planned" means not implemented.
 - Shared memory with verification status and keyword retrieval.
 - Dashboard with honest usage reporting; activity log; light/dark mode; mobile layout.
 - Provider adapters for DeepSeek (default team), OpenAI, Anthropic, Gemini and OpenAI-compatible
-  APIs, Mock provider; `scripts/verify_live.py` for real-call verification.
+  APIs, Mock provider; `scripts/verify_live.py` for real-call verification (DeepSeek verified live).
+- Per-agent reasoning effort; idle and total timeouts for streaming calls.
 - Docker image and Compose file; CI for lint, tests, E2E and Docker build.
 
 ## Planned
 
-- **Verify live providers** with real API keys and record the results in `docs/providers.md`.
+- **Verify OpenAI, Anthropic and Gemini live** (DeepSeek done 2026-12-04) and record the results in
+  `docs/providers.md`.
 - Parallel execution of independent tasks.
 - Multi-turn native tool calling (read a file, then act on it) behind the same policy gate.
 - Per-agent spending caps and per-provider rate limiting.

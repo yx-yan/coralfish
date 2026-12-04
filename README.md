@@ -157,8 +157,11 @@ Pick each agent's provider and model on the **Agents** page. Chat subscriptions 
 Gemini) do not include API credit, and driving their apps or CLIs from another program is not a
 supported use under the vendors' current terms; see [docs/providers.md](docs/providers.md).
 
-**Verification status:** the OpenAI, Anthropic and Gemini adapters are covered by tests against
-mocked transports. They have **not yet been verified against the live APIs**.
+**Verification status:** DeepSeek was verified live on 2026-12-04: the full demo workflow
+completed with real models (8 calls, 3 approval gates, about $0.10 at peak prices; details and the
+problems the live runs uncovered are in [docs/providers.md](docs/providers.md#live-verification)).
+The OpenAI, Anthropic and Gemini adapters are covered by mocked-transport tests only and have **not
+yet been verified against the live APIs**.
 
 ## Human-in-the-loop workflow
 
@@ -190,7 +193,7 @@ scripts/check.sh --e2e    # plus Playwright end-to-end tests (desktop and mobile
 
 | Suite | Covers |
 | --- | --- |
-| `backend/tests` (Pytest, 48 tests) | full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; Live-mode consent; chat routing; adapter tests against mocked transports |
+| `backend/tests` (Pytest, 62 tests) | full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; Live-mode consent; chat routing; adapter tests against mocked transports |
 | `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown rendering without raw HTML, metric formatting |
 | `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, the mobile layout |
 
@@ -200,7 +203,7 @@ follows the output contract; that needs the live verification listed in the road
 ## Current limitations
 
 - Single user, no authentication; local use only.
-- Live provider adapters are not yet verified with real API calls.
+- Only DeepSeek has been verified with real API calls; OpenAI, Anthropic and Gemini have not.
 - Tasks run one at a time; independent tasks are not yet parallel.
 - Agents cannot read a file and act on it within one step; referenced files are included up front.
 - Memory search is keyword based. PDF text extraction is not implemented.
@@ -209,7 +212,7 @@ follows the output contract; that needs the live verification listed in the road
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md). Next up: live provider verification, parallel task
+See [docs/roadmap.md](docs/roadmap.md). Next up: live verification of the other providers, parallel task
 execution, native multi-turn tool use behind the same gate, semantic memory, authentication.
 
 ## Contributing

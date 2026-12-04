@@ -1033,6 +1033,7 @@ class Engine:
                 messages=[ChatTurn("user", prompt)],
                 model=agent.model,
                 max_output_tokens=agent.max_output_tokens,
+                reasoning_effort=agent.reasoning_effort,
                 metadata={
                     **meta,
                     "purpose": purpose,

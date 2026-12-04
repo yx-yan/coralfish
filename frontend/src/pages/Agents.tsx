@@ -40,6 +40,7 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
         model: d.model,
         tools: d.tools,
         max_output_tokens: Number(d.max_output_tokens),
+        reasoning_effort: d.reasoning_effort || null,
         color: d.color,
         enabled: d.enabled,
       };
@@ -115,6 +116,22 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
             value={d.max_output_tokens ?? 4000}
             onChange={set("max_output_tokens")}
           />
+        </Field>
+        <Field
+          label="Reasoning effort"
+          hint="Sent to OpenAI-format providers (DeepSeek, OpenAI). Higher is slower and costs more."
+        >
+          <Select
+            value={d.reasoning_effort ?? ""}
+            onChange={(e) =>
+              setD({ ...d, reasoning_effort: (e.target.value || null) as Agent["reasoning_effort"] })
+            }
+          >
+            <option value="">Provider default</option>
+            <option value="low">Low</option>
+            <option value="high">High</option>
+            <option value="max">Max</option>
+          </Select>
         </Field>
         <Field label="Colour">
           <Select value={d.color} onChange={set("color")}>

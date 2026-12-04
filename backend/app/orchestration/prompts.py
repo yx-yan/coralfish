@@ -42,7 +42,9 @@ Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.""",
   "tool_calls": [{"tool": "workspace.write_note"|"workspace.write_file", "args": {"path": str,
     "content": str}, "reason": str}]}
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
-To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.""",
+To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
+Paths are relative to the project workspace. Use its folders: context/, literature/, data/, code/,
+experiments/, figures/, reports/, decisions/, and documents/ for formal documents (needs approval).""",
     "review": """{"verdict": "accept"|"revise", "issues": [str]}""",
     "synthesize": """{"title": str, "proposed_action": str, "reason": str, "alternatives": [str],
   "expected_outcome": str, "risk": str, "risk_level": "low"|"medium"|"high", "estimated_cost": str}""",
@@ -52,9 +54,23 @@ Only the manager hands off, and only when a teammate is clearly better placed to
 }
 
 
+# Real models treat an open-ended task as a paper unless told otherwise; long replies are slow,
+# expensive and can hit the output limit before the JSON block. Length is set in the prompt.
+LENGTH: dict[str, str] = {
+    "plan": "Keep the visible plan under 200 words.",
+    "execute_task": "This is one step of a larger workflow: keep the markdown under 900 words. Cover the "
+    "acceptance criteria and stop; say what is left open instead of writing it all out.",
+    "review": "Keep the review under 400 words: the most important issues only.",
+    "synthesize": "Keep the recommendation under 300 words.",
+    "report": "Keep the report under 1200 words.",
+    "chat": "Answer in a few sentences unless the human asks for more.",
+}
+
+
 def system_prompt(agent_prompt: str, purpose: str, roster: str) -> str:
     return (
-        f"{agent_prompt.strip()}\n\nYour team:\n{roster}\n\n{SAFETY_RULES}\n\n"
+        f"{agent_prompt.strip()}\n\nYour team:\n{roster}\n\n{SAFETY_RULES}\n- Length: "
+        f"{LENGTH.get(purpose, LENGTH['chat'])}\n\n"
         f"JSON schema for this reply ({purpose}):\n{SCHEMAS.get(purpose, SCHEMAS['chat'])}"
     )
 

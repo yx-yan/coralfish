@@ -29,6 +29,19 @@ class Database:
         from app import models  # noqa: F401  (register mappers)
 
         Base.metadata.create_all(self.engine)
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        """Minimal forward migration for local databases: add new nullable columns. (Alembic is planned.)"""
+        from sqlalchemy import inspect, text
+
+        insp = inspect(self.engine)
+        with self.engine.begin() as conn:
+            for table in Base.metadata.sorted_tables:
+                existing = {c["name"] for c in insp.get_columns(table.name)}
+                for col in table.columns:
+                    if col.name not in existing and col.nullable:
+                        conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile()}'))
 
     @contextmanager
     def session(self) -> Iterator[Session]:

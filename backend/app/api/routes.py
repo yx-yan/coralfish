@@ -174,6 +174,7 @@ class AgentBody(BaseModel):
     model: str | None = Field(default=None, min_length=1, max_length=80)
     tools: list[str] | None = None
     max_output_tokens: int | None = Field(default=None, ge=256, le=128000)
+    reasoning_effort: Literal["low", "high", "max"] | None = None
     color: str | None = Field(default=None, max_length=20)
     enabled: bool | None = None
 

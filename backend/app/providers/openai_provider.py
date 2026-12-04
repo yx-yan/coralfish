@@ -61,6 +61,7 @@ class OpenAIProvider:
                 stream=True,
                 stream_options={"include_usage": True},
                 **{limit_key: request.max_output_tokens},
+                **({"reasoning_effort": request.reasoning_effort} if request.reasoning_effort else {}),
             )
             async for chunk in resp:
                 if chunk.usage is not None:

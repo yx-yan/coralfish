@@ -30,6 +30,7 @@ export type Agent = {
   model: string;
   tools: string[];
   max_output_tokens: number;
+  reasoning_effort: "low" | "high" | "max" | null;
   color: string;
   enabled: boolean;
   position: number;

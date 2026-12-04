@@ -23,6 +23,8 @@ class ModelRequest:
     messages: list[ChatTurn]
     model: str
     max_output_tokens: int = 4000
+    # Provider-neutral reasoning depth: "low" | "high" | "max", or None for the provider default.
+    reasoning_effort: str | None = None
     # Hints for the mock provider only. Real providers ignore this field entirely.
     metadata: dict[str, Any] = field(default_factory=dict)
 

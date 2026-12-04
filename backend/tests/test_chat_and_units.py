@@ -272,3 +272,53 @@ async def test_openai_adapter_turns_reasoning_into_heartbeats():
     events = [e async for e in p.stream(ModelRequest(system="s", messages=[ChatTurn("user", "hi")], model="m"))]
     assert [e.type for e in events] == ["thinking", "delta", "done"]
     assert "secret" not in "".join(e.text for e in events)
+
+
+async def test_reasoning_effort_is_sent_to_openai_format_providers():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_sse(
+                [
+                    {**base, "choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}]},
+                ]
+            ),
+        )
+
+    client = openai.AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    p = OpenAIProvider("test", name="deepseek", base_url="https://api.deepseek.com", client=client)
+    req = ModelRequest(system="s", messages=[ChatTurn("user", "hi")], model="m", reasoning_effort="low")
+    [e async for e in p.stream(req)]
+    assert seen["reasoning_effort"] == "low" and seen["max_tokens"] == 4000
+
+
+async def test_agent_reasoning_effort_is_editable_and_validated(h: Harness):
+    pid = await h.project_id()
+    agents = await h.get(f"/api/projects/{pid}/agents")
+    assert {a["reasoning_effort"] for a in agents} == {"low"}
+    aid = agents[0]["id"]
+    r = await h.client.patch(f"/api/projects/{pid}/agents/{aid}", json={"reasoning_effort": "max"})
+    assert r.status_code == 200 and r.json()["reasoning_effort"] == "max"
+    r = await h.client.patch(f"/api/projects/{pid}/agents/{aid}", json={"reasoning_effort": "extreme"})
+    assert r.status_code == 422
+
+
+def test_old_database_gets_new_nullable_columns(tmp_path):
+    import sqlite3
+
+    from app.db import Database
+
+    db_path = tmp_path / "old.db"
+    Database(db_path).create_all()
+    con = sqlite3.connect(db_path)
+    con.execute("ALTER TABLE agents DROP COLUMN reasoning_effort")
+    con.commit()
+    con.close()
+    Database(db_path).create_all()
+    cols = [r[1] for r in sqlite3.connect(db_path).execute("PRAGMA table_info(agents)")]
+    assert "reasoning_effort" in cols

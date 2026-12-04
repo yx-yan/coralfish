@@ -43,6 +43,7 @@ def agent(a: Agent) -> dict[str, Any]:
         "model": a.model,
         "tools": a.tools,
         "max_output_tokens": a.max_output_tokens,
+        "reasoning_effort": a.reasoning_effort,
         "color": a.color,
         "enabled": a.enabled,
         "position": a.position,
