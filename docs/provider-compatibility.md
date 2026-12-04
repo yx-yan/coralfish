@@ -16,7 +16,7 @@ disables every subscription adapter (`RESEARCHOS_DEPLOYMENT=shared` or a non-loo
 | Vendor | Access method | Subscription use | Personal local | Shared | Tested on this machine | Adapter |
 | --- | --- | --- | --- | --- | --- | --- |
 | Anthropic | Claude Code CLI `claude -p --output-format stream-json` | Claude Pro/Max/Team login (`claude.ai`) | **allowed** | not allowed | **Pass** (2.1.335, 2026-12-04): probe + full workflow | **Enabled** after the probe |
-| OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | **Pass** (0.174.0, 2026-12-04): raw call + probe | **Enabled** after the probe and the user's extra-credit confirmation |
+| OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | **Pass** (0.174.0, 2026-12-04): raw call, probe, full workflow | **Enabled** after the probe and the user's extra-credit confirmation |
 | Google | **Antigravity CLI** `agy --input-format stream-json --output-format stream-json` | Google account (AI Pro/Ultra via Google One, or free) | **allowed** (as a subagent) | not allowed | **Pass** (1.5.24, 2026-12-04): raw calls, tool-denial test, probe, workflow tasks | **Enabled** after the probe |
 | Google | Gemini CLI `gemini --output-format stream-json` | No longer serves Google One plans (since 2026-06-18) | **unconfirmed** | not allowed | Not installed; not tested | Implemented, **disabled by policy**; replaced by the Antigravity adapter |
 | Any | Official web apps (ChatGPT, Claude, Gemini) | Any plan | allowed (the human copies and pastes) | n/a | Covered by tests (`test_gateway.py`, `e2e/manual.spec.ts`) | **Manual Chat mode** |
@@ -131,7 +131,7 @@ credits will be bought before the adapter is enabled. A usage-limit error pauses
 | `codex login status` | `Logged in using ChatGPT` |
 | Raw minimal call in an empty folder, read-only sandbox, API-key variables removed | Pass: `PONG`; events `thread.started` → `turn.started` → `item.completed` (`agent_message`) → `turn.completed` with `input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`. Without `--ignore-user-config` Codex warned that the user's saved approval reviewer rejects requests in `exec`; the adapter now ignores user config. |
 | Settings probe through the adapter | Pass: `PONG` in 4.2 s |
-| Full workflow with an agent on Codex | Not run yet |
+| Full demo workflow, every agent on Codex (plan's default model), `scripts/verify_subscription.py --workflow --cli codex_cli --confirm-extra-usage` | Pass (2026-12-04): 7 calls, 0 failures, 149 s, all `billing=subscription`; 3 tasks completed, one decision gate approved; the review asked for a reproducible capacity rule and a real-time execution test. Each call reported 18.6k-21.6k input tokens. Run after the owner confirmed auto top-up off and a credit balance of 0. |
 
 Even a one-word reply reported about 18k input tokens (Codex's own instructions, mostly cached),
 so each call uses a noticeable slice of the plan window.
