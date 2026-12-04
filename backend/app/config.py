@@ -1,0 +1,76 @@
+"""Runtime configuration.
+
+All secrets come from the environment (or a local, git-ignored `.env`). Nothing in this module is
+ever serialised to the frontend except booleans that say whether a provider is configured.
+"""
+
+from __future__ import annotations
+
+from functools import cached_property
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(REPO_ROOT / ".env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- server -------------------------------------------------------------------------------
+    data_dir: Path = Field(default=REPO_ROOT / "data", alias="RESEARCHOS_DATA_DIR")
+    host: str = Field(default="127.0.0.1", alias="RESEARCHOS_HOST")
+    port: int = Field(default=8000, alias="RESEARCHOS_PORT")
+    allowed_hosts: str = Field(default="localhost,127.0.0.1,testserver", alias="RESEARCHOS_ALLOWED_HOSTS")
+    cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173", alias="RESEARCHOS_CORS_ORIGINS")
+    frontend_dist: Path = Field(default=REPO_ROOT / "frontend" / "dist", alias="RESEARCHOS_FRONTEND_DIST")
+
+    # --- model access ---------------------------------------------------------------------------
+    default_mode: Literal["mock", "live"] = Field(default="mock", alias="RESEARCHOS_DEFAULT_MODE")
+    mock_delay_ms: int = Field(default=12, alias="RESEARCHOS_MOCK_DELAY_MS")
+    provider_timeout_s: float = Field(default=180.0, alias="RESEARCHOS_PROVIDER_TIMEOUT_S")
+    retry_backoff_s: float = Field(default=1.0, alias="RESEARCHOS_RETRY_BACKOFF_S")
+
+    openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
+    anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+    gemini_api_key: SecretStr | None = Field(default=None, alias="GEMINI_API_KEY")
+    openai_compatible_api_key: SecretStr | None = Field(default=None, alias="OPENAI_COMPATIBLE_API_KEY")
+    openai_compatible_base_url: str | None = Field(default=None, alias="OPENAI_COMPATIBLE_BASE_URL")
+
+    # --- safety -------------------------------------------------------------------------------
+    max_upload_mb: int = Field(default=20, alias="RESEARCHOS_MAX_UPLOAD_MB")
+    # Arbitrary shell execution is not implemented. The flag exists so the policy is explicit.
+    enable_shell: bool = Field(default=False, alias="RESEARCHOS_ENABLE_SHELL")
+
+    @cached_property
+    def db_path(self) -> Path:
+        return self.data_dir / "researchos.db"
+
+    @cached_property
+    def workspaces_dir(self) -> Path:
+        return self.data_dir / "workspaces"
+
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def secret_values(self) -> list[str]:
+        """Every configured secret, used by the log redaction filter."""
+        out = []
+        for s in (
+            self.openai_api_key,
+            self.anthropic_api_key,
+            self.gemini_api_key,
+            self.openai_compatible_api_key,
+        ):
+            if s is not None and s.get_secret_value():
+                out.append(s.get_secret_value())
+        return out

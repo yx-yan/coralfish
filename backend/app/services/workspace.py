@@ -1,0 +1,162 @@
+"""Per-project file workspace.
+
+Every path that reaches the filesystem goes through `Workspace.resolve`, which rejects absolute
+paths, `..` segments, NUL bytes and symbolic links anywhere along the path, then checks that the
+fully resolved target is still inside the workspace root.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+
+WORKSPACE_DIRS = (
+    "context",
+    "literature",
+    "data",
+    "code",
+    "experiments",
+    "figures",
+    "reports",
+    "documents",
+    "decisions",
+)
+# Formal documents (e.g. thesis chapters). Agent writes here always need human approval.
+PROTECTED_DIRS = frozenset({"documents"})
+TEXT_SUFFIXES = frozenset(
+    {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
+)
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+class WorkspaceError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass
+class FileEntry:
+    path: str
+    type: str  # file | dir
+    size: int
+    modified: str
+
+
+def sanitize_filename(name: str) -> str:
+    base = PurePosixPath(name.replace("\\", "/")).name
+    base = _SAFE_NAME.sub("_", base).strip(" .")
+    if not base:
+        raise WorkspaceError("Invalid file name.")
+    return base[:120]
+
+
+class Workspace:
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+
+    def ensure(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        for d in WORKSPACE_DIRS:
+            (self.root / d).mkdir(exist_ok=True)
+
+    # -------------------------------------------------------------------------------------------
+    def resolve(self, rel: str) -> Path:
+        if not isinstance(rel, str) or not rel.strip() or "\x00" in rel:
+            raise WorkspaceError("A relative workspace path is required.")
+        p = PurePosixPath(rel.strip().replace("\\", "/"))
+        if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
+            raise WorkspaceError("Path is outside the project workspace.", 403)
+        parts = [part for part in p.parts if part not in ("", ".")]
+        if not parts:
+            raise WorkspaceError("A relative workspace path is required.")
+        cur = self.root
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise WorkspaceError("Symbolic links are not allowed in the workspace.", 403)
+        resolved = cur.resolve()
+        if resolved != self.root and not resolved.is_relative_to(self.root):
+            raise WorkspaceError("Path is outside the project workspace.", 403)
+        return cur
+
+    def rel(self, path: Path) -> str:
+        return path.relative_to(self.root).as_posix()
+
+    @staticmethod
+    def top_dir(rel: str) -> str:
+        return PurePosixPath(rel.replace("\\", "/")).parts[0]
+
+    # -------------------------------------------------------------------------------------------
+    def list(self) -> list[FileEntry]:
+        out: list[FileEntry] = []
+        for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
+            d = Path(dirpath)
+            dirnames[:] = sorted(n for n in dirnames if not (d / n).is_symlink() and not n.startswith("."))
+            for n in dirnames:
+                st = (d / n).stat()
+                out.append(FileEntry(self.rel(d / n), "dir", 0, _mtime(st.st_mtime)))
+            for n in sorted(filenames):
+                f = d / n
+                if f.is_symlink() or n.startswith("."):
+                    continue
+                st = f.stat()
+                out.append(FileEntry(self.rel(f), "file", st.st_size, _mtime(st.st_mtime)))
+        return out
+
+    def exists(self, rel: str) -> bool:
+        return self.resolve(rel).exists()
+
+    def read_text(self, rel: str, max_bytes: int = 200_000) -> tuple[str, bool]:
+        path = self.resolve(rel)
+        if not path.is_file():
+            raise WorkspaceError("File not found.", 404)
+        with open(path, "rb") as fh:
+            raw = fh.read(max_bytes + 1)
+        truncated = len(raw) > max_bytes
+        return raw[:max_bytes].decode("utf-8", errors="replace"), truncated
+
+    def read_bytes(self, rel: str) -> bytes:
+        path = self.resolve(rel)
+        if not path.is_file():
+            raise WorkspaceError("File not found.", 404)
+        return path.read_bytes()
+
+    def write_text(self, rel: str, content: str, *, overwrite: bool = False) -> str:
+        return self.write_bytes(rel, content.encode("utf-8"), overwrite=overwrite)
+
+    def write_bytes(self, rel: str, data: bytes, *, overwrite: bool = False) -> str:
+        path = self.resolve(rel)
+        if path == self.root:
+            raise WorkspaceError("Cannot write to the workspace root.")
+        if path.exists() and not overwrite:
+            raise WorkspaceError(f"'{self.rel(path)}' already exists.", 409)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Re-check after mkdir: a symlink could not have been created through our API, but be strict.
+        self.resolve(self.rel(path))
+        flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if overwrite else os.O_EXCL)
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags, 0o644)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        return self.rel(path)
+
+    def delete(self, rel: str) -> None:
+        path = self.resolve(rel)
+        if path == self.root or (path.parent == self.root and path.name in WORKSPACE_DIRS):
+            raise WorkspaceError("Top-level workspace folders cannot be deleted.", 403)
+        if not path.exists():
+            raise WorkspaceError("File not found.", 404)
+        if path.is_dir():
+            if any(path.iterdir()):
+                raise WorkspaceError("Folder is not empty.", 409)
+            path.rmdir()
+        else:
+            path.unlink()
+
+
+def _mtime(ts: float) -> str:
+    return datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")

@@ -1,0 +1,514 @@
+"""REST API and the per-project SSE stream. Every query is scoped by project id."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from app.memory import KINDS, STATUSES
+from app.models import ActivityEvent, Agent, Approval, MemoryItem, Message, ModelCall, Project, Task, Workflow
+from app.services import serialize
+from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
+from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
+from app.tools import TOOLS
+
+router = APIRouter(prefix="/api")
+_HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,39}$")
+
+
+def ctx_dep(request: Request) -> AppContext:
+    return request.app.state.ctx
+
+
+Ctx = Annotated[AppContext, Depends(ctx_dep)]
+
+
+def _project(ctx: AppContext, pid: str) -> Project:
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        return p
+
+
+def _owned(obj: Any, pid: str, what: str) -> Any:
+    if obj is None or obj.project_id != pid:
+        raise HTTPException(404, f"{what} not found.")
+    return obj
+
+
+# ---- health & settings ------------------------------------------------------------------------
+@router.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/settings")
+def settings(ctx: Ctx) -> dict[str, Any]:
+    return {
+        "providers": ctx.providers.status(),
+        "tools": [{"name": t.name, "description": t.description, "risk": t.risk} for t in TOOLS.values()],
+        "shell_enabled": False,
+        "default_limits": DEFAULT_LIMITS,
+        "memory_kinds": KINDS,
+        "memory_statuses": STATUSES,
+    }
+
+
+# ---- projects ---------------------------------------------------------------------------------
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    context: str = Field(default="", max_length=20000)
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    mode: Literal["mock", "live"] | None = None
+    acknowledge_cloud: bool = False
+    limits: dict[str, float] | None = None
+
+
+@router.get("/projects")
+def list_projects(ctx: Ctx) -> list[dict[str, Any]]:
+    with ctx.tx() as s:
+        return [serialize.project(p) for p in s.scalars(select(Project).order_by(Project.created_at))]
+
+
+@router.post("/projects", status_code=201)
+def create_project(body: ProjectCreate, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        return serialize.project(ctx.create_project(s, body.name, body.description, body.context))
+
+
+@router.get("/projects/{pid}")
+def get_project(pid: str, ctx: Ctx) -> dict[str, Any]:
+    return serialize.project(_project(ctx, pid))
+
+
+@router.patch("/projects/{pid}")
+def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        if body.name is not None:
+            p.name = body.name
+        if body.description is not None:
+            p.description = body.description
+        if body.mode == "live" and p.mode != "live":
+            if not (body.acknowledge_cloud or p.live_acknowledged):
+                raise HTTPException(
+                    400,
+                    "Live mode sends prompts and project content to cloud model providers. "
+                    "Confirm with acknowledge_cloud=true.",
+                )
+            p.live_acknowledged = True
+        if body.mode is not None:
+            p.mode = body.mode
+            ctx.activity(s, pid, "human", "project.mode", f"Model mode set to {body.mode}")
+        if body.limits:
+            p.limits = {**DEFAULT_LIMITS, **(p.limits or {}), **normalize_limits(body.limits)}
+        ctx.emit(s, pid, "project.updated", {})
+        return serialize.project(p)
+
+
+@router.get("/projects/{pid}/dashboard")
+def dashboard(pid: str, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        wfs = list(s.scalars(select(Workflow).where(Workflow.project_id == pid).order_by(Workflow.created_at.desc())))
+        tasks = list(s.scalars(select(Task).where(Task.project_id == pid)))
+        counts: dict[str, int] = {}
+        for t in tasks:
+            counts[t.status] = counts.get(t.status, 0) + 1
+        calls = list(s.scalars(select(ModelCall).where(ModelCall.project_id == pid)))
+        real = [c for c in calls if not c.simulated]
+        tin = [c.tokens_in for c in real if c.ok]
+        tout = [c.tokens_out for c in real if c.ok]
+        costs = [c.cost_usd for c in real if c.ok]
+        by_provider: dict[str, dict[str, Any]] = {}
+        for c in calls:
+            b = by_provider.setdefault(c.provider, {"provider": c.provider, "calls": 0, "failed": 0})
+            b["calls"] += 1
+            b["failed"] += 0 if c.ok else 1
+        pending = s.scalar(
+            select(func.count()).select_from(Approval).where(Approval.project_id == pid, Approval.status == "pending")
+        )
+        reports = [w.report_path for w in wfs if w.report_path]
+        return {
+            "current_goal": wfs[0].goal if wfs else None,
+            "workflows": [serialize.workflow(w) for w in wfs[:10]],
+            "task_counts": counts,
+            "pending_approvals": pending,
+            "reports": reports,
+            "usage": {
+                "calls": len(calls),
+                "simulated_calls": len(calls) - len(real),
+                "failed_calls": sum(1 for c in calls if not c.ok),
+                # None means unavailable: a provider did not report it, or every call was simulated.
+                "tokens_in": sum(tin) if real and all(x is not None for x in tin) else None,
+                "tokens_out": sum(tout) if real and all(x is not None for x in tout) else None,
+                "cost_usd": sum(costs) if real and all(x is not None for x in costs) else None,
+                "by_provider": list(by_provider.values()),
+            },
+        }
+
+
+# ---- agents -----------------------------------------------------------------------------------
+class AgentBody(BaseModel):
+    handle: str | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    role: Literal["manager", "researcher", "reviewer", "custom"] | None = None
+    title: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=2000)
+    system_prompt: str | None = Field(default=None, max_length=20000)
+    provider: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=80)
+    tools: list[str] | None = None
+    max_output_tokens: int | None = Field(default=None, ge=256, le=128000)
+    color: str | None = Field(default=None, max_length=20)
+    enabled: bool | None = None
+
+
+def _apply_agent(ctx: AppContext, s: Any, a: Agent, body: AgentBody) -> None:
+    data = body.model_dump(exclude_unset=True)
+    if "handle" in data:
+        h = (data["handle"] or "").lower()
+        if not _HANDLE.match(h):
+            raise HTTPException(400, "Handle must be 2-40 lowercase letters, digits, '-' or '_'.")
+        clash = s.scalar(select(Agent.id).where(Agent.project_id == a.project_id, Agent.handle == h, Agent.id != a.id))
+        if clash:
+            raise HTTPException(409, f"Handle '@{h}' is already used in this project.")
+        data["handle"] = h
+    if "provider" in data and data["provider"] not in {p["id"] for p in ctx.providers.status()}:
+        raise HTTPException(400, f"Unknown provider '{data['provider']}'.")
+    if "tools" in data:
+        bad = [t for t in data["tools"] if t not in TOOLS or TOOLS[t].risk == "disabled"]
+        if bad:
+            raise HTTPException(400, f"Tools not available: {', '.join(bad)}")
+    for k, v in data.items():
+        setattr(a, k, v)
+
+
+@router.get("/projects/{pid}/agents")
+def list_agents(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        rows = s.scalars(select(Agent).where(Agent.project_id == pid).order_by(Agent.position))
+        return [serialize.agent(a) for a in rows]
+
+
+@router.post("/projects/{pid}/agents", status_code=201)
+def create_agent(pid: str, body: AgentBody, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    if not body.handle or not body.name or not body.provider or not body.model:
+        raise HTTPException(400, "handle, name, provider and model are required.")
+    with ctx.tx() as s:
+        n = s.scalar(select(func.count()).select_from(Agent).where(Agent.project_id == pid)) or 0
+        a = Agent(
+            project_id=pid,
+            handle="tmp",
+            name="tmp",
+            role=body.role or "custom",
+            provider="mock",
+            model="mock",
+            tools=["workspace.read_file", "workspace.write_note"],
+            position=n,
+        )
+        s.add(a)
+        s.flush()
+        _apply_agent(ctx, s, a, body)
+        ctx.activity(s, pid, "human", "agent.created", f"Agent @{a.handle} created")
+        ctx.emit(s, pid, "agent.updated", {"id": a.id})
+        return serialize.agent(a)
+
+
+@router.patch("/projects/{pid}/agents/{aid}")
+def patch_agent(pid: str, aid: str, body: AgentBody, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        a = _owned(s.get(Agent, aid), pid, "Agent")
+        _apply_agent(ctx, s, a, body)
+        ctx.activity(s, pid, "human", "agent.updated", f"Agent @{a.handle} updated")
+        ctx.emit(s, pid, "agent.updated", {"id": a.id})
+        return serialize.agent(a)
+
+
+# ---- messages & workflows ---------------------------------------------------------------------
+class MessageBody(BaseModel):
+    content: str = Field(min_length=1, max_length=20000)
+    mode: Literal["chat", "goal"] = "chat"
+    files: list[str] = Field(default_factory=list, max_length=5)
+
+
+@router.get("/projects/{pid}/messages")
+def list_messages(pid: str, ctx: Ctx, limit: int = Query(300, le=1000)) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        rows = list(
+            s.scalars(
+                select(Message)
+                .where(Message.project_id == pid)
+                .order_by(Message.created_at.desc(), Message.id)
+                .limit(limit)
+            )
+        )
+        return [serialize.message(m) for m in reversed(rows)]
+
+
+@router.post("/projects/{pid}/messages", status_code=201)
+async def post_message(pid: str, body: MessageBody, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    return ctx.engine.post_message(pid, body.content, body.mode, body.files)
+
+
+@router.get("/projects/{pid}/workflows")
+def list_workflows(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        rows = s.scalars(select(Workflow).where(Workflow.project_id == pid).order_by(Workflow.created_at.desc()))
+        return [serialize.workflow(w) for w in rows]
+
+
+@router.get("/projects/{pid}/workflows/{wid}")
+def get_workflow(pid: str, wid: str, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        return serialize.workflow(_owned(s.get(Workflow, wid), pid, "Workflow"))
+
+
+@router.post("/projects/{pid}/workflows/{wid}/{action}")
+async def workflow_action(pid: str, wid: str, action: Literal["pause", "resume", "cancel", "retry"], ctx: Ctx):
+    getattr(ctx.engine, action)(pid, wid)
+    return get_workflow(pid, wid, ctx)
+
+
+class LimitsBody(BaseModel):
+    limits: dict[str, float]
+
+
+@router.patch("/projects/{pid}/workflows/{wid}")
+def patch_workflow(pid: str, wid: str, body: LimitsBody, ctx: Ctx) -> dict[str, Any]:
+    ctx.engine.update_limits(pid, wid, normalize_limits(body.limits))
+    return get_workflow(pid, wid, ctx)
+
+
+# ---- tasks ------------------------------------------------------------------------------------
+@router.get("/projects/{pid}/tasks")
+def list_tasks(pid: str, ctx: Ctx, workflow_id: str | None = None) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        stmt = select(Task).where(Task.project_id == pid)
+        if workflow_id:
+            stmt = stmt.where(Task.workflow_id == workflow_id)
+        return [serialize.task(t) for t in s.scalars(stmt.order_by(Task.created_at))]
+
+
+@router.get("/projects/{pid}/tasks/{tid}")
+def get_task(pid: str, tid: str, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        t = _owned(s.get(Task, tid), pid, "Task")
+        logs = s.scalars(select(ActivityEvent).where(ActivityEvent.task_id == tid).order_by(ActivityEvent.id))
+        return {**serialize.task(t), "logs": [serialize.activity(e) for e in logs]}
+
+
+# ---- approvals --------------------------------------------------------------------------------
+class DecisionBody(BaseModel):
+    decision: Literal["approve", "reject", "request_changes"]
+    note: str = Field(default="", max_length=5000)
+
+
+@router.get("/projects/{pid}/approvals")
+def list_approvals(pid: str, ctx: Ctx, status: str | None = None) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        stmt = select(Approval).where(Approval.project_id == pid)
+        if status:
+            stmt = stmt.where(Approval.status == status)
+        return [serialize.approval(a) for a in s.scalars(stmt.order_by(Approval.created_at.desc()))]
+
+
+@router.post("/projects/{pid}/approvals/{apid}/decision")
+async def decide(pid: str, apid: str, body: DecisionBody, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    return ctx.engine.decide(pid, apid, body.decision, body.note)
+
+
+# ---- files ------------------------------------------------------------------------------------
+@router.get("/projects/{pid}/files")
+def list_files(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    return [e.__dict__ for e in ctx.workspace(pid).list()]
+
+
+@router.get("/projects/{pid}/files/content")
+def file_content(pid: str, path: str, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    ws = ctx.workspace(pid)
+    target = ws.resolve(path)
+    if target.suffix.lower() not in TEXT_SUFFIXES:
+        if not target.is_file():
+            raise HTTPException(404, "File not found.")
+        return {"path": ws.rel(target), "text": None, "binary": True, "size": target.stat().st_size}
+    text, truncated = ws.read_text(path)
+    return {"path": ws.rel(target), "text": text, "truncated": truncated, "binary": False}
+
+
+@router.get("/projects/{pid}/files/raw")
+def file_raw(pid: str, path: str, ctx: Ctx) -> Response:
+    _project(ctx, pid)
+    data = ctx.workspace(pid).read_bytes(path)
+    # Always served as a download so uploaded HTML/SVG can never run in the app's origin.
+    return Response(
+        data,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{sanitize_filename(path)}"'},
+    )
+
+
+@router.post("/projects/{pid}/files", status_code=201)
+async def upload_file(
+    pid: str,
+    ctx: Ctx,
+    file: UploadFile = File(...),
+    folder: str = Form("context"),
+    overwrite: bool = Form(False),
+) -> dict[str, Any]:
+    _project(ctx, pid)
+    limit = ctx.settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(413, f"File is larger than {ctx.settings.max_upload_mb} MB.")
+    name = sanitize_filename(file.filename or "upload")
+    rel = ctx.workspace(pid).write_bytes(f"{folder.strip('/')}/{name}", data, overwrite=overwrite)
+    with ctx.tx() as s:
+        ctx.activity(s, pid, "human", "file.uploaded", f"Uploaded {rel}")
+        ctx.emit(s, pid, "files.updated", {})
+    return {"path": rel, "size": len(data)}
+
+
+@router.delete("/projects/{pid}/files", status_code=204)
+def delete_file(pid: str, path: str, ctx: Ctx) -> Response:
+    _project(ctx, pid)
+    ctx.workspace(pid).delete(path)
+    with ctx.tx() as s:
+        ctx.activity(s, pid, "human", "file.deleted", f"Deleted {path}")
+        ctx.emit(s, pid, "files.updated", {})
+    return Response(status_code=204)
+
+
+# ---- memory -----------------------------------------------------------------------------------
+class MemoryBody(BaseModel):
+    kind: str = "project_context"
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=20000)
+    status: str = "confirmed"
+
+
+class MemoryPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    content: str | None = Field(default=None, min_length=1, max_length=20000)
+    status: str | None = None
+    kind: str | None = None
+
+
+@router.get("/projects/{pid}/memory")
+def list_memory(pid: str, ctx: Ctx, q: str = "", kind: str | None = None) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        return [serialize.memory(m) for m in ctx.memory.search(s, pid, q, kind=kind, limit=500)]
+
+
+@router.post("/projects/{pid}/memory", status_code=201)
+def add_memory(pid: str, body: MemoryBody, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    if body.kind not in KINDS or body.status not in STATUSES:
+        raise HTTPException(400, "Invalid kind or status.")
+    with ctx.tx() as s:
+        m = ctx.memory.add(
+            s, pid, kind=body.kind, title=body.title, content=body.content, status=body.status, source="human"
+        )
+        ctx.emit(s, pid, "memory.updated", {})
+        return serialize.memory(m)
+
+
+@router.patch("/projects/{pid}/memory/{mid}")
+def patch_memory(pid: str, mid: str, body: MemoryPatch, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        m = _owned(s.get(MemoryItem, mid), pid, "Memory item")
+        data = body.model_dump(exclude_unset=True)
+        if data.get("status") and data["status"] not in STATUSES:
+            raise HTTPException(400, "Invalid status.")
+        if data.get("kind") and data["kind"] not in KINDS:
+            raise HTTPException(400, "Invalid kind.")
+        for k, v in data.items():
+            setattr(m, k, v)
+        if data.get("status") == "confirmed":
+            ctx.activity(s, pid, "human", "memory.confirmed", f"Confirmed memory '{m.title}'")
+        ctx.emit(s, pid, "memory.updated", {})
+        return serialize.memory(m)
+
+
+@router.delete("/projects/{pid}/memory/{mid}", status_code=204)
+def delete_memory(pid: str, mid: str, ctx: Ctx) -> Response:
+    with ctx.tx() as s:
+        m = _owned(s.get(MemoryItem, mid), pid, "Memory item")
+        s.delete(m)
+        ctx.emit(s, pid, "memory.updated", {})
+    return Response(status_code=204)
+
+
+# ---- activity ---------------------------------------------------------------------------------
+@router.get("/projects/{pid}/activity")
+def list_activity(pid: str, ctx: Ctx, limit: int = Query(200, le=1000), workflow_id: str | None = None):
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        stmt = select(ActivityEvent).where(ActivityEvent.project_id == pid)
+        if workflow_id:
+            stmt = stmt.where(ActivityEvent.workflow_id == workflow_id)
+        return [serialize.activity(e) for e in s.scalars(stmt.order_by(ActivityEvent.id.desc()).limit(limit))]
+
+
+# ---- events (SSE) -----------------------------------------------------------------------------
+@router.get("/projects/{pid}/events")
+async def events(pid: str, request: Request, ctx: Ctx) -> StreamingResponse:
+    _project(ctx, pid)
+    q = ctx.bus.subscribe(pid)
+
+    async def gen():
+        try:
+            yield "retry: 2000\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(q.get(), timeout=15)
+                    yield f"data: {payload}\n\n"
+                except TimeoutError:
+                    yield ": keep-alive\n\n"
+        finally:
+            ctx.bus.unsubscribe(pid, q)
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
+
+
+def install_error_handlers(app) -> None:
+    from fastapi.responses import JSONResponse
+
+    from app.orchestration.engine import EngineError
+
+    @app.exception_handler(EngineError)
+    async def _engine(_, exc: EngineError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(WorkspaceError)
+    async def _ws(_, exc: WorkspaceError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
