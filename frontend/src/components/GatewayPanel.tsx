@@ -134,7 +134,7 @@ export function GatewayPanel() {
           </ul>
           <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
             Sign in with each vendor's own CLI (<code>claude</code>, <code>codex login</code>,{" "}
-            <code>gemini</code>). ResearchOS never reads, stores or forwards credentials. Deployment:{" "}
+            <code>agy</code>). ResearchOS never reads, stores or forwards credentials. Deployment:{" "}
             {data.deployment}. Running CLI processes: {data.sessions.active.length}.
           </p>
         </>

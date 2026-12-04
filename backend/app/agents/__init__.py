@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-CLI_CHOICES = ("claude_code", "codex_cli", "gemini_cli", "manual")
+CLI_CHOICES = ("claude_code", "codex_cli", "antigravity_cli", "gemini_cli", "manual")
 # For agents created before the `cli` column existed.
-DEFAULT_CLI_BY_ROLE = {"manager": "claude_code", "researcher": "gemini_cli", "reviewer": "codex_cli"}
+DEFAULT_CLI_BY_ROLE = {"manager": "claude_code", "researcher": "antigravity_cli", "reviewer": "codex_cli"}
 
 
 def effective_cli(cli: str | None, role: str) -> str:
@@ -54,7 +54,7 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
             "citations or results. If you cannot verify a source, say so and give a search query instead. "
             "Mark every claim as verified or unverified."
         ),
-        "cli": "gemini_cli",
+        "cli": "antigravity_cli",
         "cli_model": None,
         "provider": "deepseek",
         "model": "deepseek-flash",

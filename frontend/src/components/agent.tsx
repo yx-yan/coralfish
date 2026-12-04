@@ -25,6 +25,7 @@ export const PROVIDER_LABEL: Record<string, string> = {
 export const CLI_LABEL: Record<CliId, string> = {
   claude_code: "Claude Code",
   codex_cli: "Codex CLI",
+  antigravity_cli: "Antigravity CLI",
   gemini_cli: "Gemini CLI",
   manual: "Manual Chat",
 };

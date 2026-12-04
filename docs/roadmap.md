@@ -22,7 +22,7 @@ the UI afterwards.
 | 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | Probe **done** 2026-12-04 (0.174.0); workflow run pending |
 | 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher via Manual Chat (Gemini) | Planned (works in tests with a fake CLI; needs step 9 for a real run) |
 | 11. Local Model Mode with Ollama | Planned |
-| 12. Re-evaluate Gemini CLI / Antigravity CLI when Google documents personal automation | Watching |
+| 12. Gemini subscription without copy-paste | **Done** 2026-12-04: Antigravity CLI adapter (terms allow subagent use); Gemini CLI stays disabled |
 | 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |
 
 ## Done in v0.1 (before the subscription-first change)

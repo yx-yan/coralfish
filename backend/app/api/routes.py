@@ -202,7 +202,7 @@ class AgentBody(BaseModel):
     title: str | None = Field(default=None, max_length=80)
     description: str | None = Field(default=None, max_length=2000)
     system_prompt: str | None = Field(default=None, max_length=20000)
-    cli: Literal["claude_code", "codex_cli", "gemini_cli", "manual"] | None = None
+    cli: Literal["claude_code", "codex_cli", "antigravity_cli", "gemini_cli", "manual"] | None = None
     cli_model: str | None = Field(default=None, max_length=80)
     provider: str | None = None
     model: str | None = Field(default=None, min_length=1, max_length=80)
@@ -575,7 +575,7 @@ def install_error_handlers(app) -> None:
 
 
 # ---- Agent Gateway (subscription CLIs) ---------------------------------------------------------
-GatewayId = Literal["claude_code", "codex_cli", "gemini_cli"]
+GatewayId = Literal["claude_code", "codex_cli", "antigravity_cli", "gemini_cli"]
 
 
 @router.get("/gateway")

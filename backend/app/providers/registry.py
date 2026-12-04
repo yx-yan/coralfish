@@ -32,6 +32,7 @@ WEB_APPS = {
     "claude_code": "Claude (claude.ai)",
     "codex_cli": "ChatGPT (chatgpt.com)",
     "gemini_cli": "Gemini (gemini.google.com)",
+    "antigravity_cli": "Gemini (gemini.google.com)",
     "manual": "ChatGPT, Claude or Gemini",
 }
 

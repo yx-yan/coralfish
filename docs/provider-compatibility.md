@@ -17,7 +17,8 @@ disables every subscription adapter (`RESEARCHOS_DEPLOYMENT=shared` or a non-loo
 | --- | --- | --- | --- | --- | --- | --- |
 | Anthropic | Claude Code CLI `claude -p --output-format stream-json` | Claude Pro/Max/Team login (`claude.ai`) | **allowed** | not allowed | **Pass** (2.1.335, 2026-12-04): probe + full workflow | **Enabled** after the probe |
 | OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | **Pass** (0.174.0, 2026-12-04): raw call + probe | **Enabled** after the probe and the user's extra-credit confirmation |
-| Google | Gemini CLI `gemini --output-format stream-json` | Google account login | **unconfirmed** | not allowed | Not installed; not tested | Implemented, **disabled by policy**: use Manual Chat |
+| Google | **Antigravity CLI** `agy --input-format stream-json --output-format stream-json` | Google account (AI Pro/Ultra via Google One, or free) | **allowed** (as a subagent) | not allowed | **Pass** (1.5.24, 2026-12-04): raw calls, tool-denial test, probe, workflow tasks | **Enabled** after the probe |
+| Google | Gemini CLI `gemini --output-format stream-json` | No longer serves Google One plans (since 2026-06-18) | **unconfirmed** | not allowed | Not installed; not tested | Implemented, **disabled by policy**; replaced by the Antigravity adapter |
 | Any | Official web apps (ChatGPT, Claude, Gemini) | Any plan | allowed (the human copies and pastes) | n/a | Covered by tests (`test_gateway.py`, `e2e/manual.spec.ts`) | **Manual Chat mode** |
 | Any | Paid API keys | Not a subscription | Optional extension, off by default (`RESEARCHOS_ALLOW_PAID_API`) | n/a | DeepSeek verified 2026-12-04 (`docs/providers.md`) | Paid API mode |
 
@@ -162,6 +163,59 @@ the agent prompt in a file named by `GEMINI_SYSTEM_MD`. Only the selected auth *
 
 **Test results:** none. Gemini CLI is not installed on this machine; Antigravity CLI is not
 integrated. Re-evaluate when Google documents personal automation of the CLI or Antigravity CLI.
+
+## Google: Antigravity CLI (`agy`)
+
+**What the vendor documents** ([Terms](https://antigravity.google/terms), clause 6;
+[Headless mode](https://antigravity.google/docs/cli/headless); [CLI reference](https://antigravity.google/docs/cli/reference);
+[Plans](https://antigravity.google/docs/plans); [Credits](https://antigravity.google/docs/cli/credits);
+[Google Developers Blog, 2026-05-19](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli)):
+
+- Gemini CLI stopped serving Google AI Pro and Ultra on 2026-06-18; Antigravity CLI replaces it.
+- Clause 6 explicitly permits "running the unmodified Antigravity harness through its supported
+  interfaces", including "calling it as a tool or subagent from another harness" and "using the
+  Antigravity CLI in headless mode".
+- Clause 6 forbids "using entitlements or credentials (such as OAuth tokens) provided by the
+  Antigravity service directly within third-party software" and "repurposing the Antigravity harness
+  to act as a raw model proxy for an external agent loop or inference backend".
+- Google AI Pro: a quota "refreshed every five hours until the weekly limit is reached". Pro and Ultra
+  users can spend purchased AI credits above the quota; the CLI setting `useG1Credits` (default
+  `false`) controls this.
+
+**Verdict.** Personal local use: allowed, **as a subagent**. ResearchOS keeps the harness unmodified
+(no system-prompt replacement; its own system prompt stays), sends the whole task with its
+instructions as the user message, and never touches Antigravity credentials. Shared use: not allowed.
+
+**How ResearchOS calls it** (`backend/app/gateway/antigravity_cli.py`):
+
+```
+agy --input-format stream-json --output-format stream-json
+    --settings '{"useG1Credits": false, "toolPermission": "strict"}' --sandbox [--model <id>] [--effort ...]
+```
+
+stdin carries one line `{"event": "user", "message": {"content": "<instructions + task>"}}`. Events:
+`init` (`conversation_id`), `step_update` (`step_type` `agent_response` with `text_delta`, or `tool`
+with `tool_info`), `result` (`status`, `response`, `usage` with input, output, thinking and cache
+tokens). Plan state comes from `agy usage` (remaining % and reset time for the five-hour and weekly
+windows of the Gemini model family), read during detection and after every call.
+
+**Test results on this machine** (macOS, agy 1.5.24 via the official installer, signed in through
+the Antigravity app's cached login, 2026-12-04):
+
+| Test | Result |
+| --- | --- |
+| `agy usage` | Gemini models: weekly 99% left, five-hour 95% left, with reset times |
+| `-p` with stdin | `-p` takes the prompt as an argument and does not read stdin (`-p=-` sent "-" as the prompt), hence stream-json input |
+| **Tools in headless mode, default settings** | **Not refused**, contrary to the docs: the agent wrote a file and ran `touch /tmp/...` outside its folder, even with `--sandbox` |
+| Tools with `toolPermission: "strict"` | Refused: no file, no command; the turn ends with an empty answer (reported as a failed call) |
+| `--settings` validation | Unknown keys are rejected, so `useG1Credits` is a real setting |
+| ResearchOS researcher task (strict mode) | Pass: 49 s, no tool attempts, reply parsed first time, every finding marked unverified or inferred |
+| Settings probe through the adapter | Pass: `PONG` in 7.7 s |
+| Workflow task T1 (researcher) in a cross-vendor run | Pass: 37 s, 11k in / 3.6k out tokens; its output fed Codex's T2-T4 |
+
+Each call reports about 10k input tokens of harness overhead. Conversations are saved in the CLI's
+own history (`~/.gemini/antigravity-cli/conversations`); there is no documented switch to turn that
+off.
 
 ## Manual Chat (all vendors)
 

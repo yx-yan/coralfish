@@ -18,7 +18,7 @@ as the fallback; paid APIs are an optional extension that is off by default. Rea
 backend/app/
   orchestration/engine.py   state machine, model calls, retries, budgets, approvals, chat routing
   orchestration/prompts.py  per-purpose instructions, JSON schemas, reply parsing
-  gateway/                  Local Agent Gateway: process.py, claude_code.py, codex_cli.py, gemini_cli.py,
+  gateway/                  Local Agent Gateway: process.py, claude_code.py, codex_cli.py, antigravity_cli.py, gemini_cli.py,
                             compliance.py (vendor verdicts + sources), gateway.py (detect, enable, billing, probes)
   providers/                ModelProvider interface, router (registry.py: mode -> backend), mock, optional
                             paid API adapters (openai/+deepseek/+compatible, anthropic, gemini), prices
@@ -77,7 +77,8 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   stdin, `clean_env()`, empty temp working directory, own process group. CLI built-in tools stay off.
 - **Compliance is code.** An adapter is enabled only when `compliance.py` says `allowed` for the
   deployment, with a source; changing a verdict needs the vendor's documentation and an update to
-  `docs/provider-compatibility.md`. Gemini CLI is `unconfirmed` (disabled).
+  `docs/provider-compatibility.md`. Gemini CLI is `unconfirmed` (disabled); Gemini runs through the
+  Antigravity CLI as a subagent, which must keep `toolPermission: "strict"` and `useG1Credits: false`.
 - **No real model calls in tests.** Use the Mock provider, mocked transports or `tests/fakes/`.
   Real-call checks (`scripts/verify_subscription.py`, `scripts/verify_live.py`) are run by a human,
   never in CI. Record results in the docs only after a real run, with version and date.

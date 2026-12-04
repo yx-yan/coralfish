@@ -18,6 +18,11 @@ def make_settings(data_dir: Path, **extra: str) -> Settings:
         "RESEARCHOS_MOCK_DELAY_MS": "0",
         "RESEARCHOS_RETRY_BACKOFF_S": "0",
         "RESEARCHOS_FRONTEND_DIST": str(data_dir / "no-frontend"),
+        # Tests never start a real vendor CLI: every CLI path points nowhere unless a test overrides it.
+        "RESEARCHOS_CLAUDE_BIN": str(data_dir / "no-cli" / "claude"),
+        "RESEARCHOS_CODEX_BIN": str(data_dir / "no-cli" / "codex"),
+        "RESEARCHOS_GEMINI_BIN": str(data_dir / "no-cli" / "gemini"),
+        "RESEARCHOS_ANTIGRAVITY_BIN": str(data_dir / "no-cli" / "agy"),
         **extra,
     }
     return Settings(_env_file=None, **env)
