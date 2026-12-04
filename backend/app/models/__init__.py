@@ -45,10 +45,11 @@ class Project(Timestamped, Base):
     # Absolute path of a local git repository attached read-only (ADR 0008). None: no repository.
     repo_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     # Permission ceiling set by the human (ADR 0008): {capability: {"level", "scope"}}. Empty: defaults.
-    permissions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Nullable so the forward migration can add it to existing databases; None means the defaults.
+    permissions: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=dict)
     # How coding tasks run code from the repository (ADR 0008 step 3), set by the human:
     # {"python": abs path, "prefixes": [sys.prefix, sys.base_prefix], "pythonpath": [repo-relative]}.
-    repo_settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    repo_settings: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=dict)
 
 
 class Agent(Timestamped, Base):
