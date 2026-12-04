@@ -179,7 +179,10 @@ backend/.venv/bin/python scripts/verify_subscription.py --workflow   # full demo
 **Verification status (2026-12-04):** Claude Code 2.1.335 passed the probe and the full demo
 workflow on a `claude.ai` subscription login with no API key (8 calls, 0 failures, 136 s; the
 reviewer caught a sign error in the engineer's reward function and asked for revision). Codex CLI
-0.174.0 passed the probe and the full demo workflow on a ChatGPT login (7 calls, 0 failures, 149 s). Vendor terms, CLI flags and
+0.174.0 passed the probe and the full demo workflow on a ChatGPT login (7 calls, 0 failures, 149 s).
+The default cross-vendor team (manager on Claude Code, researcher on Antigravity CLI for Gemini,
+engineer on Codex) completed the full workflow on all three subscriptions (8 calls, 0 failures, 150 s;
+`--cli team`). Vendor terms, CLI flags and
 results: [docs/provider-compatibility.md](docs/provider-compatibility.md).
 
 ResearchOS is for personal use on your own machine. It never reads or stores your logins, and the
@@ -253,8 +256,8 @@ follows the output contract; that needs the live verification listed in the road
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md). Next up: a real cross-vendor workflow
-(Claude Code + Codex + Antigravity CLI for Gemini), Local Model Mode with Ollama, parallel tasks.
+See [docs/roadmap.md](docs/roadmap.md). Next up: Local Model Mode with Ollama, parallel tasks,
+PDF text extraction, and multi-step tool use.
 
 ## Contributing
 
