@@ -11,7 +11,7 @@ the UI afterwards.
 
 | Step | Status |
 | --- | --- |
-| 1. Check local CLIs (install, version, login, flags) and vendor terms with real minimal tests | **Done** 2026-12-04: Claude Code verified; Codex and Gemini CLIs not installed; terms in `provider-compatibility.md` |
+| 1. Check local CLIs (install, version, login, flags) and vendor terms with real minimal tests | **Done** 2026-12-04: Claude Code verified; Codex and Gemini CLIs not installed at the time (Codex probe passed later, step 9; Gemini moved to Antigravity CLI, step 12); terms in `provider-compatibility.md` |
 | 2. Local Agent Gateway: detection, auth status, async subprocesses, prompt dispatch, stream parsing, structured responses, sessions, timeouts and cancellation, rate limits, permissions, error recovery | **Done** (`backend/app/gateway/`, `tests/test_gateway.py`) |
 | 3. Adapters: ClaudeCodeAdapter, CodexCLIAdapter, GeminiCLIAdapter | **Done**; Claude verified live, Codex unverified (not installed), Gemini disabled by policy |
 | 4. Modes: Subscription, Manual Chat, Mock; Paid API opt-in only | **Done** |
@@ -20,7 +20,7 @@ the UI afterwards.
 | 7. End-to-end MVP without a paid key: real multi-agent workflow on `claude -p` | **Done**: `scripts/verify_subscription.py --workflow` passed |
 | 8. Minimal UI: mode picker, Agent Gateway panel (status, probe, plan usage, consent), Manual inbox, per-agent CLI | **Done** |
 | 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | Probe **done** 2026-12-04 (0.174.0); workflow run pending |
-| 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher via Manual Chat (Gemini) | Planned (works in tests with a fake CLI; needs step 9 for a real run) |
+| 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher on Gemini via Antigravity CLI | Planned (works in tests with fake CLIs; needs the step 9 workflow run for a real run) |
 | 11. Local Model Mode with Ollama | Planned |
 | 12. Gemini subscription without copy-paste | **Done** 2026-12-04: Antigravity CLI adapter (terms allow subagent use); Gemini CLI stays disabled |
 | 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |
@@ -62,5 +62,6 @@ the UI afterwards.
 
 ## Under policy review
 
-- Gemini CLI / Antigravity CLI under the user's own Google login: disabled until Google documents
-  that a personal app may start it. See `docs/provider-compatibility.md`.
+- Gemini CLI under the user's own Google login: disabled until Google documents that a personal app
+  may start it (Google One plans moved to Antigravity CLI, which is enabled; see step 12). See
+  `docs/provider-compatibility.md`.

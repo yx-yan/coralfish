@@ -116,7 +116,7 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
 | Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 |
 | Storage | SQLite (WAL) and a folder per project |
 | Real time | Server-Sent Events |
-| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
+| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Antigravity CLI for Gemini (`agy`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
 | Testing | Pytest, Vitest, Testing Library, Playwright |
 | Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose |
 

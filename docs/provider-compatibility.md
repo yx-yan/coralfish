@@ -154,15 +154,16 @@ last updated 2026-04-10; [Headless mode](https://geminicli.com/docs/cli/headless
 **Verdict.** Personal local use: **unconfirmed**. The terms do not say whether a personal app that
 starts the official binary counts as "third-party software" accessing the service, and we do not
 assume it is allowed. Shared use: not allowed. The adapter is **disabled by policy**; agents assigned
-to Gemini get a **Manual Chat** prompt for the Gemini web app instead.
+to Gemini CLI get a **Manual Chat** prompt for the Gemini web app instead. Assign agents to the
+Antigravity CLI (below) to run Gemini without copy-paste.
 
 **How ResearchOS would call it** (`backend/app/gateway/gemini_cli.py`, unit-tested, not run):
 `gemini --output-format stream-json --approval-mode plan [-m <model>]` with the prompt on stdin and
 the agent prompt in a file named by `GEMINI_SYSTEM_MD`. Only the selected auth *type* is read from
 `~/.gemini/settings.json` (never credentials).
 
-**Test results:** none. Gemini CLI is not installed on this machine; Antigravity CLI is not
-integrated. Re-evaluate when Google documents personal automation of the CLI or Antigravity CLI.
+**Test results:** none. Gemini CLI is not installed on this machine. Re-evaluate when Google
+documents personal automation of Gemini CLI; until then Gemini runs through the Antigravity CLI.
 
 ## Google: Antigravity CLI (`agy`)
 
