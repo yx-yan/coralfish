@@ -20,7 +20,7 @@ the UI afterwards.
 | 7. End-to-end MVP without a paid key: real multi-agent workflow on `claude -p` | **Done**: `scripts/verify_subscription.py --workflow` passed |
 | 8. Minimal UI: mode picker, Agent Gateway panel (status, probe, plan usage, consent), Manual inbox, per-agent CLI | **Done** |
 | 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | **Done** 2026-12-04 (0.174.0): probe, and the full workflow with every agent on Codex (7 calls, 149 s) |
-| 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher on Gemini via Antigravity CLI | Planned (works in tests with fake CLIs; every CLI now verified on its own) |
+| 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher on Gemini via Antigravity CLI | **Done** 2026-12-04: `verify_subscription.py --workflow --cli team`, 8 calls across three vendors, 0 failures, 150 s |
 | 11. Local Model Mode with Ollama | Planned |
 | 12. Gemini subscription without copy-paste | **Done** 2026-12-04: Antigravity CLI adapter (terms allow subagent use); Gemini CLI stays disabled |
 | 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |

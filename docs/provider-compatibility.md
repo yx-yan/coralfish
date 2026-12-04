@@ -218,6 +218,20 @@ Each call reports about 10k input tokens of harness overhead. Conversations are 
 own history (`~/.gemini/antigravity-cli/conversations`); there is no documented switch to turn that
 off.
 
+## Cross-vendor workflow
+
+The default team on three subscriptions at once: `@manager` on Claude Code (`sonnet`), `@researcher`
+on Antigravity CLI (Gemini, default model), `@engineer` on Codex CLI (default model). Command:
+`scripts/verify_subscription.py --workflow --cli team --confirm-extra-usage` (the confirmation covers
+Codex only; Claude Code and Antigravity report their extra-usage state themselves).
+
+**Result (2026-12-04, Claude Code 2.1.335, agy 1.5.24, Codex CLI 0.174.0):** Pass. 8 calls, 0 failures,
+150 s, every call `billing=subscription`. The manager planned 4 tasks; the researcher's survey (T1,
+Antigravity, 33 s) fed the engineer's framework and evaluation (T2-T3, Codex), and the manager
+summarised (T4). One decision gate was approved. The review asked for verified literature and for
+rules that keep dispatch feasible over time. Input tokens per call: Claude Code 1.7k-8k, Antigravity
+10.7k, Codex 20k-22k.
+
 ## Manual Chat (all vendors)
 
 ResearchOS writes the complete prompt (agent instructions, team, platform rules, JSON schema, task,

@@ -5,13 +5,16 @@
     backend/.venv/bin/python scripts/verify_subscription.py --workflow   # plus the full demo workflow
     backend/.venv/bin/python scripts/verify_subscription.py --workflow --cli codex_cli \
         --manager-model "" --model "" --confirm-extra-usage                # Codex on the plan's default model
+    backend/.venv/bin/python scripts/verify_subscription.py --workflow --cli team \
+        --confirm-extra-usage                                              # default cross-vendor team
 
 Each probe and every workflow call runs the vendor's own CLI under the login you created with it,
 so it uses a little of your plan's limits. The workflow uses a throwaway data directory, puts every
-agent on --cli, auto-approves the gates and stops at 15 calls. A CLI that does not report its extra-usage
-status (Codex) stays disabled until you pass --confirm-extra-usage, which records that you checked your plan
-settings and no extra credits will be bought or spent. Results go in docs/provider-compatibility.md
-only after a real run.
+agent on --cli (or keeps the default cross-vendor team's CLIs and models with --cli team: manager on
+Claude Code, researcher on Antigravity CLI, reviewer on Codex), auto-approves the gates and stops at
+15 calls. A CLI that does not report its extra-usage status (Codex) stays disabled until you pass
+--confirm-extra-usage, which records that you checked your plan settings and no extra credits will be
+bought or spent. Results go in docs/provider-compatibility.md only after a real run.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import select  # noqa: E402
 
-from app.agents import DEMO_GOAL  # noqa: E402
+from app.agents import DEMO_GOAL, effective_cli  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.models import Agent, Approval, Message, ModelCall, Project, Task, Workflow  # noqa: E402
 
@@ -43,7 +46,9 @@ def show(adapters: list[dict]) -> None:
             )
             quota = f"{q['status']} ({wins}); extra usage: {q['overage_status']}"
         print(f"- {a['label']}: installed={a['installed']} version={a['version']!r}")
-        print(f"    auth: logged_in={a['auth']['logged_in']} method={a['auth']['method']} billing={a['auth']['billing']}")
+        print(
+            f"    auth: logged_in={a['auth']['logged_in']} method={a['auth']['method']} billing={a['auth']['billing']}"
+        )
         print(f"    compliance: {a['compliance']['verdict']}   probe: {a['probe']}")
         print(f"    quota: {quota}")
         print(f"    enabled: {a['enabled']}  {a['reason']}")
@@ -73,27 +78,41 @@ async def run(args: argparse.Namespace) -> bool:
         show(await ctx.gateway.status())
         if not args.workflow:
             return bool(passed)
-        if args.cli not in passed:
-            print(f"\n{args.cli} did not pass its probe; the workflow was not started.")
-            return False
-
-        if args.confirm_extra_usage:
-            ctx.gateway.acknowledge_extra_usage(args.cli, True)
-            print(f"\nExtra usage confirmed for {args.cli} by --confirm-extra-usage.")
-        enabled = {a["id"]: a for a in await ctx.gateway.status()}[args.cli]
-        if not enabled["enabled"]:
-            print(f"\n{args.cli} is not enabled: {enabled['reason']}\nThe workflow was not started.")
-            return False
-
-        print(f"\n== Demo workflow in Subscription mode, every agent on {args.cli}")
         with ctx.tx() as s:
             project = s.scalars(select(Project)).first()
+            pid = project.id
+            team = {
+                a.handle: effective_cli(a.cli, a.role) for a in s.scalars(select(Agent).where(Agent.project_id == pid))
+            }
+        clis = sorted(set(team.values())) if args.cli == "team" else [args.cli]
+        for cli in clis:
+            if cli not in passed:
+                print(f"\n{cli} did not pass its probe; the workflow was not started.")
+                return False
+            # Only CLIs that do not report their extra-usage state (Codex) need the human's confirmation.
+            if args.confirm_extra_usage and not ctx.gateway.billing_confirmed(cli):
+                ctx.gateway.acknowledge_extra_usage(cli, True)
+                print(f"\nExtra usage confirmed for {cli} by --confirm-extra-usage.")
+        gateway = {a["id"]: a for a in await ctx.gateway.status()}
+        for cli in clis:
+            if not gateway[cli]["enabled"]:
+                print(f"\n{cli} is not enabled: {gateway[cli]['reason']}\nThe workflow was not started.")
+                return False
+
+        with ctx.tx() as s:
+            project = s.get(Project, pid)
             project.mode = "subscription"
             project.limits = {**project.limits, "max_iterations": 15}
-            pid = project.id
             for a in s.scalars(select(Agent).where(Agent.project_id == pid)):
-                a.cli = args.cli
-                a.cli_model = args.manager_model if a.role == "manager" else args.model
+                if args.cli != "team":
+                    a.cli = args.cli
+                    a.cli_model = args.manager_model if a.role == "manager" else args.model
+                a.cli = effective_cli(a.cli, a.role)
+            lineup = ", ".join(
+                f"@{a.handle} on {a.cli} ({a.cli_model or 'default model'})"
+                for a in s.scalars(select(Agent).where(Agent.project_id == pid))
+            )
+        print(f"\n== Demo workflow in Subscription mode: {lineup}")
         wid = ctx.engine.post_message(pid, DEMO_GOAL, "goal")["workflow"]["id"]
         t0 = time.monotonic()
         for _ in range(6):
@@ -102,7 +121,9 @@ async def run(args: argparse.Namespace) -> bool:
                 wf = s.get(Workflow, wid)
                 gates = [
                     (a.id, a.kind, a.title)
-                    for a in s.scalars(select(Approval).where(Approval.workflow_id == wid, Approval.status == "pending"))
+                    for a in s.scalars(
+                        select(Approval).where(Approval.workflow_id == wid, Approval.status == "pending")
+                    )
                 ]
                 status = wf.status
             if status != "waiting_approval":
@@ -146,14 +167,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workflow", action="store_true")
     ap.add_argument(
-        "--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli", "antigravity_cli"]
+        "--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli", "antigravity_cli", "team"]
     )
-    ap.add_argument("--manager-model", default="sonnet", help="CLI model alias for the manager")
-    ap.add_argument("--model", default="haiku", help="CLI model alias for the other agents")
+    ap.add_argument("--manager-model", default="sonnet", help="CLI model alias for the manager (ignored with team)")
+    ap.add_argument("--model", default="haiku", help="CLI model alias for the other agents (ignored with team)")
     ap.add_argument(
         "--confirm-extra-usage",
         action="store_true",
-        help="you checked the plan: no automatic top-up and no purchased credits that --cli could spend",
+        help="you checked the plans: no automatic top-up and no purchased credits that the CLIs used could spend",
     )
     ok = asyncio.run(run(ap.parse_args()))
     print("\nRESULT:", "PASS" if ok else "FAIL")
