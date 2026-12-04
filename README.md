@@ -230,7 +230,7 @@ scripts/check.sh --e2e    # plus Playwright end-to-end tests (desktop and mobile
 
 | Suite | Covers |
 | --- | --- |
-| `backend/tests` (Pytest, 88 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
+| `backend/tests` (Pytest, 94 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
 | `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown rendering without raw HTML, metric formatting |
 | `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, Manual Chat import, the mobile layout |
 

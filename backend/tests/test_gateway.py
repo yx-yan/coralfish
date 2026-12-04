@@ -464,3 +464,45 @@ def test_json_in_the_middle_of_prose_is_still_rejected():
 
     _, data, reason = prompts.split_reply_detailed('Text {"summary": "s"} and more text afterwards.')
     assert data is None and reason
+
+
+# ---- passing work between agents: context budgets --------------------------------------------
+def test_fit_sections_keeps_short_outputs_whole_and_marks_cuts():
+    from app.orchestration.engine import fit_sections
+
+    out = fit_sections([("### T1", "α" * 5000), ("### T2", "β" * 300)], 60_000)
+    assert out.count("α") == 5000 and "truncated" not in out
+    out = fit_sections([("### T1", "α" * 50_000), ("### T2", "β" * 300), ("### T3", "γ" * 50_000)], 20_000)
+    assert out.count("β") == 300  # the short one is untouched
+    assert out.count("α") == out.count("γ") == (20_000 - 300) // 2
+    assert out.count("[truncated by ResearchOS: showing 9,850 of 50,000 characters]") == 2
+
+
+async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monkeypatch):
+    from app.models import Task, Workflow
+
+    pid = await h.project_id()
+    wid = await start_goal(h, pid)
+    long_output = "Finding. " * 700  # ~6,300 characters, more than the old 3,000-character cut
+    with h.ctx.tx() as s:
+        wf = s.get(Workflow, wid)
+        from sqlalchemy import select
+
+        tasks = list(s.scalars(select(Task).where(Task.workflow_id == wid)))
+        for t in tasks:
+            t.output = long_output
+            t.status = "completed"
+        criteria = tasks[0].acceptance_criteria
+        wf.phase = "reviewing"
+    seen = {}
+
+    async def fake_call(**kw):
+        seen.update(kw)
+        raise RuntimeError("stop after capturing the prompt")
+
+    monkeypatch.setattr(h.ctx.engine, "_call", fake_call)
+    with pytest.raises(RuntimeError):
+        await h.ctx.engine._review(wid)
+    assert seen["prompt"].count(long_output.strip()) == len(tasks)
+    assert "truncated by ResearchOS" not in seen["prompt"].split("Acceptance criteria", 1)[1]
+    assert criteria and all(c in seen["prompt"] for c in criteria)
