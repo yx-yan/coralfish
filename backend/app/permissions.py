@@ -12,8 +12,8 @@ At use time a grant is checked again. A delegated or default grant must still li
 *current* ceiling, so lowering the ceiling takes effect at once. A grant the human approved may go
 beyond the ceiling's scope (the human decided that case), but never past a capability set to `off`.
 
-Only `repo.read` is usable in this step. The other capabilities are listed so the ceiling can be
-prepared, and requests for them are refused as "not available yet".
+`repo.read` and `repo.write` (step 3: Codex in a worktree) are usable. The other capabilities are
+listed so the ceiling can be prepared, and requests for them are refused as "not available yet".
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ CAPABILITIES: dict[str, Capability] = {
     c.name: c
     for c in (
         Capability("repo.read", "Read the attached repository", True, "delegate", ("**",)),
-        Capability("repo.write", "Write code in an isolated worktree", False, "ask", ()),
+        Capability("repo.write", "Write code in an isolated worktree (Codex)", True, "ask", ()),
         Capability("tests.run", "Run allowlisted test commands", False, "delegate", ()),
         Capability("experiment.run", "Run allowlisted experiments", False, "ask", ()),
         Capability("network", "Network access for commands", False, "off", (), max_level="off"),
@@ -130,6 +130,8 @@ def evaluate_request(ceil: dict[str, dict[str, Any]], capability: str, scope: li
     entry = ceil[capability]
     if entry["level"] == "off":
         return "refuse", f"'{capability}' is off for this project."
+    if capability == "repo.write" and not scope:
+        return "refuse", "repo.write needs explicit path patterns (for example src/model/**)."
     try:
         scope = [_check_glob(p) for p in scope] or list(entry["scope"])
     except PermissionConfigError as e:

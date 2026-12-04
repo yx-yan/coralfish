@@ -35,7 +35,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 | --- | --- |
 | 1. Attach a repository read-only: `RepoView`, `repo.*` read tools, bounded read loop, attach and browse UI | **Done** 2026-12-04: tests, E2E, and real runs on a thesis repository (12 calls, 271k tokens after the read-efficiency changes) |
 | 2. Permission ceiling and task grants: data model, Settings UI, validation at plan time, approvals for `ask` grants | **Done** (tests and E2E) |
-| 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | Planned |
+| 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | **Done** (sandbox tested for real; engine with a stand-in Codex in tests); real coding run pending |
 | 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | Planned |
 | 5. Claude Code as a second coding CLI; UI for diffs, branches and jobs | Planned |
 

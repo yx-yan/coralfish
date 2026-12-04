@@ -30,6 +30,7 @@ def project(p: Project) -> dict[str, Any]:
         "limits": p.limits,
         "repo_path": p.repo_path,
         "permissions": permissions.ceiling(p.permissions),
+        "repo_settings": p.repo_settings or {},
         "created_at": iso(p.created_at),
         "updated_at": iso(p.updated_at),
     }

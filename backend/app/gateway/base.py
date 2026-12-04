@@ -105,9 +105,15 @@ class CLIAdapter:
     def which(self) -> str | None:
         return shutil.which(self.binary)
 
+    supports_coding = False  # may run as a coding agent inside a worktree (ADR 0008 step 3)
+
     async def stream(self, request: ModelRequest) -> AsyncIterator[StreamEvent]:
+        if request.coding is not None and not self.supports_coding:
+            raise ProviderError(f"{self.label} cannot run coding tasks in ResearchOS.", retryable=False)
         path = await self.gw.require_usable(self.id)
-        workdir = tempfile.mkdtemp(prefix=f"researchos-{self.id}-")
+        # A coding run works in its worktree, which the engine owns; every other run gets an empty
+        # temporary folder that is removed afterwards.
+        workdir = request.coding.worktree if request.coding else tempfile.mkdtemp(prefix=f"researchos-{self.id}-")
         argv, stdin_text, extra_env = self.build(path, request, workdir)
         proc = CLIProcess(argv, cwd=workdir, env=clean_env(extra_env), stdin_text=stdin_text)
         run = RunState()
@@ -155,7 +161,8 @@ class CLIAdapter:
         finally:
             await proc.kill()
             self.gw.sessions.ended(proc.pid)
-            shutil.rmtree(workdir, ignore_errors=True)
+            if request.coding is None:
+                shutil.rmtree(workdir, ignore_errors=True)
 
 
 def quota_words(text: str) -> bool:

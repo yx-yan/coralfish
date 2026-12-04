@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -28,7 +29,7 @@ from app.models import (
 )
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
-from app.services.repo import RepoError, RepoView, validate_repo_path
+from app.services.repo import RepoError, RepoView, validate_python, validate_pythonpath, validate_repo_path
 from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
 from app.tools import REPO_READ_TOOLS, TOOLS
 
@@ -103,6 +104,9 @@ class ProjectPatch(BaseModel):
     repo_path: str | None = Field(default=None, max_length=1000)
     # Permission ceiling (ADR 0008): {capability: {"level": "off"|"ask"|"delegate", "scope": [glob]}}.
     permissions: dict[str, Any] | None = None
+    # Coding tasks: the repository's interpreter ("" clears it) and PYTHONPATH folders in the repo.
+    repo_python: str | None = Field(default=None, max_length=1000)
+    repo_pythonpath: list[str] | None = Field(default=None, max_length=10)
 
 
 @router.get("/projects")
@@ -155,6 +159,8 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             p.limits = {**DEFAULT_LIMITS, **(p.limits or {}), **normalize_limits(body.limits)}
         if body.repo_path is not None:
             _attach_repo(ctx, s, p, body.repo_path)
+        if body.repo_python is not None or body.repo_pythonpath is not None:
+            _set_repo_settings(ctx, s, p, body.repo_python, body.repo_pythonpath)
         if body.permissions is not None:
             try:
                 changed = permissions.validate_ceiling(body.permissions)
@@ -186,6 +192,31 @@ def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
     for a in s.scalars(select(Agent).where(Agent.project_id == p.id)):
         a.tools = list(dict.fromkeys([*(a.tools or []), *REPO_READ_TOOLS]))
     ctx.activity(s, p.id, "human", "repo.attached", f"Attached repository {root} (read-only)")
+
+
+def _set_repo_settings(ctx: AppContext, s: Any, p: Project, python: str | None, pythonpath: list[str] | None) -> None:
+    rs = dict(p.repo_settings or {})
+    try:
+        if python is not None:
+            if python.strip():
+                rs.update(validate_python(python))
+            else:
+                for k in ("python", "prefixes", "version"):
+                    rs.pop(k, None)
+        if pythonpath is not None:
+            if not p.repo_path:
+                raise RepoError("Attach a repository first.")
+            rs["pythonpath"] = validate_pythonpath(pythonpath, Path(p.repo_path))
+    except RepoError as e:
+        raise HTTPException(e.status, str(e)) from e
+    p.repo_settings = rs
+    ctx.activity(
+        s,
+        p.id,
+        "human",
+        "repo.settings",
+        f"Coding settings: python={rs.get('python')}, pythonpath={rs.get('pythonpath')}",
+    )
 
 
 @router.get("/projects/{pid}/dashboard")

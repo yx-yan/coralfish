@@ -16,7 +16,7 @@ from app.orchestration.common import (
     Interrupted,
     WorkflowBlocked,
 )
-from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderError, StreamEvent
+from app.providers.base import ChatTurn, CodingRun, GatewayBlocked, ModelRequest, ProviderError, StreamEvent
 from app.services import serialize
 
 if TYPE_CHECKING:
@@ -42,6 +42,7 @@ class CallsMixin:
         task_id: str | None = None,
         manual_request_id: str | None = None,
         manual_context: dict[str, Any] | None = None,
+        coding: CodingRun | None = None,
     ) -> tuple[str, Any, str]:
         with self.ctx.tx() as s:
             project = s.get(Project, project_id)
@@ -52,6 +53,8 @@ class CallsMixin:
         except ProviderError as e:
             raise AgentCallFailed(str(e)) from e
         if route.provider is None:
+            if coding is not None:
+                raise AgentCallFailed("A coding task cannot run through Manual Chat.")
             return await self._manual_call(
                 route=route,
                 project_id=project_id,
@@ -103,6 +106,7 @@ class CallsMixin:
                     "role": agent.role,
                     "roster": [{"handle": a.handle, "role": a.role} for a in roster],
                 },
+                coding=coding,
             )
             provider_name = provider.name
             model_label = request.model or f"{cli} default"

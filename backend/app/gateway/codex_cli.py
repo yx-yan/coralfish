@@ -8,6 +8,14 @@ Events (JSON Lines): thread.started {thread_id}, turn.started, item.started/upda
 turn.completed {usage}, turn.failed {error}, error {message}. The answer is the last completed
 `agent_message` item. Codex has no documented system-prompt flag for exec, so the system prompt is
 sent at the top of stdin. The sandbox is read-only in an empty temporary folder.
+
+Coding tasks (ADR 0008 step 3) run in a git worktree under a custom permission profile passed with
+`-c`, because the built-in `workspace-write` sandbox does not confine reads (real test 2026-12-04,
+`docs/provider-compatibility.md`): reads are denied outside the worktree, `:minimal` system paths and
+the repository's interpreter; writes only in the worktree and a private temp folder; no network;
+`approval_policy="never"` so a refused command is never escalated. `--sandbox` is never passed with
+the profile, because it would replace it. Commands inside the sandbox get only the environment set
+here (`shell_environment_policy`), not ResearchOS's.
 """
 
 from __future__ import annotations
@@ -17,7 +25,7 @@ from typing import Any
 from app.gateway.base import AuthInfo, CLIAdapter, RunState
 from app.gateway.claude_code import classify
 from app.gateway.process import run_capture
-from app.providers.base import ModelRequest, StreamEvent, Usage
+from app.providers.base import CodingRun, ModelRequest, StreamEvent, Usage
 
 EFFORT = {"low": "low", "high": "high", "max": "xhigh"}
 
@@ -32,19 +40,16 @@ class CodexCLIAdapter(CLIAdapter):
         rc, out = await run_capture([path, "login", "status"])
         return parse_login_status(rc, out)
 
+    supports_coding = True
+
     def build(self, path: str, request: ModelRequest, workdir: str) -> tuple[list[str], str, dict[str, str]]:
         # --ephemeral: no session files; --ignore-user-config: the user's config.toml (MCP servers,
         # approval reviewers, profiles) does not apply; auth still comes from the CLI's own login.
-        argv = [
-            path,
-            "exec",
-            "--json",
-            "--sandbox",
-            "read-only",
-            "--skip-git-repo-check",
-            "--ephemeral",
-            "--ignore-user-config",
-        ]
+        argv = [path, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config"]
+        if request.coding is None:
+            argv += ["--sandbox", "read-only"]
+        else:
+            argv += ["-C", request.coding.worktree, *coding_profile_args(request.coding)]
         if request.model:
             argv += ["-m", request.model]
         if request.reasoning_effort in EFFORT:
@@ -83,6 +88,48 @@ class CodexCLIAdapter(CLIAdapter):
         if run.error or returncode != 0 or run.final_text is None:
             msg = run.error or stderr or f"Codex exited with code {returncode} and no answer."
             raise classify(f"Codex CLI: {msg}", run.usage, retryable=True)
+
+
+PROFILE = "researchos"
+
+
+def toml_str(value: str) -> str:
+    """A TOML basic string. Paths were validated by the engine; quotes and control characters are
+    refused here as well, so a path can never break out of the -c value."""
+    if any(ch in value for ch in '"\\\n\r\t') or "\x00" in value:
+        raise ValueError(f"Unsafe character in sandbox path: {value!r}")
+    return f'"{value}"'
+
+
+def coding_profile_args(run: CodingRun) -> list[str]:
+    fs = {":root": "deny", ":minimal": "read", ":tmpdir": "deny", ":slash_tmp": "deny"}
+    for p in run.readable:
+        fs[p] = "read"
+    if run.private_tmp:
+        fs[run.private_tmp] = "write"
+    fs_toml = "{" + ", ".join(f"{toml_str(k)}={toml_str(v)}" for k, v in fs.items()) + "}"
+    env = {"PATH": ":".join(run.path) or "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8"}
+    if run.private_tmp:
+        env |= {"HOME": run.private_tmp, "TMPDIR": run.private_tmp + "/", "MPLCONFIGDIR": run.private_tmp}
+    if run.pythonpath:
+        env["PYTHONPATH"] = ":".join(run.pythonpath)
+    env_toml = "{" + ", ".join(f"{k}={toml_str(v)}" for k, v in env.items()) + "}"
+    return [
+        "-c",
+        f'default_permissions="{PROFILE}"',
+        "-c",
+        f'permissions.{PROFILE}.extends=":workspace"',
+        "-c",
+        f"permissions.{PROFILE}.filesystem={fs_toml}",
+        "-c",
+        f"permissions.{PROFILE}.network={{enabled=false}}",
+        "-c",
+        'approval_policy="never"',
+        "-c",
+        'shell_environment_policy.inherit="none"',
+        "-c",
+        f"shell_environment_policy.set={env_toml}",
+    ]
 
 
 def parse_login_status(rc: int, out: str) -> AuthInfo:

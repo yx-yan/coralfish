@@ -46,6 +46,9 @@ class Project(Timestamped, Base):
     repo_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
     # Permission ceiling set by the human (ADR 0008): {capability: {"level", "scope"}}. Empty: defaults.
     permissions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # How coding tasks run code from the repository (ADR 0008 step 3), set by the human:
+    # {"python": abs path, "prefixes": [sys.prefix, sys.base_prefix], "pythonpath": [repo-relative]}.
+    repo_settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class Agent(Timestamped, Base):
