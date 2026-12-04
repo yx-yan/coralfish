@@ -21,6 +21,7 @@ export function TaskStatusBadge({ status }: { status: TaskStatus }) {
 const WF_TONE: Record<WorkflowStatus, Tone> = {
   running: "indigo",
   waiting_approval: "amber",
+  waiting_input: "amber",
   paused: "zinc",
   completed: "emerald",
   failed: "red",
@@ -29,7 +30,11 @@ const WF_TONE: Record<WorkflowStatus, Tone> = {
 export function WorkflowStatusBadge({ status }: { status: WorkflowStatus }) {
   return (
     <Badge tone={WF_TONE[status]}>
-      {status === "waiting_approval" ? "Waiting for approval" : humanize(status)}
+      {status === "waiting_approval"
+        ? "Waiting for approval"
+        : status === "waiting_input"
+          ? "Waiting for your manual reply"
+          : humanize(status)}
     </Badge>
   );
 }

@@ -1,0 +1,438 @@
+"""Local Agent Gateway: argv safety, event parsing, billing guard, enablement, sessions, Manual Chat.
+
+No test starts a real vendor CLI. `fakes/fake_claude.py` is a stand-in with the same argv and the
+stream-json event shapes recorded from Claude Code 2.1.335, so the real subprocess path is exercised.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import Harness, decide, pending, start_goal
+from fakes.replies import purpose_of, reply_for
+
+from app.gateway.base import RunState
+from app.gateway.claude_code import ClaudeCodeAdapter, check_rate_limit
+from app.gateway.codex_cli import CodexCLIAdapter, parse_login_status
+from app.gateway.gemini_cli import GeminiCLIAdapter, read_selected_auth
+from app.gateway.process import clean_env
+from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderError
+
+FAKES = Path(__file__).parent / "fakes"
+
+
+def fake_bin(tmp: Path, name: str = "claude") -> str:
+    path = tmp / "bin" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKES / "fake_claude.py"}" "$@"\n')
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def gateway_env(tmp: Path) -> dict[str, str]:
+    return {
+        "RESEARCHOS_CLAUDE_BIN": fake_bin(tmp),
+        "RESEARCHOS_CODEX_BIN": str(tmp / "missing" / "codex"),
+        "RESEARCHOS_GEMINI_BIN": str(tmp / "missing" / "gemini"),
+        "RESEARCHOS_PROVIDER_IDLE_TIMEOUT_S": "20",
+    }
+
+
+@pytest.fixture
+def scenario(monkeypatch, tmp_path):
+    log = tmp_path / "cli-log.jsonl"
+    monkeypatch.setenv("FAKE_CLI_LOG", str(log))
+
+    def set_(name: str) -> Path:
+        monkeypatch.setenv("FAKE_CLI_SCENARIO", name)
+        return log
+
+    set_("ok")
+    return set_
+
+
+@pytest.fixture
+async def g(tmp_path, scenario):
+    async with Harness(tmp_path / "data", **gateway_env(tmp_path)) as harness:
+        yield harness
+
+
+async def use_cli(h: Harness, pid: str, cli: str, model: str | None = None) -> None:
+    for a in await h.get(f"/api/projects/{pid}/agents"):
+        r = await h.client.patch(f"/api/projects/{pid}/agents/{a['id']}", json={"cli": cli, "cli_model": model})
+        assert r.status_code == 200, r.text
+
+
+async def set_mode(h: Harness, pid: str, mode: str) -> None:
+    r = await h.client.patch(f"/api/projects/{pid}", json={"mode": mode})
+    assert r.status_code == 200, r.text
+
+
+# ---- adapters: argv, environment, parsing ------------------------------------------------------
+def test_claude_argv_is_a_list_with_tools_off_and_prompt_on_stdin():
+    a = ClaudeCodeAdapter(gateway=None)  # type: ignore[arg-type]
+    req = ModelRequest(system='x"; rm -rf / #', messages=[ChatTurn("user", "$(whoami) `id`")], model="sonnet")
+    argv, stdin, env = a.build("/bin/claude", req, "/tmp/w")
+    assert argv[argv.index("--tools") + 1] == ""
+    assert {"--safe-mode", "--strict-mcp-config", "--no-session-persistence"} <= set(argv)
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+    assert argv[argv.index("--system-prompt") + 1] == 'x"; rm -rf / #'  # one argv element, no shell
+    assert stdin == "$(whoami) `id`" and "$(whoami) `id`" not in argv
+    assert argv[argv.index("--model") + 1] == "sonnet"
+    assert env == {}
+
+
+def test_clean_env_removes_every_billing_credential(monkeypatch):
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.setenv(k, "secret")
+    monkeypatch.setenv("HOME_TEST_VAR", "kept")
+    env = clean_env()
+    assert not any(k in env for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY"))
+    assert "DEEPSEEK_API_KEY" not in env and env["HOME_TEST_VAR"] == "kept"
+
+
+def test_claude_events_refuse_api_key_billing():
+    a = ClaudeCodeAdapter(gateway=None)  # type: ignore[arg-type]
+    with pytest.raises(GatewayBlocked) as e:
+        a.handle({"type": "system", "subtype": "init", "apiKeySource": "ANTHROPIC_API_KEY"}, RunState())
+    assert e.value.kind == "billing"
+    run = RunState()
+    assert a.handle({"type": "system", "subtype": "init", "apiKeySource": "none", "session_id": "s1"}, run) == []
+    assert run.session_id == "s1"
+
+
+@pytest.mark.parametrize(
+    ("info", "ack", "kind"),
+    [
+        ({"status": "allowed", "overageStatus": "rejected", "isUsingOverage": False}, False, None),
+        ({"status": "allowed", "overageStatus": "allowed", "isUsingOverage": False}, False, "billing"),
+        ({"status": "allowed", "overageStatus": "allowed", "isUsingOverage": False}, True, None),
+        ({"status": "allowed", "overageStatus": "allowed", "isUsingOverage": True}, True, "billing"),
+        ({"status": "allowed"}, False, "billing"),  # overage state unknown -> ask
+        ({"status": "rejected", "overageStatus": "rejected", "resetsAt": 99}, False, "quota"),
+    ],
+)
+def test_rate_limit_guard(info, ack, kind):
+    if kind is None:
+        check_rate_limit(info, acknowledged=ack)
+        return
+    with pytest.raises(GatewayBlocked) as e:
+        check_rate_limit(info, acknowledged=ack)
+    assert e.value.kind == kind
+
+
+def test_claude_error_results_are_classified():
+    a = ClaudeCodeAdapter(gateway=None)  # type: ignore[arg-type]
+    run = RunState(result={"subtype": "error_during_execution", "is_error": True, "api_error_status": 429})
+    with pytest.raises(GatewayBlocked) as e:
+        a.finish(run, 1, "")
+    assert e.value.kind == "quota"
+    run = RunState(result={"subtype": "error_during_execution", "is_error": True, "api_error_status": 500})
+    with pytest.raises(ProviderError) as e2:
+        a.finish(run, 1, "")
+    assert e2.value.retryable and not isinstance(e2.value, GatewayBlocked)
+    with pytest.raises(GatewayBlocked) as e3:
+        a.finish(RunState(), 1, "Error: Not logged in. Please run /login")
+    assert e3.value.kind == "auth"
+
+
+def test_codex_login_status_and_events():
+    assert parse_login_status(0, "Logged in using ChatGPT").billing == "subscription"
+    assert parse_login_status(0, "Logged in using an API key - sk-***").billing == "api"
+    assert parse_login_status(1, "Not logged in").logged_in is False
+    a = CodexCLIAdapter(gateway=None)  # type: ignore[arg-type]
+    argv, stdin, _ = a.build(
+        "/bin/codex", ModelRequest("SYS", [ChatTurn("user", "hi")], "", reasoning_effort="low"), "/w"
+    )
+    assert argv[:2] == ["/bin/codex", "exec"] and argv[-1] == "-" and "--json" in argv
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert stdin.startswith("<instructions>\nSYS") and stdin.endswith("hi")
+    run = RunState()
+    a.handle({"type": "thread.started", "thread_id": "th1"}, run)
+    a.handle({"type": "item.completed", "item": {"type": "agent_message", "text": "answer"}}, run)
+    a.handle({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}}, run)
+    a.finish(run, 0, "")
+    assert (run.session_id, run.final_text, run.usage.input_tokens) == ("th1", "answer", 7)
+    bad = RunState()
+    a.handle({"type": "turn.failed", "error": {"message": "You've hit your usage limit"}}, bad)
+    with pytest.raises(GatewayBlocked) as e:
+        a.finish(bad, 1, "")
+    assert e.value.kind == "quota"
+
+
+def test_gemini_events_and_auth_type(tmp_path):
+    a = GeminiCLIAdapter(gateway=None, settings_path=tmp_path / "settings.json")  # type: ignore[arg-type]
+    argv, stdin, env = a.build("/bin/gemini", ModelRequest("SYS", [ChatTurn("user", "hi")], ""), str(tmp_path))
+    assert argv[argv.index("--approval-mode") + 1] == "plan" and stdin == "hi"
+    assert Path(env["GEMINI_SYSTEM_MD"]).read_text() == "SYS"
+    run = RunState()
+    out = a.handle({"type": "message", "role": "assistant", "content": "he", "delta": True}, run)
+    assert out[0].text == "he"
+    a.handle({"type": "result", "status": "success", "stats": {"input_tokens": 4, "output_tokens": 2}}, run)
+    a.finish(run, 0, "")
+    assert run.usage.output_tokens == 2
+    (tmp_path / "settings.json").write_text(json.dumps({"security": {"auth": {"selectedType": "gemini-api-key"}}}))
+    assert read_selected_auth(tmp_path / "settings.json").billing == "api"
+    (tmp_path / "settings.json").write_text(json.dumps({"security": {"auth": {"selectedType": "oauth-personal"}}}))
+    assert read_selected_auth(tmp_path / "settings.json").billing == "subscription"
+    (tmp_path / "settings.json").write_text("{ not json")
+    assert read_selected_auth(tmp_path / "settings.json").billing == "unknown"
+
+
+# ---- gateway enablement -----------------------------------------------------------------------
+async def test_status_reports_each_adapter_and_requires_a_probe(g: Harness):
+    st = {a["id"]: a for a in (await g.get("/api/gateway?refresh=true"))["adapters"]}
+    assert st["claude_code"]["installed"] and st["claude_code"]["auth"]["billing"] == "subscription"
+    assert not st["claude_code"]["enabled"] and "verification probe" in st["claude_code"]["reason"]
+    assert st["claude_code"]["quota"] is None  # Unknown until the CLI reports it
+    assert not st["codex_cli"]["installed"] and not st["codex_cli"]["enabled"]
+    assert st["gemini_cli"]["compliance"]["verdict"] == "unconfirmed"
+    r = (await g.post("/api/gateway/claude_code/probe")).json()
+    assert r["result"]["ok"], r
+    st = {a["id"]: a for a in r["adapters"]}
+    assert st["claude_code"]["enabled"] and st["claude_code"]["quota"]["overage_status"] == "rejected"
+    assert st["claude_code"]["quota"]["windows"]["five_hour"]["utilization"] == 0.4
+
+
+async def test_probe_records_extra_usage_and_needs_confirmation(g: Harness, scenario):
+    scenario("overage_on")
+    r = (await g.post("/api/gateway/claude_code/probe")).json()
+    claude = next(a for a in r["adapters"] if a["id"] == "claude_code")
+    assert r["result"]["ok"] and not claude["enabled"] and "Extra usage" in claude["reason"]
+    r = (await g.post("/api/gateway/claude_code/extra-usage", {"acknowledged": True})).json()
+    assert next(a for a in r["adapters"] if a["id"] == "claude_code")["enabled"]
+
+
+async def test_api_key_login_and_shared_deployment_disable_the_adapter(tmp_path, scenario):
+    scenario("api_auth")
+    async with Harness(tmp_path / "d1", **gateway_env(tmp_path)) as h:
+        claude = (await h.get("/api/gateway?refresh=true"))["adapters"][0]
+        assert not claude["enabled"] and "billed per token" in claude["reason"]
+        assert not (await h.post("/api/gateway/claude_code/probe")).json()["result"]["ok"]
+    scenario("ok")
+    async with Harness(tmp_path / "d2", RESEARCHOS_DEPLOYMENT="shared", **gateway_env(tmp_path)) as h:
+        claude = (await h.get("/api/gateway?refresh=true"))["adapters"][0]
+        assert claude["compliance"]["verdict"] == "not_allowed" and not claude["enabled"]
+
+
+# ---- Subscription Mode end to end (fake CLI) --------------------------------------------------
+async def test_subscription_workflow_runs_on_the_cli_with_real_handoffs(g: Harness, scenario, monkeypatch):
+    log = scenario("ok")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-leak")
+    pid = await g.project_id()
+    await g.post("/api/gateway/claude_code/probe")
+    await use_cli(g, pid, "claude_code", "sonnet")
+    await set_mode(g, pid, "subscription")
+    wid = await start_goal(g, pid)
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_approval", wf
+    [ap] = await pending(g, pid)
+    await decide(g, pid, ap["id"], "approve")
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "completed", wf
+    runs = [json.loads(line) for line in log.read_text().splitlines()]
+    assert runs and not any(r["anthropic_key"] for r in runs)  # key stripped from the CLI's env
+    runs = [r for r in runs if "connectivity probe" not in r["argv"][r["argv"].index("--system-prompt") + 1]]
+    assert all(r["argv"][r["argv"].index("--model") + 1] == "sonnet" for r in runs)
+    assert all("researchos-claude_code-" in r["cwd"] for r in runs)  # empty temp dir per run
+    # T2's prompt carries T1's output: agents pass real information, not the same question twice.
+    tasks = await g.get(f"/api/projects/{pid}/tasks")
+    assert {t["key"]: t["status"] for t in tasks} == {"T1": "completed", "T2": "completed"}
+    ctx = g.ctx
+    from sqlalchemy import select
+
+    from app.models import ModelCall
+
+    with ctx.tx() as s:
+        calls = list(s.scalars(select(ModelCall)))
+    assert calls and all(c.billing == "subscription" and c.cost_usd == 0.0 for c in calls)
+    assert all(c.session_id and c.session_id.startswith("sess-") for c in calls)
+    assert all(c.tokens_in == 20 and c.tokens_out == 20 for c in calls)
+
+
+async def test_plan_limit_pauses_the_workflow_and_resume_continues(g: Harness, scenario):
+    scenario("ok")
+    pid = await g.project_id()
+    await g.post("/api/gateway/claude_code/probe")
+    await use_cli(g, pid, "claude_code")
+    await set_mode(g, pid, "subscription")
+    scenario("rejected")
+    wid = await start_goal(g, pid)
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "paused" and "plan limit" in wf["error"], wf
+    # The preflight now refuses without starting a process until the window resets.
+    with pytest.raises(GatewayBlocked):
+        await g.ctx.gateway.require_usable("claude_code")
+    scenario("ok")
+    g.ctx.gateway.state["quota"]["claude_code"]["resetsAt"] = 1  # the window has reset
+    await g.post(f"/api/projects/{pid}/workflows/{wid}/resume", None, 200)
+    await g.idle()
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_approval", wf
+
+
+async def test_extra_usage_in_use_stops_immediately(g: Harness, scenario):
+    pid = await g.project_id()
+    await g.post("/api/gateway/claude_code/probe")
+    await use_cli(g, pid, "claude_code")
+    await set_mode(g, pid, "subscription")
+    scenario("using_overage")
+    wid = await start_goal(g, pid)
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "paused" and "extra (paid) usage" in wf["error"], wf
+    assert wf["iterations"] == 1  # never retried
+
+
+async def test_pause_kills_a_running_cli_process(g: Harness, scenario):
+    pid = await g.project_id()
+    await g.post("/api/gateway/claude_code/probe")
+    await use_cli(g, pid, "claude_code")
+    await set_mode(g, pid, "subscription")
+    log = scenario("hang")
+    r = await g.post(f"/api/projects/{pid}/messages", {"content": "goal", "mode": "goal"}, 201)
+    wid = r.json()["workflow"]["id"]
+    for _ in range(100):
+        if g.ctx.gateway.sessions.active:
+            break
+        await asyncio.sleep(0.05)
+    [active] = g.ctx.gateway.session_view()["active"]
+    await g.post(f"/api/projects/{pid}/workflows/{wid}/pause", None, 200)
+    await g.idle()
+    assert not g.ctx.gateway.sessions.active
+    hung_pid = json.loads(log.read_text().splitlines()[-1])["pid"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(hung_pid, 0)
+    assert active["adapter"] == "claude_code"
+
+
+async def test_disabled_cli_falls_back_to_manual_chat_and_import_resumes(g: Harness):
+    """Default team: the engineer is on Codex (not installed here) -> its task becomes a manual prompt."""
+    pid = await g.project_id()
+    await g.post("/api/gateway/claude_code/probe")
+    agents = await g.get(f"/api/projects/{pid}/agents")
+    for a in agents:
+        cli = "codex_cli" if a["handle"] == "engineer" else "claude_code"
+        await g.client.patch(f"/api/projects/{pid}/agents/{a['id']}", json={"cli": cli})
+    await set_mode(g, pid, "subscription")
+    wid = await start_goal(g, pid)
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_input", wf
+    [req] = await g.get(f"/api/projects/{pid}/manual?status=pending")
+    assert req["target"].startswith("ChatGPT") and "not found" in req["reason"]
+    assert "T1" in req["prompt"] or "Survey" in req["prompt"]  # T2's prompt includes T1's result
+    assert "Task result from claude" in req["prompt"]
+    await g.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": reply_for("execute_task", "chatgpt")}, 200)
+    await g.idle()
+    # The review is also the engineer's job, so it comes back as another manual prompt.
+    [review] = await g.get(f"/api/projects/{pid}/manual?status=pending")
+    assert review["purpose"] == "review" and "Task result from chatgpt" in review["prompt"]
+    await answer_all(g, pid, "chatgpt")
+    wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_approval", wf
+    msgs = await g.get(f"/api/projects/{pid}/messages")
+    assert any("Task result from chatgpt" in m["content"] for m in msgs)
+
+
+# ---- Manual Chat Mode --------------------------------------------------------------------------
+async def answer_all(h: Harness, pid: str, tag: str = "web") -> int:
+    n = 0
+    while True:
+        reqs = await h.get(f"/api/projects/{pid}/manual?status=pending")
+        if not reqs:
+            return n
+        req = reqs[0]
+        await h.post(
+            f"/api/projects/{pid}/manual/{req['id']}/reply",
+            {"reply": reply_for(purpose_of(req["prompt"]), tag)},
+            200,
+        )
+        await h.idle()
+        n += 1
+
+
+async def test_manual_mode_runs_the_whole_workflow_without_any_model_access(h: Harness):
+    pid = await h.project_id()
+    await set_mode(h, pid, "manual")
+    wid = await start_goal(h, pid)
+    wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_input"
+    [req] = await h.get(f"/api/projects/{pid}/manual?status=pending")
+    assert req["purpose"] == "plan" and "JSON schema for this reply (plan)" in req["prompt"]
+    # A reply without the JSON block is rejected and the prompt goes back to the inbox.
+    await h.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": "just prose"}, 200)
+    await h.idle()
+    invalid = await h.get(f"/api/projects/{pid}/manual?status=invalid")
+    assert invalid and invalid[0]["error"]
+    assert len(await h.get(f"/api/projects/{pid}/manual?status=pending")) == 1
+    answered = await answer_all(h, pid)
+    assert answered >= 5  # plan, two tasks, review, proposal
+    wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "waiting_approval"
+    [ap] = await pending(h, pid)
+    await decide(h, pid, ap["id"], "approve")
+    await answer_all(h, pid)  # the report
+    wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "completed" and wf["cost_usd"] == 0.0, wf
+
+
+async def test_manual_reply_rules(h: Harness):
+    pid = await h.project_id()
+    await set_mode(h, pid, "manual")
+    wid = await start_goal(h, pid)
+    [req] = await h.get(f"/api/projects/{pid}/manual?status=pending")
+    r = await h.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": "   "})
+    assert r.status_code == 400
+    other = (await h.post("/api/projects", {"name": "Other"}, 201)).json()["id"]
+    r = await h.post(f"/api/projects/{other}/manual/{req['id']}/reply", {"reply": "x"})
+    assert r.status_code == 404
+    await h.post(f"/api/projects/{pid}/workflows/{wid}/cancel", None, 200)
+    assert (await h.get(f"/api/projects/{pid}/manual?status=cancelled"))[0]["id"] == req["id"]
+    r = await h.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": reply_for("plan")})
+    assert r.status_code == 409
+
+
+async def test_manual_chat_reply_and_handoff(h: Harness):
+    pid = await h.project_id()
+    await set_mode(h, pid, "manual")
+    await h.post(f"/api/projects/{pid}/messages", {"content": "What should we read first?"}, 201)
+    await h.idle()
+    [req] = await h.get(f"/api/projects/{pid}/manual?status=pending")
+    handoff = (
+        "Asking the researcher.\n\n```json\n"
+        + json.dumps({"handoff": "researcher", "handoff_message": "Suggest a first paper to read."})
+        + "\n```"
+    )
+    await h.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": handoff}, 200)
+    await h.idle()
+    [nxt] = await h.get(f"/api/projects/{pid}/manual?status=pending")
+    assert "Suggest a first paper" in nxt["prompt"]
+    await h.post(f"/api/projects/{pid}/manual/{nxt['id']}/reply", {"reply": reply_for("chat", "gemini-web")}, 200)
+    await h.idle()
+    msgs = [m for m in await h.get(f"/api/projects/{pid}/messages") if m["author_type"] == "agent"]
+    assert [m["content"] for m in msgs][-2:] == ["Asking the researcher.", "Hello from gemini-web."]
+
+
+async def test_subscription_mode_without_any_enabled_cli_never_touches_a_paid_api(tmp_path, scenario):
+    env = gateway_env(tmp_path)
+    env["RESEARCHOS_CLAUDE_BIN"] = str(tmp_path / "missing" / "claude")
+    async with Harness(tmp_path / "data", DEEPSEEK_API_KEY="sk-test", **env) as h:
+        pid = await h.project_id()
+        await set_mode(h, pid, "subscription")
+        wid = await start_goal(h, pid)
+        wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+        assert wf["status"] == "waiting_input"  # Manual Chat fallback, not DeepSeek
+        dash = await h.get(f"/api/projects/{pid}/dashboard")
+        assert dash["usage"]["calls"] == 0
+
+
+async def test_default_mode_applies_to_new_projects_but_never_a_disabled_paid_mode(tmp_path):
+    async with Harness(tmp_path / "a", RESEARCHOS_DEFAULT_MODE="subscription") as h:
+        assert (await h.get("/api/projects"))[0]["mode"] == "subscription"
+    async with Harness(tmp_path / "b", RESEARCHOS_DEFAULT_MODE="live") as h:
+        assert (await h.get("/api/projects"))[0]["mode"] == "mock"

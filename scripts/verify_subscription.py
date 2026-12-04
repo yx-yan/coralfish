@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Verify the subscription CLIs on this machine with real, minimal calls. No API key is used.
+
+    backend/.venv/bin/python scripts/verify_subscription.py              # detect + probe each allowed CLI
+    backend/.venv/bin/python scripts/verify_subscription.py --workflow   # plus the full demo workflow
+
+Each probe and every workflow call runs the vendor's own CLI under the login you created with it,
+so it uses a little of your plan's limits. The workflow uses a throwaway data directory, puts every
+agent on --cli, auto-approves the gates and stops at 15 calls. Results go in docs/provider-compatibility.md
+only after a real run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+
+from sqlalchemy import select  # noqa: E402
+
+from app.agents import DEMO_GOAL  # noqa: E402
+from app.config import Settings  # noqa: E402
+from app.models import Agent, Approval, Message, ModelCall, Project, Task, Workflow  # noqa: E402
+
+
+def show(adapters: list[dict]) -> None:
+    for a in adapters:
+        q = a["quota"]
+        quota = "Unknown"
+        if q:
+            wins = ", ".join(
+                f"{k} {round(v['utilization'] * 100)}%" for k, v in q["windows"].items() if v["utilization"] is not None
+            )
+            quota = f"{q['status']} ({wins}); extra usage: {q['overage_status']}"
+        print(f"- {a['label']}: installed={a['installed']} version={a['version']!r}")
+        print(f"    auth: logged_in={a['auth']['logged_in']} method={a['auth']['method']} billing={a['auth']['billing']}")
+        print(f"    compliance: {a['compliance']['verdict']}   probe: {a['probe']}")
+        print(f"    quota: {quota}")
+        print(f"    enabled: {a['enabled']}  {a['reason']}")
+
+
+async def run(args: argparse.Namespace) -> bool:
+    from app.services.context import AppContext
+
+    data = Path(tempfile.mkdtemp(prefix="researchos-sub-"))
+    settings = Settings(RESEARCHOS_DATA_DIR=str(data), RESEARCHOS_MOCK_DELAY_MS="0")
+    ctx = AppContext(settings)
+    await ctx.startup()
+    try:
+        print("== Detection")
+        show(await ctx.gateway.status(force=True))
+        print("\n== Probes (one real minimal call each)")
+        passed = []
+        for a in await ctx.gateway.status():
+            if a["installed"] and a["compliance"]["verdict"] == "allowed":
+                r = await ctx.gateway.probe(a["id"])
+                print(f"- {a['id']}: ok={r['ok']} {r['detail']}")
+                if r["ok"]:
+                    passed.append(a["id"])
+            else:
+                print(f"- {a['id']}: skipped ({'not installed' if not a['installed'] else a['compliance']['verdict']})")
+        print()
+        show(await ctx.gateway.status())
+        if not args.workflow:
+            return bool(passed)
+        if args.cli not in passed:
+            print(f"\n{args.cli} did not pass its probe; the workflow was not started.")
+            return False
+
+        print(f"\n== Demo workflow in Subscription mode, every agent on {args.cli}")
+        with ctx.tx() as s:
+            project = s.scalars(select(Project)).first()
+            project.mode = "subscription"
+            project.limits = {**project.limits, "max_iterations": 15}
+            pid = project.id
+            for a in s.scalars(select(Agent).where(Agent.project_id == pid)):
+                a.cli = args.cli
+                a.cli_model = args.manager_model if a.role == "manager" else args.model
+        wid = ctx.engine.post_message(pid, DEMO_GOAL, "goal")["workflow"]["id"]
+        t0 = time.monotonic()
+        for _ in range(6):
+            await ctx.engine.idle(timeout=1800)
+            with ctx.tx() as s:
+                wf = s.get(Workflow, wid)
+                gates = [
+                    (a.id, a.kind, a.title)
+                    for a in s.scalars(select(Approval).where(Approval.workflow_id == wid, Approval.status == "pending"))
+                ]
+                status = wf.status
+            if status != "waiting_approval":
+                break
+            for aid, kind, title in gates:
+                print(f"[gate] [{kind}] {title} -> approve")
+                ctx.engine.decide(pid, aid, "approve", "Approved by verify_subscription.py")
+        await ctx.engine.idle(timeout=1800)
+
+        with ctx.tx() as s:
+            wf = s.get(Workflow, wid)
+            calls = s.scalars(select(ModelCall).where(ModelCall.workflow_id == wid).order_by(ModelCall.id)).all()
+            agents = {a.id: a.handle for a in s.scalars(select(Agent))}
+            tasks = s.scalars(select(Task).where(Task.workflow_id == wid).order_by(Task.created_at)).all()
+            print(f"\nstatus={wf.status} phase={wf.phase} in {time.monotonic() - t0:.0f}s")
+            if wf.error:
+                print(f"error: {wf.error}")
+            for t in tasks:
+                who = agents.get(t.assignee_id or "", "?")
+                deps = [d.key for d in tasks if d.id in t.depends_on]
+                print(f"task {t.key} @{who} depends_on={deps} status={t.status}: {t.title}")
+            for c in calls:
+                err = f"  ERROR: {c.error}" if c.error else ""
+                print(
+                    f"call {c.purpose:<13} @{agents.get(c.agent_id, '?'):<11} {c.model:<14} billing={c.billing} "
+                    f"in={c.tokens_in} out={c.tokens_out} {c.duration_ms / 1000:.1f}s session={c.session_id}{err}"
+                )
+            print(f"calls: {len(calls)}, failed: {sum(not c.ok for c in calls)}, report: {wf.report_path}")
+            msgs = s.scalars(select(Message).where(Message.workflow_id == wid, Message.kind == "review")).all()
+            for m in msgs:
+                print(f"\nreview excerpt: {m.content[:400]!r}")
+            print(f"data dir: {data}")
+        print()
+        show(await ctx.gateway.status())
+        return wf.status == "completed"
+    finally:
+        await ctx.shutdown()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--workflow", action="store_true")
+    ap.add_argument("--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli"])
+    ap.add_argument("--manager-model", default="sonnet", help="CLI model alias for the manager")
+    ap.add_argument("--model", default="haiku", help="CLI model alias for the other agents")
+    ok = asyncio.run(run(ap.parse_args()))
+    print("\nRESULT:", "PASS" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

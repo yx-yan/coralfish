@@ -7,8 +7,15 @@ coding agent, and is kept as the single source of truth so the two files cannot 
 
 Claude-specific notes:
 
-- The Anthropic adapter (`backend/app/providers/anthropic_provider.py`) uses the official `anthropic`
-  SDK with streaming. The SDK depends on `httpx2`; tests that mock its transport must use
+- ResearchOS itself drives Claude Code: `backend/app/gateway/claude_code.py` runs
+  `claude -p --output-format stream-json` under the user's own claude.ai login (ADR 0007,
+  `docs/provider-compatibility.md`). Keep it on the unmodified binary, never use `--bare` (it bills
+  through `ANTHROPIC_API_KEY`), never read or copy Claude credentials, and keep `--tools ""` and
+  `--safe-mode` so ResearchOS's own approval gate stays the only way to write files.
+- The event shapes the adapter relies on (`system/init.apiKeySource`, `rate_limit_event`,
+  `stream_event`, `result`) were recorded from Claude Code 2.1.335. If a Claude Code update changes
+  them, update `tests/fakes/fake_claude.py` from a real run first, then the adapter.
+- Running `scripts/verify_subscription.py` uses the user's plan limits: ask before running it.
+- The optional paid Anthropic API adapter (`backend/app/providers/anthropic_provider.py`) uses the
+  official `anthropic` SDK. The SDK depends on `httpx2`; tests that mock its transport must use
   `httpx2.MockTransport` (see `tests/test_anthropic_adapter.py`).
-- Do not add Claude.ai subscription login, Claude Code or Agent SDK subscription routing as a model
-  provider; see ADR 0004 and `docs/providers.md`.

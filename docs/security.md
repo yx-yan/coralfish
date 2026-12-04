@@ -59,11 +59,33 @@ installation, network calls from tools, sending email or messages, access to rem
 - A logging filter replaces configured key values with `[REDACTED]`.
 - `.gitignore` excludes `.env*` (except `.env.example`), `data/`, databases and key files.
 
+## Subscription CLIs (Local Agent Gateway)
+
+- ResearchOS never reads, stores or forwards OAuth tokens, cookies or session files. It runs the
+  vendors' own status commands (`claude auth status`, `codex login status`) and reads only the
+  selected auth *type* from the Gemini CLI settings. Sign-in happens only in the vendors' tools.
+- CLIs are started with `asyncio.create_subprocess_exec` and an argv list (never a shell string),
+  the prompt on stdin, an empty temporary working directory and their own process group. API keys
+  and cloud-provider switches are removed from their environment, so a CLI cannot silently switch to
+  per-token billing.
+- CLI built-in tools are off: Claude Code with `--tools "" --safe-mode --strict-mcp-config
+  --permission-prompts none`, Codex with `--sandbox read-only`, Gemini with `--approval-mode plan`.
+  File writes still go only through ResearchOS's own approval gate.
+- Subscription adapters are disabled in a shared deployment (`RESEARCHOS_DEPLOYMENT=shared` or a
+  non-loopback host). ResearchOS exposes no general model API, so a subscription cannot be turned
+  into a service for other people.
+- Billing guard: API-key logins are refused, extra (paid) usage stops a call, plan limits pause the
+  workflow, and an unknown billing state needs the user's confirmation. Details:
+  [provider-compatibility.md](provider-compatibility.md).
+
 ## Data leaving your machine
 
-In **Mock mode** nothing leaves the machine. Switching a project to **Live mode** requires an
-explicit acknowledgement (enforced by the API) that prompts, agent context, project memory and
-referenced files are sent to the configured cloud providers, which bill per token.
+In **Mock mode** nothing leaves the machine. In **Subscription mode** prompts, agent context,
+project memory and referenced files go to the vendor of each agent's CLI under your own account and
+that vendor's terms. In **Manual Chat** nothing is sent automatically; you decide what to paste.
+**Paid API mode** is off unless `RESEARCHOS_ALLOW_PAID_API=true`, and switching to it requires an
+explicit acknowledgement (enforced by the API) that content is sent to the configured cloud
+providers, which bill per token.
 
 ## Known limitations
 

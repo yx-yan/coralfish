@@ -1,8 +1,9 @@
 import { AlertTriangle, Info } from "lucide-react";
 import { Link } from "react-router";
+import { useProject } from "@/lib/project";
 import type { Agent, Message } from "@/lib/types";
 import { clock, cn } from "@/lib/utils";
-import { AgentAvatar, HumanAvatar, PROVIDER_LABEL } from "./agent";
+import { AgentAvatar, engineLabel, HumanAvatar } from "./agent";
 import { Markdown } from "./Markdown";
 import { SimulatedBadge } from "./status";
 import { Badge } from "./ui/badge";
@@ -27,8 +28,9 @@ export function MessageItem({
   taskKey?: string;
   pid: string;
 }) {
+  const mode = useProject()?.mode;
   if (m.author_type === "system") {
-    const warn = /approval needed|failed|paused/i.test(m.content);
+    const warn = /approval needed|failed|paused|manual inbox/i.test(m.content);
     return (
       <div className="flex items-start gap-2 px-4 py-1.5 sm:px-6" data-testid="system-message">
         {warn ? (
@@ -69,7 +71,7 @@ export function MessageItem({
           {agent && !user && <span className="text-xs text-zinc-500">@{agent.handle}</span>}
           {agent && !user && !m.simulated && (
             <span className="text-[11px] text-zinc-400">
-              {PROVIDER_LABEL[agent.provider] ?? agent.provider} · {agent.model}
+              {m.data?.via === "manual" ? "Manual Chat" : engineLabel(agent, mode)}
             </span>
           )}
           {KIND_LABEL[m.kind] && (

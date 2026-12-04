@@ -4,6 +4,10 @@
                    |                                           |
                    +-- tool call needs approval (pause)        +-- approve / reject / request changes
 
+Any step can also stop in `waiting_input` (Manual Chat: a prompt waits for the human to relay it
+through a vendor's web app and import the reply) or `paused` (the Agent Gateway blocked a call:
+plan limit reached, extra usage, sign-in). Both resume from the saved state.
+
 Each step reads its state from the database, does one unit of work and writes the result back
 before the next step starts, so a restart resumes at the last completed step. Waiting for a human is
 a database state (`waiting_approval`), not a coroutine that has to survive a restart. Approvals are
@@ -23,9 +27,11 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Agent, Approval, Message, ModelCall, Project, Task, Workflow, utcnow
+from app.agents import effective_cli
+from app.models import Agent, Approval, ManualRequest, Message, ModelCall, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
-from app.providers.base import ChatTurn, ModelRequest, ProviderError, StreamEvent
+from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderError, StreamEvent
+from app.providers.registry import Route
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS
 from app.services.workspace import WorkspaceError
@@ -56,6 +62,18 @@ class BudgetExceeded(Exception):
 
 class AgentCallFailed(Exception):
     pass
+
+
+class ManualReplyRequired(Exception):
+    """Manual Chat: the call waits for the human to relay the prompt and import the reply."""
+
+    def __init__(self, request_id: str):
+        super().__init__(request_id)
+        self.request_id = request_id
+
+
+class WorkflowBlocked(Exception):
+    """The Agent Gateway refused or stopped a call (quota, extra billing, sign-in). Pause, do not fail."""
 
 
 class Engine:
@@ -152,6 +170,14 @@ class Engine:
                 self._reset_unfinished_tasks(s, wf_id)
         except BudgetExceeded as e:
             self._pause_for_limit(wf_id, str(e))
+        except ManualReplyRequired as e:
+            self._wait_for_manual(wf_id, e.request_id)
+        except WorkflowBlocked as e:
+            self._pause_for_limit(
+                wf_id,
+                str(e),
+                hint="All state is saved. Resume when this is resolved, or switch the project to Manual Chat mode.",
+            )
         except AgentCallFailed as e:
             self._fail(wf_id, str(e))
         except asyncio.CancelledError:
@@ -236,8 +262,11 @@ class Engine:
     def resume(self, project_id: str, wf_id: str) -> None:
         with self.ctx.tx() as s:
             wf = self._get_wf(s, project_id, wf_id)
-            if wf.status != "paused":
+            if wf.status not in ("paused", "waiting_input"):
                 raise EngineError(f"Only a paused workflow can be resumed (status: {wf.status}).", 409)
+            if wf.status == "waiting_input":
+                # E.g. after switching from Manual Chat to Subscription mode: drop the unanswered prompt.
+                self._cancel_manual(s, wf.id)
             wf.status = "running"
             wf.error = None
             self.ctx.activity(s, project_id, "human", "workflow.resumed", "Workflow resumed", workflow_id=wf.id)
@@ -258,6 +287,7 @@ class Engine:
                 a.status = "cancelled"
                 a.decided_at = utcnow()
                 self.ctx.emit(s, project_id, "approval.updated", {"id": a.id})
+            self._cancel_manual(s, wf.id)
             self._system_message(s, project_id, "Workflow cancelled by the human. Nothing further will run.", wf.id)
             self.ctx.activity(s, project_id, "human", "workflow.cancelled", "Workflow cancelled", workflow_id=wf.id)
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf.id})
@@ -571,18 +601,19 @@ class Engine:
             agent = s.get(Agent, task.assignee_id) if task.assignee_id else self._manager(s, wf.project_id)
             needs_output = task.output is None
             if needs_output:
-                task.status = "in_progress"
-                task.attempts += 1
-                self.ctx.activity(
-                    s,
-                    wf.project_id,
-                    agent.handle,
-                    "task.started",
-                    f"Started {task.key} '{task.title}'",
-                    workflow_id=wf_id,
-                    task_id=task.id,
-                )
-                self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
+                if task.status != "in_progress":  # in_progress = resuming after a Manual Chat import
+                    task.status = "in_progress"
+                    task.attempts += 1
+                    self.ctx.activity(
+                        s,
+                        wf.project_id,
+                        agent.handle,
+                        "task.started",
+                        f"Started {task.key} '{task.title}'",
+                        workflow_id=wf_id,
+                        task_id=task.id,
+                    )
+                    self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
                 prompt = self._task_prompt(s, wf, task)
                 meta = {
                     "goal": wf.goal,
@@ -938,49 +969,300 @@ class Engine:
             mentioned_ids = [a.id for a in mentioned[:3]]
             manager_id = manager.id
         prompt = f"Recent conversation:\n{transcript}\n\nReply to the human's latest message:\n{content}"
+        if mentioned_ids:
+            for aid in mentioned_ids:
+                await self._chat_turn(
+                    project_id, aid, prompt, {"user_message": content, "is_handoff": True}, may_hand_off=False
+                )
+            return
+        await self._chat_turn(
+            project_id, manager_id, prompt, {"user_message": content, "is_handoff": False}, may_hand_off=True
+        )
+
+    async def _chat_turn(
+        self,
+        project_id: str,
+        agent_id: str,
+        prompt: str,
+        meta: dict[str, Any],
+        *,
+        may_hand_off: bool,
+        manual_request_id: str | None = None,
+    ) -> None:
+        """One agent's chat reply; the manager may hand off to a teammate, who then replies in turn."""
         try:
-            if mentioned_ids:
-                for aid in mentioned_ids:
-                    await self._call(
-                        project_id=project_id,
-                        agent_id=aid,
-                        purpose="chat",
-                        prompt=prompt,
-                        kind="chat",
-                        meta={"user_message": content, "is_handoff": True},
-                    )
-                return
             _, handoff, _ = await self._call(
                 project_id=project_id,
-                agent_id=manager_id,
+                agent_id=agent_id,
                 purpose="chat",
                 prompt=prompt,
                 kind="chat",
-                meta={"user_message": content, "is_handoff": False},
+                meta=meta,
+                manual_request_id=manual_request_id,
+                manual_context={"prompt": prompt, "meta": meta, "may_hand_off": may_hand_off},
             )
-            if isinstance(handoff, prompts.Handoff) and handoff.handoff:
-                with self.ctx.tx() as s:
-                    target = next(
-                        (
-                            a
-                            for a in self._agents(s, project_id)
-                            if a.handle.lower() == handoff.handoff.lstrip("@").lower()
-                        ),
-                        None,
-                    )
-                    target_id = target.id if target and target.id != manager_id else None
-                if target_id:
-                    ask = handoff.handoff_message or content
-                    await self._call(
-                        project_id=project_id,
-                        agent_id=target_id,
-                        purpose="chat",
-                        prompt=f"{prompt}\n\nThe manager handed this to you: {ask}",
-                        kind="chat",
-                        meta={"user_message": ask, "is_handoff": True},
-                    )
-        except AgentCallFailed:
+        except ManualReplyRequired:
+            return  # continues in _resume_manual_chat once the human imports the reply
+        except (AgentCallFailed, WorkflowBlocked):
             log.info("chat reply failed in project %s", project_id)
+            return
+        if not (may_hand_off and isinstance(handoff, prompts.Handoff) and handoff.handoff):
+            return
+        with self.ctx.tx() as s:
+            target = next(
+                (a for a in self._agents(s, project_id) if a.handle.lower() == handoff.handoff.lstrip("@").lower()),
+                None,
+            )
+            target_id = target.id if target and target.id != agent_id else None
+        if target_id:
+            ask = handoff.handoff_message or meta.get("user_message", "")
+            await self._chat_turn(
+                project_id,
+                target_id,
+                f"{prompt}\n\nThe manager handed this to you: {ask}",
+                {"user_message": ask, "is_handoff": True},
+                may_hand_off=False,
+            )
+
+    # =========================================================================================
+    # Manual Chat: the human relays a prompt through a vendor's web app and imports the reply.
+    # =========================================================================================
+    def import_manual(self, project_id: str, request_id: str, reply: str) -> dict[str, Any]:
+        if not reply.strip():
+            raise EngineError("The reply is empty.", 400)
+        wf_id: str | None = None
+        restart = False
+        with self.ctx.tx() as s:
+            row = s.get(ManualRequest, request_id)
+            if row is None or row.project_id != project_id:
+                raise EngineError("Manual request not found.", 404)
+            if row.status != "pending":
+                raise EngineError(f"This request is already {row.status}.", 409)
+            if row.workflow_id:
+                wf = s.get(Workflow, row.workflow_id)
+                if wf is None or wf.status in ("completed", "cancelled", "failed"):
+                    raise EngineError(
+                        f"The workflow is {wf.status if wf else 'gone'}; nothing waits for this reply.", 409
+                    )
+                wf_id = wf.id
+                if wf.status == "waiting_input":
+                    wf.status = "running"
+                    wf.error = None
+                    restart = True
+                    self.ctx.emit(s, project_id, "workflow.updated", {"id": wf.id})
+            row.reply = reply
+            row.status = "answered"
+            row.error = None
+            agent = s.get(Agent, row.agent_id) if row.agent_id else None
+            self.ctx.activity(
+                s,
+                project_id,
+                "human",
+                "manual.imported",
+                f"Imported a reply for @{agent.handle if agent else 'agent'} ({row.purpose})",
+                workflow_id=row.workflow_id,
+                task_id=row.task_id,
+            )
+            self.ctx.emit(s, project_id, "manual.updated", {"id": row.id})
+            out = serialize.manual_request(row)
+        if restart and wf_id:
+            self.start(wf_id)
+        elif wf_id is None:
+            self.spawn(self._resume_manual_chat(request_id))
+        return out
+
+    async def _resume_manual_chat(self, request_id: str) -> None:
+        with self.ctx.tx() as s:
+            row = s.get(ManualRequest, request_id)
+            if row is None or row.agent_id is None:
+                return
+            project_id, agent_id, c = row.project_id, row.agent_id, dict(row.context or {})
+        await self._chat_turn(
+            project_id,
+            agent_id,
+            c.get("prompt", ""),
+            c.get("meta", {}),
+            may_hand_off=bool(c.get("may_hand_off")),
+            manual_request_id=request_id,
+        )
+
+    def _cancel_manual(self, s: Session, wf_id: str) -> None:
+        for m in s.scalars(
+            select(ManualRequest).where(ManualRequest.workflow_id == wf_id, ManualRequest.status == "pending")
+        ):
+            m.status = "cancelled"
+            self.ctx.emit(s, m.project_id, "manual.updated", {"id": m.id})
+
+    def _wait_for_manual(self, wf_id: str, request_id: str) -> None:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            if wf is None or wf.status != "running":
+                return
+            wf.status = "waiting_input"
+            wf.error = None
+            row = s.get(ManualRequest, request_id)
+            agent = s.get(Agent, row.agent_id) if row and row.agent_id else None
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                "system",
+                "workflow.waiting_input",
+                f"Waiting for a manual reply for @{agent.handle if agent else 'agent'}",
+                workflow_id=wf_id,
+            )
+            self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
+
+    @staticmethod
+    def _manual_prompt(request_id: str, target: str, system: str, prompt: str) -> str:
+        return (
+            f"[ResearchOS manual request {request_id}. Paste all of this into a new chat in {target}, "
+            "then copy the whole answer back into ResearchOS.]\n\n"
+            f"# Your instructions\n\n{system}\n\n# Your input\n\n{prompt}\n\n"
+            "Answer in markdown and end with exactly one fenced ```json block that follows the schema above."
+        )
+
+    async def _manual_call(
+        self,
+        *,
+        route: Route,
+        project_id: str,
+        agent_id: str,
+        purpose: str,
+        prompt: str,
+        kind: str,
+        workflow_id: str | None,
+        task_id: str | None,
+        manual_request_id: str | None,
+        manual_context: dict[str, Any] | None,
+    ) -> tuple[str, Any, str]:
+        """Use an imported reply if one is waiting; otherwise create a prompt for the human to relay."""
+        t0 = time.monotonic()
+        waiting: str | None = None
+        reply: str | None = None
+        with self.ctx.tx() as s:
+            project = s.get(Project, project_id)
+            agent = s.get(Agent, agent_id)
+            if workflow_id:
+                self._check_budget(s.get(Workflow, workflow_id), self._limits(s, project, workflow_id))
+            row: ManualRequest | None = None
+            if manual_request_id:
+                row = s.get(ManualRequest, manual_request_id)
+            elif workflow_id:
+                row = s.scalars(
+                    select(ManualRequest)
+                    .where(
+                        ManualRequest.workflow_id == workflow_id,
+                        ManualRequest.task_id == task_id if task_id else ManualRequest.task_id.is_(None),
+                        ManualRequest.agent_id == agent_id,
+                        ManualRequest.purpose == purpose,
+                        ManualRequest.status.in_(("pending", "answered")),
+                    )
+                    .order_by(ManualRequest.created_at.desc())
+                ).first()
+            if row is not None and row.status == "answered":
+                reply = row.reply or ""
+                row_id = row.id
+            elif row is not None and row.status == "pending":
+                waiting = row.id
+            else:
+                roster = "\n".join(
+                    f"- @{a.handle}: {a.name} ({a.role}) - {a.description}" for a in self._agents(s, project_id)
+                )
+                system = prompts.system_prompt(agent.system_prompt, purpose, roster)
+                row = ManualRequest(
+                    project_id=project_id,
+                    workflow_id=workflow_id,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    purpose=purpose,
+                    kind=kind,
+                    target=route.manual_target,
+                    reason=route.manual_reason,
+                    prompt="",
+                    context=manual_context or {},
+                )
+                s.add(row)
+                s.flush()
+                row.prompt = self._manual_prompt(row.id, route.manual_target, system, prompt)
+                waiting = row.id
+                self._system_message(
+                    s,
+                    project_id,
+                    f"@{agent.handle}'s {purpose.replace('_', ' ')} is waiting for you in the Manual inbox: copy the "
+                    f"prompt into {route.manual_target}, then import the answer. ({route.manual_reason})",
+                    workflow_id,
+                )
+                self.ctx.activity(
+                    s,
+                    project_id,
+                    "system",
+                    "manual.created",
+                    f"Manual prompt for @{agent.handle} ({purpose})",
+                    workflow_id=workflow_id,
+                    task_id=task_id,
+                )
+                self.ctx.emit(s, project_id, "manual.updated", {"id": row.id})
+        if waiting:
+            raise ManualReplyRequired(waiting)
+        assert reply is not None
+        try:
+            visible, data, reason = prompts.split_reply_detailed(reply)
+            parsed = prompts.parse_output(purpose, data, reason)
+            if not visible:
+                visible = prompts.fallback_visible(purpose, parsed)
+        except prompts.OutputError as e:
+            with self.ctx.tx() as s:
+                old = s.get(ManualRequest, row_id)
+                old.status = "invalid"
+                old.error = str(e)
+                again = ManualRequest(
+                    project_id=old.project_id,
+                    workflow_id=old.workflow_id,
+                    task_id=old.task_id,
+                    agent_id=old.agent_id,
+                    purpose=old.purpose,
+                    kind=old.kind,
+                    target=old.target,
+                    reason=f"The previous reply could not be used: {e}",
+                    prompt=old.prompt,
+                    context=old.context,
+                )
+                s.add(again)
+                s.flush()
+                self._system_message(
+                    s,
+                    project_id,
+                    f"The imported reply could not be used ({e}). The prompt is back in the Manual inbox.",
+                    workflow_id,
+                )
+                self.ctx.emit(s, project_id, "manual.updated", {"id": again.id})
+                again_id = again.id
+            raise ManualReplyRequired(again_id) from e
+        with self.ctx.tx() as s:
+            msg = Message(
+                project_id=project_id,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                author_type="agent",
+                agent_id=agent_id,
+                kind=kind,
+                content=visible,
+                data={**(data or {}), "via": "manual"},
+                status="complete",
+                simulated=False,
+            )
+            s.add(msg)
+            s.flush()
+            r = s.get(ManualRequest, row_id)
+            r.status = "consumed"
+            r.message_id = msg.id
+            self.ctx.emit(s, project_id, "message.created", serialize.message(msg))
+            self.ctx.emit(s, project_id, "manual.updated", {"id": row_id})
+            msg_id = msg.id
+        self._record_call(
+            project_id, workflow_id, task_id, agent_id, "manual", "manual", purpose, False, None, t0, billing="manual"
+        )
+        return visible, parsed, msg_id
 
     # =========================================================================================
     # The single place where models are called.
@@ -996,21 +1278,39 @@ class Engine:
         meta: dict[str, Any],
         workflow_id: str | None = None,
         task_id: str | None = None,
+        manual_request_id: str | None = None,
+        manual_context: dict[str, Any] | None = None,
     ) -> tuple[str, Any, str]:
         with self.ctx.tx() as s:
             project = s.get(Project, project_id)
             agent = s.get(Agent, agent_id)
-            limits = {**DEFAULT_LIMITS, **(project.limits or {})}
+            mode, cli, api_provider = project.mode, effective_cli(agent.cli, agent.role), agent.provider
+        try:
+            route = await self.ctx.providers.route(api_provider, cli, mode)
+        except ProviderError as e:
+            raise AgentCallFailed(str(e)) from e
+        if route.provider is None:
+            return await self._manual_call(
+                route=route,
+                project_id=project_id,
+                agent_id=agent_id,
+                purpose=purpose,
+                prompt=prompt,
+                kind=kind,
+                workflow_id=workflow_id,
+                task_id=task_id,
+                manual_request_id=manual_request_id,
+                manual_context=manual_context,
+            )
+        provider = route.provider
+        with self.ctx.tx() as s:
+            project = s.get(Project, project_id)
+            agent = s.get(Agent, agent_id)
+            limits = self._limits(s, project, workflow_id)
             if workflow_id:
-                wf = s.get(Workflow, workflow_id)
-                limits.update(wf.limits or {})
-                self._check_budget(wf, limits)
+                self._check_budget(s.get(Workflow, workflow_id), limits)
             roster = self._agents(s, project_id)
             roster_text = "\n".join(f"- @{a.handle}: {a.name} ({a.role}) - {a.description}" for a in roster)
-            try:
-                provider = self.ctx.providers.resolve(agent.provider, project.mode)
-            except ProviderError as e:
-                raise AgentCallFailed(str(e)) from e
             system = prompts.system_prompt(agent.system_prompt, purpose, roster_text)
             agent.status = "working"
             self.ctx.emit(s, project_id, "agent.updated", {"id": agent.id})
@@ -1031,7 +1331,8 @@ class Engine:
             request = ModelRequest(
                 system=system,
                 messages=[ChatTurn("user", prompt)],
-                model=agent.model,
+                # Subscription CLIs take a model alias ("" = the CLI's default); API mode the API model id.
+                model=(agent.cli_model or "") if route.billing == "subscription" else agent.model,
                 max_output_tokens=agent.max_output_tokens,
                 reasoning_effort=agent.reasoning_effort,
                 metadata={
@@ -1042,6 +1343,9 @@ class Engine:
                 },
             )
             provider_name = provider.name
+            model_label = request.model or f"{cli} default"
+        billing = route.billing
+        session_id: str | None = None
         retry_limit = int(limits.get("retry_limit", 2))
         attempt = 0
         text = ""
@@ -1056,6 +1360,7 @@ class Engine:
                         provider.stream(request),
                         idle_s=self.ctx.settings.provider_idle_timeout_s,
                         total_s=self.ctx.settings.provider_timeout_s,
+                        should_stop=(lambda: workflow_id in self._stop) if workflow_id else None,
                     ):
                         if workflow_id and workflow_id in self._stop:
                             raise Interrupted()
@@ -1064,10 +1369,49 @@ class Engine:
                             self.ctx.bus.publish(project_id, "message.delta", {"id": msg_id, "text": ev.text})
                         elif ev.type == "done":
                             usage = ev.usage
+                            session_id = ev.session_id
                     visible, data, reason = prompts.split_reply_detailed(text)
                     parsed = prompts.parse_output(purpose, data, reason)
                     if not visible:
                         visible = prompts.fallback_visible(purpose, parsed)
+                except GatewayBlocked as e:
+                    if e.started:
+                        self._record_call(
+                            project_id,
+                            workflow_id,
+                            task_id,
+                            agent_id,
+                            provider_name,
+                            model_label,
+                            purpose,
+                            False,
+                            e.usage,
+                            t0,
+                            error=str(e),
+                            billing=billing,
+                        )
+                    reason = str(e)
+                    if e.resets_at:
+                        reason += f" Resets at {time.strftime('%Y-%m-%d %H:%M', time.localtime(e.resets_at))}."
+                    with self.ctx.tx() as s:
+                        m = s.get(Message, msg_id)
+                        m.status = "stopped"
+                        m.content = (
+                            text + "\n\n" if text else ""
+                        ) + f"**Paused by the Agent Gateway ({e.kind}):** {reason}"
+                        s.get(Agent, agent_id).status = "idle"
+                        self.ctx.activity(
+                            s,
+                            project_id,
+                            "system",
+                            f"gateway.{e.kind}",
+                            f"@{agent.handle}: {reason}",
+                            workflow_id=workflow_id,
+                            task_id=task_id,
+                        )
+                        self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
+                        self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
+                    raise WorkflowBlocked(reason) from e
                 except (ProviderError, TimeoutError, prompts.OutputError) as e:
                     err = str(e) or "The model call timed out."
                     retryable = not isinstance(e, ProviderError) or e.retryable
@@ -1079,12 +1423,13 @@ class Engine:
                         task_id,
                         agent_id,
                         provider_name,
-                        request.model,
+                        model_label,
                         purpose,
                         provider.simulated,
                         billed,
                         t0,
                         error=err,
+                        billing=billing,
                     )
                     if retryable and attempt <= retry_limit:
                         with self.ctx.tx() as s:
@@ -1142,16 +1487,18 @@ class Engine:
             task_id,
             agent_id,
             provider_name,
-            request.model,
+            model_label,
             purpose,
             provider.simulated,
             usage,
             t0,
+            billing=billing,
+            session_id=session_id,
         )
         with self.ctx.tx() as s:
             m = s.get(Message, msg_id)
             m.content = visible
-            m.data = data or {}
+            m.data = {**(data or {}), "via": billing} if billing != "simulated" else (data or {})
             m.status = "complete"
             s.get(Agent, agent_id).status = "idle"
             self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
@@ -1171,10 +1518,15 @@ class Engine:
         usage,
         t0,
         error: str | None = None,
+        billing: str | None = None,
+        session_id: str | None = None,
     ) -> None:
         tin = usage.input_tokens if usage else None
         tout = usage.output_tokens if usage else None
-        cost = None if simulated else self.ctx.providers.prices.estimate(model, tin, tout)
+        if billing in ("subscription", "manual"):
+            cost: float | None = 0.0  # no extra charge: covered by the plan, or answered in a web app
+        else:
+            cost = None if simulated else self.ctx.providers.prices.estimate(model, tin, tout)
         with self.ctx.tx() as s:
             s.add(
                 ModelCall(
@@ -1192,6 +1544,8 @@ class Engine:
                     tokens_out=tout,
                     cost_usd=cost,
                     duration_ms=int((time.monotonic() - t0) * 1000),
+                    billing=billing,
+                    session_id=session_id,
                 )
             )
             if workflow_id:
@@ -1229,7 +1583,14 @@ class Engine:
     # =========================================================================================
     # Helpers
     # =========================================================================================
-    def _pause_for_limit(self, wf_id: str, reason: str) -> None:
+    @staticmethod
+    def _limits(s: Session, project: Project, workflow_id: str | None) -> dict[str, Any]:
+        limits = {**DEFAULT_LIMITS, **(project.limits or {})}
+        if workflow_id:
+            limits.update(s.get(Workflow, workflow_id).limits or {})
+        return limits
+
+    def _pause_for_limit(self, wf_id: str, reason: str, hint: str | None = None) -> None:
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             if wf is None or wf.status != "running":
@@ -1240,7 +1601,8 @@ class Engine:
             self._system_message(
                 s,
                 wf.project_id,
-                f"Workflow paused safely: {reason} Raise the limit in the workflow settings and resume, or cancel it.",
+                f"Workflow paused safely: {reason} "
+                + (hint or "Raise the limit in the workflow settings and resume, or cancel it."),
                 wf_id,
             )
             self.ctx.activity(s, wf.project_id, "system", "workflow.limit", reason, workflow_id=wf_id)
@@ -1337,26 +1699,47 @@ class Engine:
         return "\n".join(out)
 
 
-async def stream_with_timeouts(gen: AsyncIterator[StreamEvent], *, idle_s: float, total_s: float):
-    """Yield events from a provider stream; fail if it goes silent for `idle_s` or runs past `total_s`."""
+async def stream_with_timeouts(
+    gen: AsyncIterator[StreamEvent],
+    *,
+    idle_s: float,
+    total_s: float,
+    should_stop: Callable[[], bool] | None = None,
+    poll_s: float = 0.5,
+):
+    """Yield events from a provider stream; fail if it goes silent for `idle_s` or runs past `total_s`.
+
+    `should_stop` is polled while waiting, so a pause or cancel interrupts even a silent stream. The
+    pending read is cancelled and the generator closed, which lets CLI adapters kill their process.
+    """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + total_s
     it = gen.__aiter__()
+    pending: asyncio.Future[StreamEvent] | None = None
     try:
         while True:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                raise TimeoutError(f"The model call exceeded {total_s:.0f} s.")
+            pending = asyncio.ensure_future(it.__anext__())
+            idle_deadline = loop.time() + idle_s
+            while not pending.done():
+                now = loop.time()
+                if now >= deadline:
+                    raise TimeoutError(f"The model call exceeded {total_s:.0f} s.")
+                if now >= idle_deadline:
+                    raise TimeoutError(f"The provider sent no data for {idle_s:.0f} s.")
+                await asyncio.wait({pending}, timeout=min(poll_s, deadline - now, idle_deadline - now))
+                if should_stop is not None and should_stop():
+                    raise Interrupted()
             try:
-                ev = await asyncio.wait_for(it.__anext__(), timeout=min(idle_s, remaining))
+                ev = pending.result()
             except StopAsyncIteration:
+                pending = None
                 return
-            except TimeoutError:
-                if loop.time() >= deadline:
-                    raise TimeoutError(f"The model call exceeded {total_s:.0f} s.") from None
-                raise TimeoutError(f"The provider sent no data for {idle_s:.0f} s.") from None
+            pending = None
             yield ev
     finally:
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
         aclose = getattr(it, "aclose", None)
         if aclose is not None:
             try:

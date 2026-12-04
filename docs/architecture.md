@@ -1,6 +1,8 @@
 # Architecture
 
-This document describes what is implemented in v0.1. Planned work is in [roadmap.md](roadmap.md).
+This document describes what is implemented. Planned work is in [roadmap.md](roadmap.md). The
+subscription-first design is recorded in [ADR 0007](decisions/0007-subscription-first-cli-gateway.md);
+vendor findings and test results are in [provider-compatibility.md](provider-compatibility.md).
 
 ## System overview
 
@@ -15,24 +17,30 @@ flowchart LR
     ENG["Workflow engine<br/>(persisted state machine)"]
     POL["Tool policy + executor<br/>(approval gate)"]
     MEM["Memory store"]
-    REG["Provider registry"]
+    REG["Router<br/>(mode → backend)"]
+    GW["Local Agent Gateway<br/>(detect, billing guard,<br/>subprocesses)"]
+    MAN["Manual inbox"]
     BUS["Event bus"]
   end
   DB[("SQLite<br/>data/researchos.db")]
   WS[("Workspace folders<br/>data/workspaces/&lt;project&gt;/")]
-  subgraph Providers
-    MOCK["Mock (simulated)"]
-    DS["DeepSeek API<br/>(default team)"]
-    OAI["OpenAI API"]
-    ANT["Anthropic API"]
-    GEM["Gemini API"]
-    COMP["OpenAI-compatible<br/>(e.g. Ollama, vLLM)"]
+  subgraph CLIs["Official CLIs, user's own login"]
+    CC["claude -p"]
+    CX["codex exec"]
+    GC["gemini (disabled)"]
   end
+  WEB["Official web apps<br/>(human copies and pastes)"]
+  MOCK["Mock (simulated)"]
+  API_["Paid APIs<br/>(optional, off)"]
 
   UI -- commands --> API
   SSE -- events --> UI
   API --> ENG
-  ENG --> REG --> MOCK & DS & OAI & ANT & GEM & COMP
+  ENG --> REG
+  REG -- subscription --> GW --> CC & CX & GC
+  REG -- manual / fallback --> MAN -.-> WEB
+  REG -- mock --> MOCK
+  REG -. live, opt-in .-> API_
   ENG --> POL --> WS
   ENG --> MEM --> DB
   ENG --> DB
@@ -57,7 +65,9 @@ stateDiagram-v2
   awaiting_decision --> planning: request changes (revision + 1)
   awaiting_decision --> closed: reject
   reporting --> done: report written to reports/
-  executing --> paused: limit reached / human pauses
+  executing --> waiting_input: Manual Chat prompt (mode or fallback)
+  waiting_input --> executing: human imports the answer
+  executing --> paused: limit reached / plan limit / extra usage / human pauses
   paused --> executing: human resumes
   executing --> failed: model call failed after retries
   failed --> executing: human retries
@@ -73,9 +83,12 @@ lose on restart.
    runner task for that workflow.
 2. The runner loops: load the workflow, run the handler for its phase, commit, repeat. It stops
    when the workflow is no longer `running` (waiting, paused, failed, completed, cancelled).
-3. Every model call goes through `Engine._call`, which checks the budget, creates a `streaming`
-   message, streams deltas to the event bus, retries retryable errors, validates the JSON block and
-   records a `model_calls` row (tokens and cost stay `NULL` when unknown).
+3. Every model call goes through `Engine._call`. It asks the router where the call goes for the
+   project's mode, checks the budget, creates a `streaming` message, streams deltas to the event
+   bus, retries retryable errors, validates the JSON block and records a `model_calls` row with its
+   billing route (`subscription`, `manual`, `simulated`, `api`) and the CLI session id (tokens stay
+   `NULL` when unknown). A Manual Chat call instead creates a `manual_requests` row and the workflow
+   waits (`waiting_input`); a call the gateway blocks pauses the workflow (`paused`).
 4. A human decision (`POST /approvals/{id}/decision`) updates rows in one transaction and starts the
    runner again.
 5. On startup, `Engine.recover()` marks half-streamed messages as interrupted, resets tasks whose
@@ -87,28 +100,33 @@ lose on restart.
 | --- | --- |
 | `backend/app/orchestration/engine.py` | State machine, agent calls, retries, budgets, approvals, chat routing |
 | `backend/app/orchestration/prompts.py` | Per-purpose instructions, JSON schemas, reply parsing, untrusted-content wrapper |
-| `backend/app/providers/` | One adapter per provider behind `ModelProvider.stream()`; Mock provider; price table |
+| `backend/app/providers/` | `ModelProvider` interface, router (`registry.py`), Mock provider, optional paid API adapters, price table |
+| `backend/app/gateway/` | Local Agent Gateway: `process.py` (async subprocesses), `claude_code.py`, `codex_cli.py`, `gemini_cli.py`, `compliance.py` (vendor verdicts), `gateway.py` (detection, enablement, billing guard, quota, probes, sessions) |
 | `backend/app/tools/__init__.py` | Tool catalogue, `ToolPolicy` (allow / approval / deny), `ToolExecutor` |
 | `backend/app/services/workspace.py` | Confined file access per project |
 | `backend/app/memory/__init__.py` | Memory rows and retrieval |
 | `backend/app/api/routes.py` | REST endpoints and SSE |
 | `backend/app/models/__init__.py` | SQLAlchemy models |
 | `frontend/src/lib/events.ts` | SSE subscription; patches the query cache or invalidates queries |
-| `frontend/src/pages/` | Dashboard, Group Chat, Task Board, Approvals, Agents, Files, Memory, Activity, Settings |
+| `frontend/src/pages/` | Dashboard, Group Chat, Task Board, Approvals, Manual inbox, Agents, Files, Memory, Activity, Settings (modes, Agent Gateway) |
 
 ## Data model
 
 | Table | Key fields |
 | --- | --- |
-| `projects` | name, mode (`mock`/`live`), live consent, default limits |
-| `agents` | handle, role (`manager`/`researcher`/`reviewer`/`custom`), provider, model, system prompt, tools, max output tokens |
+| `projects` | name, mode (`subscription`/`manual`/`mock`/`live`; `local` planned), paid-API consent, default limits |
+| `agents` | handle, role (`manager`/`researcher`/`reviewer`/`custom`), CLI (`claude_code`/`codex_cli`/`gemini_cli`/`manual`), CLI model alias, API provider and model (paid API mode only), system prompt, tools, max output tokens |
 | `workflows` | goal, status, phase, revision, feedback, limits, iterations, tokens, cost, active seconds |
 | `tasks` | key, title, description, assignee, status, priority, depends_on, acceptance criteria, input, output, output_data (findings, tool calls), attempts |
 | `approvals` | kind (`decision`/`tool`), proposed action, reason, alternatives, expected outcome, risk, estimated cost, payload, status, note |
 | `messages` | author, kind (plan, task_output, review, proposal, report, chat, event), content, status, simulated |
 | `memory_items` | kind, status (`confirmed`/`agent_inferred`/`unverified`), source |
 | `activity_events` | append-only log; task execution logs are the events with that task id |
-| `model_calls` | provider, model, purpose, ok/error, tokens, cost, duration, simulated |
+| `model_calls` | provider, model, purpose, ok/error, tokens, cost, duration, simulated, billing route, CLI session id |
+| `manual_requests` | workflow, task, agent, purpose, target web app, reason, prompt, status (`pending`/`answered`/`consumed`/`invalid`/`cancelled`), reply, error |
+
+Gateway state that is not project data (last plan state per CLI, probe results, the user's
+extra-usage confirmation) is kept in `data/gateway.json`.
 
 ## Agent context
 
@@ -122,3 +140,37 @@ referenced (wrapped in `<untrusted>` tags). Agents do not see each other's syste
 Messages in Chat mode are answered by the agents they @mention (up to three). Without a mention,
 the Research Manager answers and may hand off once to a better-placed teammate. Chat is not a
 workflow and creates no tasks.
+
+## Modes and the Local Agent Gateway
+
+| Mode | Where each call goes | Cost |
+| --- | --- | --- |
+| **Subscription** | The agent's CLI (`claude_code`, `codex_cli`, `gemini_cli`) if the gateway enables it; otherwise a Manual Chat prompt | Included in the user's plan; stops before extra usage |
+| **Manual Chat** | A prompt in the Manual inbox; the human relays it through the official web app | None |
+| **Mock** | The simulated provider | None |
+| **Local Model** | Planned (Ollama) | None |
+| **Paid API** | The agent's API provider; only with `RESEARCHOS_ALLOW_PAID_API=true` and consent | Per token |
+
+Gateway pipeline for one call:
+
+1. **Route** (`ProviderRegistry.route`): Subscription mode asks `AgentGateway.usable(cli)`. The answer
+   comes from a cached detection (60 s): installed (`--version`), sign-in and billing route
+   (`claude auth status`, `codex login status`, the Gemini auth *type*), compliance verdict,
+   deployment, probe result, extra-usage state.
+2. **Preflight** (`require_usable`): the same checks plus the last known plan state; an exhausted
+   window raises `GatewayBlocked("quota")` without starting a process.
+3. **Dispatch** (`CLIAdapter.stream`): an argv list, the prompt on stdin, an empty temporary working
+   directory, an environment without API keys, a new process group. The session is registered so
+   Settings can show running CLIs.
+4. **Parse**: JSON Lines from the CLI become `delta`, `thinking` (heartbeat) and `done` events; plan
+   state is recorded as it arrives; billing or quota problems raise `GatewayBlocked` immediately.
+5. **Timeouts and cancellation**: idle and total timeouts as for any provider. Pause and stop are
+   polled every 0.5 s even while a CLI is silent; cancelling the read closes the adapter, which
+   sends SIGTERM and then SIGKILL to the process group.
+6. **Errors**: crashes and 5xx are retried with backoff (`retry_limit`); `GatewayBlocked` (quota,
+   billing, auth, disabled) is never retried: the workflow pauses with the reason and resumes from
+   the saved state.
+
+Agents exchange real information: each task's prompt contains the outputs of the tasks it depends
+on, the reviewer sees all task outputs, and the manager's proposal and report build on the review.
+With different agents on different CLIs (or Manual Chat), the work moves between vendors.

@@ -1,0 +1,172 @@
+# Provider compatibility (subscription-first)
+
+How each vendor can be used **without buying API credit**, what its own documentation says about
+that use, and what was actually tested on a real machine. Last checked **2026-12-04**. Re-check the
+sources before relying on this table: vendor terms and CLI flags change often.
+
+Scope: ResearchOS runs on the user's own machine, for that user only, bound to `127.0.0.1`
+(*personal local use*). It starts each vendor's **unmodified official CLI** as a subprocess under the
+login the user created with that CLI. ResearchOS never reads, stores or forwards OAuth tokens,
+cookies or other credentials, and does not offer the subscription to anyone else. A team server, a
+hosted product or a public API built on these subscriptions (*shared use*) is not allowed and
+disables every subscription adapter (`RESEARCHOS_DEPLOYMENT=shared` or a non-loopback host).
+
+## Summary
+
+| Vendor | Access method | Subscription use | Personal local | Shared | Tested on this machine | Adapter |
+| --- | --- | --- | --- | --- | --- | --- |
+| Anthropic | Claude Code CLI `claude -p --output-format stream-json` | Claude Pro/Max/Team login (`claude.ai`) | **allowed** | not allowed | **Pass** (2.1.335, 2026-12-04): probe + full workflow | **Enabled** after the probe |
+| OpenAI | Codex CLI `codex exec --json` | ChatGPT plan login (`codex login`) | **allowed** | not allowed | Not installed; not tested | Implemented, **disabled until a probe passes here** |
+| Google | Gemini CLI `gemini --output-format stream-json` | Google account login | **unconfirmed** | not allowed | Not installed; not tested | Implemented, **disabled by policy**: use Manual Chat |
+| Any | Official web apps (ChatGPT, Claude, Gemini) | Any plan | allowed (the human copies and pastes) | n/a | Covered by tests (`test_gateway.py`, `e2e/manual.spec.ts`) | **Manual Chat mode** |
+| Any | Paid API keys | Not a subscription | Optional extension, off by default (`RESEARCHOS_ALLOW_PAID_API`) | n/a | DeepSeek verified 2026-12-04 (`docs/providers.md`) | Paid API mode |
+
+The verdicts live in code (`backend/app/gateway/compliance.py`), so enabling an adapter for a new use
+is a reviewed change with a source, not a runtime switch.
+
+## Anthropic: Claude Code CLI
+
+**What the vendor documents** ([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance),
+[Headless mode](https://code.claude.com/docs/en/headless)):
+
+- "OAuth authentication is intended exclusively for purchasers of Claude Free, Pro, Max, Ultra, Team,
+  and Enterprise subscription plans and is designed to support ordinary use of Claude Code and other
+  native Anthropic applications."
+- Developers "may not" route requests "through Free, Pro, Max, or Ultra plan credentials on behalf of
+  their users", and "may not collect, store, or intermediate Claude.ai credentials or session tokens."
+- The policy does not prevent "an end user from signing in to the unmodified Claude Code binary with
+  their own Claude subscription."
+- "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary, individual usage of Claude
+  Code and the Agent SDK."
+- `--bare` skips the subscription login and needs `ANTHROPIC_API_KEY` (per-token billing). ResearchOS
+  never uses `--bare`.
+
+**Verdict.** Personal local use: allowed (the user's own unmodified binary and own login, for the
+user's own work). Shared use: not allowed. ResearchOS does not touch credentials; it runs `claude`
+and reads `claude auth status`.
+
+**How ResearchOS calls it** (`backend/app/gateway/claude_code.py`):
+
+```
+claude -p --output-format stream-json --verbose --include-partial-messages
+       --tools "" --safe-mode --strict-mcp-config --permission-prompts none
+       --no-session-persistence --system-prompt <agent prompt> [--model <alias>] [--effort low|high|max]
+```
+
+The prompt goes through stdin. `--tools ""` removes every built-in tool, `--safe-mode` skips the
+user's CLAUDE.md, hooks, plugins and MCP servers, and the working directory is a new empty temporary
+folder. ResearchOS keeps its own tool gate: agents only *propose* file writes in JSON.
+
+**Events used** (recorded from a real run):
+
+| Event | Used for |
+| --- | --- |
+| `system/init` | `session_id`, model, and `apiKeySource`. Anything other than `"none"` means per-token billing, so the call is stopped. |
+| `rate_limit_event` | `status` (`allowed`/`rejected`), `resetsAt`, `unifiedWindows.five_hour/seven_day.utilization`, `overageStatus`, `isUsingOverage`. Stored as the plan state shown in Settings. |
+| `stream_event` → `content_block_delta/text_delta` | Streaming text to the chat. |
+| `result` | Final text, `usage` (input + cache tokens, output tokens), errors (`is_error`, `api_error_status`). |
+
+`structured_output` with `--json-schema` also worked (tested), but ResearchOS keeps its text +
+fenced-JSON contract so the same prompts work in Manual Chat.
+
+**Zero additional billing.** Before a call the adapter must be signed in with `authMethod=claude.ai`;
+the environment is stripped of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, Bedrock/Vertex switches
+and every other provider key. During a call: `apiKeySource != "none"` → stop; `isUsingOverage` → stop;
+`status == "rejected"` → pause until `resetsAt`; extra usage not known to be off (`overageStatus` other
+than `rejected`/`disabled`) → stop and ask the user to confirm in Settings. Note: the rate-limit event
+can arrive after the first text chunk, so the gateway also checks the *last known* plan state before
+starting a process, and requires a probe first so that state is known.
+
+**Test results on this machine** (macOS, Claude Code 2.1.335, `claude.ai` login, 2026-12-04):
+
+| Test | Result |
+| --- | --- |
+| `claude auth status` | `loggedIn: true`, `authMethod: claude.ai`, `apiProvider: firstParty` |
+| Minimal call, haiku, no tools, safe mode | Pass: `PONG`, 2.2 s, `apiKeySource: none`, `overageStatus: rejected` (`out_of_credits`), `isUsingOverage: false` |
+| `--json-schema` structured output | Pass: `structured_output: {"prime": 11, ...}` |
+| `--resume <session_id>` | Pass: the second call remembered the first answer |
+| `scripts/verify_subscription.py --workflow` (manager `sonnet`, others `haiku`) | **Pass**: 8 calls, 0 failures, 136 s; plan → T1 (researcher) → T2, T3 (engineer, each using the previous task's output) → T4 (manager) → review (engineer found a sign error and a units problem in T2's reward and asked for revision) → proposal → decision gate approved → report written. Plan window 67% → 70%. No API key present or used. |
+
+## OpenAI: Codex CLI
+
+**What the vendor documents** ([Codex authentication](https://developers.openai.com/codex/auth),
+[Non-interactive mode](https://developers.openai.com/codex/noninteractive); both now redirect to
+`learn.chatgpt.com/docs/...`):
+
+- "Sign in with ChatGPT for subscription access"; "Sign in with an API key for usage-based access."
+  With an API key, Codex uses standard API pricing instead of the plan's included credits.
+- `codex exec` reuses the saved CLI login by default. ChatGPT-managed auth is described for "trusted
+  scripts, schedulers, and private CI runners"; API keys are recommended for CI/CD.
+- `~/.codex/auth.json` holds access tokens and must be treated like a password. ResearchOS never
+  reads it.
+
+**Verdict.** Personal local use: allowed (the user's own login, own machine, own scripts). Shared use:
+not allowed.
+
+**How ResearchOS calls it** (`backend/app/gateway/codex_cli.py`):
+
+```
+codex exec --json --sandbox read-only --skip-git-repo-check [-m <model>] [-c model_reasoning_effort="..."] -
+```
+
+The prompt (with the agent's instructions at the top, since `exec` documents no system-prompt flag)
+goes through stdin. Events: `thread.started`, `item.*` (answer = last `agent_message`),
+`turn.completed` (usage), `turn.failed`, `error`. Login is read with `codex login status` ("Logged in
+using ChatGPT" = subscription; "API key" = refused). `OPENAI_API_KEY` and `CODEX_API_KEY` are removed
+from the environment.
+
+**Plan state.** The Codex CLI does not report remaining plan usage or whether paid credits are
+enabled, so ResearchOS shows **Unknown** and requires the user to confirm in Settings that no extra
+credits will be bought before the adapter is enabled. A usage-limit error pauses the workflow.
+
+**Test results:** none. The Codex CLI is not installed on this machine (2026-12-04). The adapter is
+covered by unit tests against the documented event shapes only, and stays disabled until
+`scripts/verify_subscription.py` (or the Settings probe) passes here. To enable:
+`npm install -g @openai/codex`, `codex login` (choose Sign in with ChatGPT), then run the probe.
+
+## Google: Gemini CLI
+
+**What the vendor documents** ([Terms and privacy](https://geminicli.com/docs/resources/tos-privacy),
+last updated 2026-04-10; [Headless mode](https://geminicli.com/docs/cli/headless);
+[CLI reference](https://geminicli.com/docs/cli/cli-reference/)):
+
+- "Directly accessing the services powering Gemini CLI (for example, the Gemini Code Assist service)
+  using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth)
+  is a violation of applicable terms and policies."
+- Which terms apply depends on the auth method (Google account / Code Assist, Gemini API key, Vertex AI).
+- "Gemini CLI was replaced by Antigravity CLI on June 18th, 2026" for unpaid-tier and Google One
+  users, so a Google One AI subscription may no longer apply to Gemini CLI at all.
+- Headless: `--output-format json|stream-json`; events `init`, `message`, `tool_use`, `tool_result`,
+  `error`, `result`; exit codes 0, 1, 42 (input), 53 (turn limit). `--approval-mode plan` is read-only.
+
+**Verdict.** Personal local use: **unconfirmed**. The terms do not say whether a personal app that
+starts the official binary counts as "third-party software" accessing the service, and we do not
+assume it is allowed. Shared use: not allowed. The adapter is **disabled by policy**; agents assigned
+to Gemini get a **Manual Chat** prompt for the Gemini web app instead.
+
+**How ResearchOS would call it** (`backend/app/gateway/gemini_cli.py`, unit-tested, not run):
+`gemini --output-format stream-json --approval-mode plan [-m <model>]` with the prompt on stdin and
+the agent prompt in a file named by `GEMINI_SYSTEM_MD`. Only the selected auth *type* is read from
+`~/.gemini/settings.json` (never credentials).
+
+**Test results:** none. Gemini CLI is not installed on this machine; Antigravity CLI is not
+integrated. Re-evaluate when Google documents personal automation of the CLI or Antigravity CLI.
+
+## Manual Chat (all vendors)
+
+ResearchOS writes the complete prompt (agent instructions, team, platform rules, JSON schema, task,
+inputs from earlier tasks) to the **Manual inbox**. The user pastes it into the official web app,
+then pastes the whole answer back. The import is parsed with the same contract as a CLI reply and
+drives the same orchestration, review and approval steps; an answer without a valid JSON block is
+rejected and the prompt goes back to the inbox. No scraping, reverse-engineered APIs, cookie
+injection or browser automation is used. Manual Chat is also the automatic fallback in Subscription
+mode for any agent whose CLI is not enabled, so a workflow never switches to a paid API.
+
+## How to re-verify
+
+```bash
+backend/.venv/bin/python scripts/verify_subscription.py              # detect + one probe per allowed CLI
+backend/.venv/bin/python scripts/verify_subscription.py --workflow   # plus the full demo workflow
+```
+
+Record new results in this file only after a real run, with the CLI version and date.

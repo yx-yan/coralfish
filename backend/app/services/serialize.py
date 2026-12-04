@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents import effective_cli
 from app.models import (
     ActivityEvent,
     Agent,
     Approval,
+    ManualRequest,
     MemoryItem,
     Message,
     Project,
@@ -39,6 +41,8 @@ def agent(a: Agent) -> dict[str, Any]:
         "title": a.title,
         "description": a.description,
         "system_prompt": a.system_prompt,
+        "cli": effective_cli(a.cli, a.role),
+        "cli_model": a.cli_model,
         "provider": a.provider,
         "model": a.model,
         "tools": a.tools,
@@ -163,4 +167,23 @@ def activity(e: ActivityEvent) -> dict[str, Any]:
         "summary": e.summary,
         "data": e.data,
         "created_at": iso(e.created_at),
+    }
+
+
+def manual_request(m: ManualRequest) -> dict[str, Any]:
+    return {
+        "id": m.id,
+        "workflow_id": m.workflow_id,
+        "task_id": m.task_id,
+        "agent_id": m.agent_id,
+        "purpose": m.purpose,
+        "target": m.target,
+        "reason": m.reason,
+        "prompt": m.prompt,
+        "status": m.status,
+        "reply": m.reply,
+        "error": m.error,
+        "message_id": m.message_id,
+        "created_at": iso(m.created_at),
+        "updated_at": iso(m.updated_at),
     }

@@ -1,5 +1,5 @@
 import { Bot, User } from "lucide-react";
-import type { Agent } from "@/lib/types";
+import type { Agent, CliId, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const COLORS: Record<string, string> = {
@@ -21,6 +21,21 @@ export const PROVIDER_LABEL: Record<string, string> = {
   openai_compatible: "OpenAI-compatible",
   mock: "Mock",
 };
+
+export const CLI_LABEL: Record<CliId, string> = {
+  claude_code: "Claude Code",
+  codex_cli: "Codex CLI",
+  gemini_cli: "Gemini CLI",
+  manual: "Manual Chat",
+};
+
+/** What actually answers for this agent in the project's current mode. */
+export function engineLabel(agent: Agent, mode: Mode | undefined): string {
+  if (mode === "mock") return "Simulated";
+  if (mode === "manual") return "Manual Chat";
+  if (mode === "live") return `${PROVIDER_LABEL[agent.provider] ?? agent.provider} · ${agent.model}`;
+  return `${CLI_LABEL[agent.cli] ?? agent.cli}${agent.cli_model ? ` · ${agent.cli_model}` : ""}`;
+}
 
 export function initials(name: string) {
   return name

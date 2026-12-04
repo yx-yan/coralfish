@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { AGENT_COLORS, AgentAvatar } from "@/components/agent";
+import { AGENT_COLORS, AgentAvatar, CLI_LABEL, engineLabel } from "@/components/agent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
@@ -16,6 +16,8 @@ type Draft = Partial<Agent>;
 
 const NEW_AGENT: Draft = {
   role: "custom",
+  cli: "claude_code",
+  cli_model: null,
   provider: "openai_compatible",
   tools: ["workspace.read_file", "workspace.write_note"],
   color: "sky",
@@ -36,6 +38,8 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
         title: d.title,
         description: d.description,
         system_prompt: d.system_prompt,
+        cli: d.cli,
+        cli_model: d.cli_model || null,
         provider: d.provider,
         model: d.model,
         tools: d.tools,
@@ -90,11 +94,26 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
           <Input value={d.title ?? ""} onChange={set("title")} />
         </Field>
         <Field
-          label="Model provider"
+          label="Subscription CLI"
+          hint="Subscription mode. A CLI that is not enabled in Settings falls back to a Manual Chat prompt."
+        >
+          <Select value={d.cli} onChange={set("cli")}>
+            {(settings?.cli_choices ?? []).map((c) => (
+              <option key={c} value={c}>
+                {CLI_LABEL[c]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="CLI model" hint="Optional alias such as sonnet or haiku. Empty = the CLI's default.">
+          <Input value={d.cli_model ?? ""} onChange={set("cli_model")} placeholder="CLI default" />
+        </Field>
+        <Field
+          label="API provider (optional Paid API mode)"
           hint={
             provider && !provider.configured
-              ? "No API key configured: Live mode will fail for this agent."
-              : "Ignored in Mock mode."
+              ? "No API key configured: Paid API mode would fail for this agent."
+              : "Only used in Paid API mode."
           }
         >
           <Select value={d.provider} onChange={set("provider")}>
@@ -105,7 +124,7 @@ function AgentForm({ pid, agent, onDone }: { pid: string; agent: Agent | null; o
             ))}
           </Select>
         </Field>
-        <Field label="Model">
+        <Field label="API model">
           <Input value={d.model ?? ""} onChange={set("model")} required placeholder="e.g. deepseek-v4-pro" />
         </Field>
         <Field label="Max output tokens per call">
@@ -213,7 +232,7 @@ export function AgentsPage() {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Agents"
-        description="Roles are independent of providers: any agent can run on OpenAI, Anthropic, Gemini or an OpenAI-compatible endpoint."
+        description="Roles are independent of vendors: put agents on different subscription CLIs so they really hand work to each other."
         actions={
           <Button size="sm" onClick={() => setSel("new")}>
             <Plus className="h-3.5 w-3.5" /> New agent
@@ -236,7 +255,7 @@ export function AgentsPage() {
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{a.name}</span>
                   <span className="block truncate text-xs text-zinc-500">
-                    @{a.handle} · {a.provider}/{a.model}
+                    @{a.handle} · {engineLabel(a, project?.mode)}
                   </span>
                 </span>
                 {!a.enabled && <Badge className="ml-auto">off</Badge>}
@@ -247,8 +266,8 @@ export function AgentsPage() {
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {project?.mode === "mock" && (
             <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-xs text-violet-800 dark:bg-violet-500/10 dark:text-violet-300">
-              This project is in Mock mode, so provider and model are recorded but every reply is simulated.
-              Switch to Live in Settings.
+              This project is in Mock mode, so every reply is simulated. Switch to Subscription or Manual Chat
+              in Settings.
             </p>
           )}
           {showForm && (
