@@ -99,7 +99,13 @@ lose on restart.
 
 | Path | Responsibility |
 | --- | --- |
-| `backend/app/orchestration/engine.py` | State machine, agent calls, retries, budgets, approvals, chat routing |
+| `backend/app/orchestration/engine.py` | `Engine`: the state machine's runner, public operations, shared helpers; composed from the mixins below |
+| `backend/app/orchestration/phases.py` | Phase handlers: plan, execute tasks (with tool calls), review, synthesize, report |
+| `backend/app/orchestration/calls.py` | The single place where models are called; usage records, budgets, retries, stream timeouts |
+| `backend/app/orchestration/approvals.py` | Human decisions on gated tool calls and research directions |
+| `backend/app/orchestration/chat.py` | Chat outside a workflow: @mentions and manager hand-off |
+| `backend/app/orchestration/manual.py` | Manual Chat: prompts relayed through web apps and imported replies |
+| `backend/app/orchestration/common.py`, `text.py` | Exceptions and constants; context budgets between agents |
 | `backend/app/orchestration/prompts.py` | Per-purpose instructions, JSON schemas, reply parsing, untrusted-content wrapper |
 | `backend/app/providers/` | `ModelProvider` interface, router (`registry.py`), Mock provider, optional paid API adapters, price table |
 | `backend/app/gateway/` | Local Agent Gateway: `process.py` (async subprocesses), `claude_code.py`, `codex_cli.py`, `gemini_cli.py`, `compliance.py` (vendor verdicts), `gateway.py` (detection, enablement, billing guard, quota, probes, sessions) |

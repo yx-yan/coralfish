@@ -1,0 +1,501 @@
+"""Phase handlers: plan, execute tasks, review, synthesize, report."""
+
+from __future__ import annotations
+
+import copy
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import Agent, Approval, Message, Task, Workflow, utcnow
+from app.orchestration import prompts
+from app.orchestration.common import (
+    AgentCallFailed,
+    BudgetExceeded,
+)
+from app.orchestration.text import (
+    REVIEW_CONTEXT_CHARS,
+    SYNTHESIS_REVIEW_CHARS,
+    TRUNCATION_NOTE,
+    fit_sections,
+    resolve_output_ref,
+)
+from app.services.workspace import WorkspaceError
+from app.tools import ToolDenied
+
+if TYPE_CHECKING:
+    from app.services.context import AppContext
+
+
+class PhasesMixin:
+    ctx: AppContext
+
+    # =========================================================================================
+    # Phase handlers. Each returns True to continue, False to stop the runner.
+    # =========================================================================================
+    async def _plan(self, wf_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            if wf.revision > int(wf.limits.get("max_revisions", 3)):
+                raise BudgetExceeded(f"Reached the maximum of {wf.limits.get('max_revisions')} re-plans.")
+            manager = self._manager(s, wf.project_id)
+            project_id, goal, revision, feedback = wf.project_id, wf.goal, wf.revision, wf.feedback
+            memory = self.ctx.memory.context_for(s, project_id, goal)
+            previous = ""
+            if revision:
+                prev = s.scalars(select(Task).where(Task.workflow_id == wf_id, Task.revision == revision - 1))
+                previous = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in prev)
+            files = self._files_context(project_id, wf.input_files)
+        prompt = f"Goal from the human:\n{goal}\n\nProject memory:\n{memory}\n"
+        if files:
+            prompt += f"\nReferenced files:\n{files}\n"
+        if revision:
+            prompt += (
+                f"\nThis is revision {revision}. The human requested changes:\n{feedback}\n"
+                f"\nPrevious plan results:\n{previous}\n"
+            )
+        prompt += "\nBreak the goal into tasks and assign each one to a teammate."
+        _, plan, _ = await self._call(
+            project_id=project_id,
+            agent_id=manager.id,
+            purpose="plan",
+            prompt=prompt,
+            kind="plan",
+            workflow_id=wf_id,
+            meta={"goal": goal, "revision": revision, "feedback": feedback},
+        )
+        assert isinstance(plan, prompts.Plan)
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            agents = {a.handle: a for a in self._agents(s, project_id)}
+            fallback = next((a for a in agents.values() if a.role != "manager"), manager)
+            key_to_id: dict[str, str] = {}
+            for pt in plan.tasks:
+                if pt.key in key_to_id:
+                    continue
+                assignee = agents.get(pt.assignee.lstrip("@"), fallback)
+                deps = [key_to_id[k] for k in pt.depends_on if k in key_to_id]  # earlier tasks only: no cycles
+                t = Task(
+                    project_id=project_id,
+                    workflow_id=wf_id,
+                    key=pt.key,
+                    revision=wf.revision,
+                    title=pt.title,
+                    description=pt.description,
+                    assignee_id=assignee.id,
+                    priority=pt.priority,
+                    depends_on=deps,
+                    acceptance_criteria=pt.acceptance_criteria,
+                    input={"goal": wf.goal, "files": wf.input_files},
+                    status="backlog" if deps else "pending",
+                )
+                s.add(t)
+                s.flush()
+                key_to_id[pt.key] = t.id
+                self.ctx.activity(
+                    s,
+                    project_id,
+                    manager.handle,
+                    "task.created",
+                    f"{pt.key} '{pt.title}' assigned to @{assignee.handle}",
+                    workflow_id=wf_id,
+                    task_id=t.id,
+                )
+                self.ctx.emit(s, project_id, "task.updated", {"id": t.id})
+            wf.phase = "executing"
+            self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+        return True
+
+    async def _execute(self, wf_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            tasks = list(
+                s.scalars(
+                    select(Task)
+                    .where(Task.workflow_id == wf_id, Task.revision == wf.revision, Task.status != "cancelled")
+                    .order_by(Task.created_at)
+                )
+            )
+            by_id = {t.id: t for t in tasks}
+            for t in tasks:
+                if t.status in ("backlog", "pending"):
+                    dep_states = [by_id[d].status if d in by_id else "completed" for d in t.depends_on]
+                    if any(st in ("failed", "blocked", "cancelled") for st in dep_states):
+                        t.status = "blocked"
+                    elif all(st == "completed" for st in dep_states):
+                        t.status = "pending" if t.status == "backlog" else t.status
+                    self.ctx.emit(s, wf.project_id, "task.updated", {"id": t.id})
+            if any(t.status == "waiting_approval" for t in tasks):
+                wf.status = "waiting_approval"
+                self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
+                return False
+            failure: str | None = None
+            failed = [t for t in tasks if t.status == "failed"]
+            nxt = next((t for t in tasks if t.status == "in_progress"), None) or next(
+                (t for t in tasks if t.status == "pending"), None
+            )
+            if failed:
+                failure = f"Task {failed[0].key} failed: {failed[0].error or 'unknown error'}"
+            elif nxt is None:
+                if tasks and all(t.status == "completed" for t in tasks):
+                    wf.phase = "reviewing"
+                    self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
+                    return True
+                failure = "No task can make progress (blocked dependencies)."
+            task_id = nxt.id if nxt else None
+        if failure or task_id is None:
+            raise AgentCallFailed(failure or "No runnable task.")
+        return await self._run_task(wf_id, task_id)
+
+    async def _run_task(self, wf_id: str, task_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
+            agent = s.get(Agent, task.assignee_id) if task.assignee_id else self._manager(s, wf.project_id)
+            needs_output = task.output is None
+            if needs_output:
+                if task.status != "in_progress":  # in_progress = resuming after a Manual Chat import
+                    task.status = "in_progress"
+                    task.attempts += 1
+                    self.ctx.activity(
+                        s,
+                        wf.project_id,
+                        agent.handle,
+                        "task.started",
+                        f"Started {task.key} '{task.title}'",
+                        workflow_id=wf_id,
+                        task_id=task.id,
+                    )
+                    self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
+                prompt = self._task_prompt(s, wf, task)
+                meta = {
+                    "goal": wf.goal,
+                    "task_title": task.title,
+                    "revision": wf.revision + (1 if task.feedback else 0),
+                }
+            project_id, agent_id = wf.project_id, agent.id
+        if needs_output:
+            try:
+                visible, result, _ = await self._call(
+                    project_id=project_id,
+                    agent_id=agent_id,
+                    purpose="execute_task",
+                    prompt=prompt,
+                    kind="task_output",
+                    workflow_id=wf_id,
+                    task_id=task_id,
+                    meta=meta,
+                )
+            except AgentCallFailed as e:
+                with self.ctx.tx() as s:
+                    task = s.get(Task, task_id)
+                    task.status = "failed"
+                    task.error = str(e)
+                    self.ctx.activity(
+                        s,
+                        project_id,
+                        "system",
+                        "task.failed",
+                        f"{task.key} failed: {e}",
+                        workflow_id=wf_id,
+                        task_id=task_id,
+                    )
+                    self.ctx.emit(s, project_id, "task.updated", {"id": task_id})
+                raise
+            assert isinstance(result, prompts.TaskResult)
+            with self.ctx.tx() as s:
+                task = s.get(Task, task_id)
+                agent = s.get(Agent, agent_id)
+                task.output = visible
+                task.output_data = {
+                    "summary": result.summary,
+                    "findings": [f.model_dump() for f in result.findings],
+                    "open_questions": result.open_questions,
+                    "tool_calls": [resolve_output_ref(c.model_dump(), visible) for c in result.tool_calls],
+                }
+                for f in result.findings:
+                    # Agents can never mark their own claims as human-confirmed.
+                    status = "agent_inferred" if f.verification == "agent_inferred" else "unverified"
+                    self.ctx.memory.add(
+                        s,
+                        project_id,
+                        kind="finding",
+                        title=f.title,
+                        content=f.content,
+                        status=status,
+                        source=agent.handle,
+                        workflow_id=wf_id,
+                        task_id=task_id,
+                    )
+                for q in result.open_questions:
+                    self.ctx.memory.add(
+                        s,
+                        project_id,
+                        kind="open_question",
+                        title=q[:200],
+                        content=q,
+                        status="unverified",
+                        source=agent.handle,
+                        workflow_id=wf_id,
+                        task_id=task_id,
+                    )
+                self.ctx.emit(s, project_id, "memory.updated", {})
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
+            agent = s.get(Agent, agent_id)
+            if self._process_tool_calls(s, wf, task, agent) == "waiting":
+                return False
+            task.status = "completed"
+            task.feedback = None
+            summary = (task.output_data or {}).get("summary") or task.title
+            self.ctx.memory.add(
+                s,
+                project_id,
+                kind="task_result",
+                title=f"{task.key}: {task.title}",
+                content=summary,
+                status="agent_inferred",
+                source=agent.handle,
+                workflow_id=wf_id,
+                task_id=task_id,
+            )
+            self.ctx.activity(
+                s,
+                project_id,
+                agent.handle,
+                "task.completed",
+                f"Completed {task.key} '{task.title}'",
+                workflow_id=wf_id,
+                task_id=task_id,
+            )
+            self.ctx.emit(s, project_id, "task.updated", {"id": task_id})
+            self.ctx.emit(s, project_id, "memory.updated", {})
+        return True
+
+    def _process_tool_calls(self, s: Session, wf: Workflow, task: Task, agent: Agent) -> str:
+        data = copy.deepcopy(task.output_data or {})
+        calls = data.get("tool_calls", [])
+        ws = self.ctx.workspace(wf.project_id)
+        result = "done"
+        for i, call in enumerate(calls):
+            if call.get("state") != "proposed":
+                continue
+            decision = self.ctx.policy.evaluate(call.get("tool", ""), call.get("args", {}), agent.tools, ws)
+            if decision.action == "deny":
+                call["state"] = "denied"
+                call["error"] = decision.reason
+                self.ctx.activity(
+                    s,
+                    wf.project_id,
+                    "system",
+                    "tool.denied",
+                    f"Blocked {call.get('tool')} from @{agent.handle}: {decision.reason}",
+                    workflow_id=wf.id,
+                    task_id=task.id,
+                )
+            elif decision.action == "allow":
+                try:
+                    call["result"] = self.ctx.tools.execute(call["tool"], call["args"], agent.tools, ws)
+                    call["state"] = "executed"
+                    self.ctx.activity(
+                        s,
+                        wf.project_id,
+                        agent.handle,
+                        "tool.executed",
+                        f"{call['tool']}: {call['result']}",
+                        workflow_id=wf.id,
+                        task_id=task.id,
+                    )
+                    self.ctx.emit(s, wf.project_id, "files.updated", {})
+                except (ToolDenied, WorkspaceError) as e:
+                    call["state"] = "failed"
+                    call["error"] = str(e)
+            else:
+                args = call.get("args", {})
+                content = args.get("content", "")
+                a = Approval(
+                    project_id=wf.project_id,
+                    workflow_id=wf.id,
+                    task_id=task.id,
+                    agent_id=agent.id,
+                    kind="tool",
+                    title=f"{call['tool']} → {args.get('path')}",
+                    proposed_action=f"@{agent.handle} wants to run `{call['tool']}` on `{args.get('path')}`.",
+                    reason=call.get("reason") or decision.reason,
+                    alternatives=[
+                        "Reject: the file is not written; the task continues without it",
+                        "Request changes: the agent redoes the task with your feedback",
+                    ],
+                    expected_outcome=f"{decision.reason} ({len(content)} characters).",
+                    risk=decision.reason,
+                    risk_level="medium",
+                    estimated_cost="No model cost; local file write",
+                    payload={"tool": call["tool"], "args": args, "call_index": i, "preview": content[:4000]},
+                )
+                s.add(a)
+                s.flush()
+                call["state"] = "awaiting_approval"
+                call["approval_id"] = a.id
+                task.status = "waiting_approval"
+                wf.status = "waiting_approval"
+                self._system_message(
+                    s,
+                    wf.project_id,
+                    f"Approval needed: @{agent.handle} wants to run {call['tool']} on "
+                    f"{args.get('path')}. The task is paused until you decide.",
+                    wf.id,
+                )
+                self.ctx.activity(
+                    s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
+                )
+                self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
+                self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf.id})
+                result = "waiting"
+                break
+        task.output_data = data
+        self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
+        return result
+
+    async def _review(self, wf_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            reviewer = self._by_role(s, wf.project_id, "reviewer") or self._manager(s, wf.project_id)
+            tasks = self._current_tasks(s, wf)
+            sections = []
+            for t in tasks:
+                header = f"### {t.key} {t.title}"
+                if t.acceptance_criteria:
+                    header += "\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in t.acceptance_criteria)
+                sections.append((header + "\nOutput:", t.output or ""))
+            outputs = fit_sections(sections, REVIEW_CONTEXT_CHARS)
+            prompt = (
+                f"Goal: {wf.goal}\n\nReview your team's task outputs below. Check correctness, "
+                f"unsupported claims and gaps against each task's acceptance criteria.{TRUNCATION_NOTE}"
+                f"\n\n{outputs}"
+            )
+            meta = {"task_titles": [t.title for t in tasks], "goal": wf.goal}
+            project_id, reviewer_id = wf.project_id, reviewer.id
+        await self._call(
+            project_id=project_id,
+            agent_id=reviewer_id,
+            purpose="review",
+            prompt=prompt,
+            kind="review",
+            workflow_id=wf_id,
+            meta=meta,
+        )
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            wf.phase = "synthesizing"
+            self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+        return True
+
+    async def _synthesize(self, wf_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            manager = self._manager(s, wf.project_id)
+            tasks = self._current_tasks(s, wf)
+            review = s.scalars(
+                select(Message)
+                .where(Message.workflow_id == wf_id, Message.kind == "review")
+                .order_by(Message.created_at.desc())
+            ).first()
+            summaries = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in tasks)
+            prompt = (
+                f"Goal: {wf.goal}\n\nTask results:\n{summaries}\n\nPeer review:\n"
+                f"{fit_sections([('', review.content if review else '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
+                "Synthesise one recommendation for the human to approve."
+            )
+            project_id, manager_id = wf.project_id, manager.id
+            meta = {"goal": wf.goal}
+        _, proposal, msg_id = await self._call(
+            project_id=project_id,
+            agent_id=manager_id,
+            purpose="synthesize",
+            prompt=prompt,
+            kind="proposal",
+            workflow_id=wf_id,
+            meta=meta,
+        )
+        assert isinstance(proposal, prompts.Proposal)
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            a = Approval(
+                project_id=project_id,
+                workflow_id=wf_id,
+                agent_id=manager_id,
+                kind="decision",
+                title=proposal.title,
+                proposed_action=proposal.proposed_action,
+                reason=proposal.reason,
+                alternatives=proposal.alternatives,
+                expected_outcome=proposal.expected_outcome,
+                risk=proposal.risk,
+                risk_level=proposal.risk_level,
+                estimated_cost=proposal.estimated_cost,
+                payload={"message_id": msg_id, "revision": wf.revision},
+            )
+            s.add(a)
+            s.flush()
+            wf.phase = "awaiting_decision"
+            wf.status = "waiting_approval"
+            self._system_message(
+                s,
+                project_id,
+                f"Approval needed: '{proposal.title}'. The workflow is paused "
+                "until you approve, reject or request changes.",
+                wf_id,
+            )
+            self.ctx.activity(s, project_id, "system", "approval.requested", proposal.title, workflow_id=wf_id)
+            self.ctx.emit(s, project_id, "approval.created", {"id": a.id})
+            self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+        return False
+
+    async def _report(self, wf_id: str) -> bool:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            manager = self._manager(s, wf.project_id)
+            tasks = self._current_tasks(s, wf)
+            agents = {a.id: a for a in self._agents(s, wf.project_id, include_disabled=True)}
+            outputs = [
+                {
+                    "title": t.title,
+                    "agent": agents[t.assignee_id].name if t.assignee_id in agents else "",
+                    "summary": (t.output_data or {}).get("summary", ""),
+                }
+                for t in tasks
+            ]
+            prompt = (
+                f"Goal: {wf.goal}\n\nDecision approved by the human:\n{wf.decision_summary}\n\n"
+                "Task results:\n"
+                + "\n".join(f"- {o['title']} ({o['agent']}): {o['summary']}" for o in outputs)
+                + "\n\nWrite the final structured research report in markdown."
+            )
+            meta = {"goal": wf.goal, "task_outputs": outputs, "decision": wf.decision_summary}
+            project_id, manager_id = wf.project_id, manager.id
+        visible, _, _ = await self._call(
+            project_id=project_id,
+            agent_id=manager_id,
+            purpose="report",
+            prompt=prompt,
+            kind="report",
+            workflow_id=wf_id,
+            meta=meta,
+        )
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            ws = self.ctx.workspace(project_id)
+            path = ws.write_text(f"reports/report-{wf_id}-r{wf.revision}.md", visible, overwrite=True)
+            wf.report_path = path
+            wf.status = "completed"
+            wf.phase = "done"
+            wf.completed_at = utcnow()
+            self._system_message(s, project_id, f"Workflow completed. Report saved to `{path}`.", wf_id)
+            self.ctx.activity(
+                s, project_id, "system", "workflow.completed", f"Report saved to {path}", workflow_id=wf_id
+            )
+            self.ctx.emit(s, project_id, "files.updated", {})
+            self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+        return False
