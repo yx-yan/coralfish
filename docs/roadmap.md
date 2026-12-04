@@ -25,6 +25,20 @@ the UI afterwards.
 | 12. Gemini subscription without copy-paste | **Done** 2026-12-04: Antigravity CLI adapter (terms allow subagent use); Gemini CLI stays disabled |
 | 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |
 
+## Repository access, coding and experiments
+
+[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md) (proposed): agents read an
+attached repository, write code in an isolated worktree and run allowlisted tests and experiments,
+under a permission ceiling set by the human; the manager may only grant permissions inside it.
+
+| Step | Status |
+| --- | --- |
+| 1. Attach a repository read-only: `RepoView`, `repo.*` read tools, bounded read loop, attach and browse UI | Planned |
+| 2. Permission ceiling and task grants: data model, Settings UI, validation at plan time, approvals for `ask` grants | Planned |
+| 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | Planned |
+| 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | Planned |
+| 5. Claude Code as a second coding CLI; UI for diffs, branches and jobs | Planned |
+
 ## Done in v0.1 (before the subscription-first change)
 
 - Three default agents with editable name, handle, role, system prompt, provider, model, tools and

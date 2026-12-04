@@ -10,7 +10,7 @@ a task board, approvals, a Manual inbox, files and memory. **Subscription-first*
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access and coding, is proposed).
 
 ## Layout
 
