@@ -1,0 +1,75 @@
+# Security model
+
+ResearchOS is a local, single-user tool. v0.1 has **no authentication** and must not be exposed to a
+network. This page describes what is enforced in code and what is not.
+
+## Network exposure
+
+- The server binds to `127.0.0.1` by default and refuses to start on a non-loopback address unless
+  `RESEARCHOS_CONTAINER=1` is set (the Docker image sets it; `docker-compose.yml` publishes the port
+  on `127.0.0.1` only).
+- `TrustedHostMiddleware` rejects requests whose `Host` header is not in
+  `RESEARCHOS_ALLOWED_HOSTS` (DNS-rebinding protection). CORS allows only the local dev origins.
+- Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
+  `Referrer-Policy: no-referrer`.
+
+## Human approval is enforced by the backend
+
+| Action | Default |
+| --- | --- |
+| Read a file in the project workspace | automatic |
+| Create a **new** draft note outside `documents/` | automatic |
+| Write to `documents/` (formal documents) | **approval** |
+| Overwrite any existing file | **approval** |
+| `workspace.write_file` (formal write) | **approval** |
+| Shell commands (`shell.exec`) | **disabled** (not implemented) |
+| Any tool not in the catalogue, or not granted to the agent | **denied** |
+| A research-direction decision at the end of a workflow | **approval** |
+
+Agents only *propose* tool calls in structured output. `ToolPolicy` decides, and `ToolExecutor`
+raises `ApprovalRequired` for a gated call unless the approval service passes `approved=True`. At
+decision time the stored tool name and arguments are compared with the task's proposal again.
+Tests: `backend/tests/test_security.py`, `backend/tests/test_workflow.py`.
+
+Not implemented yet, and therefore impossible in v0.1: shell or code execution, package
+installation, network calls from tools, sending email or messages, access to remote compute.
+
+## File access
+
+- Every path goes through `Workspace.resolve`: absolute paths, `..`, `~`, NUL bytes and **symbolic
+  links anywhere in the path** are rejected, and the resolved target must stay inside the project's
+  workspace root. Writes use `O_NOFOLLOW` and `O_EXCL` unless an overwrite was approved.
+- Uploads keep only a sanitised base name. Downloads are served as `application/octet-stream`
+  attachments so uploaded HTML/SVG never runs in the app's origin.
+- Each project has its own workspace folder and every API query is filtered by project id.
+
+## Untrusted content and prompt injection
+
+- File contents included in prompts are wrapped in `<untrusted source="…">` tags (closing tags in
+  the content are escaped) and every system prompt tells the model to treat them as data.
+- More importantly, nothing a model writes can grant a permission: tool permissions come from the
+  agent configuration and the policy table, and approvals come only from the human via the API.
+- Markdown is rendered without raw HTML; links open with `rel="noreferrer noopener"`.
+
+## Secrets
+
+- API keys are read from the environment or a git-ignored `.env` (`pydantic.SecretStr`). The API
+  exposes only whether each provider is configured. Keys are never sent to the browser or stored in
+  the database.
+- A logging filter replaces configured key values with `[REDACTED]`.
+- `.gitignore` excludes `.env*` (except `.env.example`), `data/`, databases and key files.
+
+## Data leaving your machine
+
+In **Mock mode** nothing leaves the machine. Switching a project to **Live mode** requires an
+explicit acknowledgement (enforced by the API) that prompts, agent context, project memory and
+referenced files are sent to the configured cloud providers, which bill per token.
+
+## Known limitations
+
+- No authentication or multi-user access control. Anyone who can reach the port controls the app.
+- The SQLite database and workspace files are stored unencrypted on disk.
+- `data/` holds your conversation history, memory and files. Review it before sharing or backing it up anywhere.
+- Rate limiting is not implemented.
+
+See also [SECURITY.md](../SECURITY.md) for reporting a vulnerability.
