@@ -37,8 +37,9 @@ SCHEMAS: dict[str, str] = {
   "depends_on": [<keys of earlier tasks>], "acceptance_criteria": [str]}]}
 Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.
 Plan only work that produces new content. The platform runs peer review, your recommendation to the
-human and the final report as later steps: never plan a summary, decision brief, recommendation or
-report task.""",
+human and the final report as later steps: never plan a task that reviews or checks a teammate's
+output (every task is reviewed automatically by someone other than its author), nor a summary,
+decision brief, recommendation or report task. Reviewing literature is research, not peer review.""",
     "execute_task": """{"summary": str,
   "findings": [{"title": str, "content": str, "verification": "verified"|"unverified"|"agent_inferred"}],
   "open_questions": [str],

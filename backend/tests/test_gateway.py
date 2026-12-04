@@ -490,7 +490,9 @@ async def test_plan_leaves_review_proposal_and_report_to_the_platform(h: Harness
     """The manager once planned a "decision brief" task, which duplicated the proposal step."""
     from app.orchestration import prompts
 
-    assert "never plan a summary, decision brief, recommendation or" in prompts.system_prompt("x", "plan", "")
+    system = prompts.system_prompt("x", "plan", "")
+    assert "never plan a task that reviews or checks a teammate's" in system
+    assert "summary," in system and "decision brief" in system
     pid = await h.project_id()
     wid = await start_goal(h, pid)
     with h.ctx.tx() as s:
@@ -508,6 +510,7 @@ async def test_plan_leaves_review_proposal_and_report_to_the_platform(h: Harness
     with pytest.raises(RuntimeError):
         await h.ctx.engine._plan(wid)
     assert seen["purpose"] == "plan" and "Do not plan tasks for those steps" in seen["prompt"]
+    assert "review or check another task's output" in seen["prompt"]
 
 
 async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monkeypatch):

@@ -59,7 +59,8 @@ class PhasesMixin:
         prompt += (
             "\nBreak the goal into tasks and assign each one to a teammate. After the tasks, the platform "
             "has every task reviewed by a teammate, then asks you for one recommendation for the human's "
-            "decision and, once approved, the final report. Do not plan tasks for those steps."
+            "decision and, once approved, the final report. Do not plan tasks for those steps, including "
+            "tasks that review or check another task's output."
         )
         _, plan, _ = await self._call(
             project_id=project_id,
