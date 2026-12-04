@@ -180,6 +180,21 @@ step 1). Nothing is ever written to it.
   through this layout gives 24% fewer repository characters over all calls and cuts the largest
   prompt from about 114,000 to 45,000 characters. Fewer rounds from naming files up front is not
   part of that figure.
+
+  Real runs on the same goal and repository, same team (Claude Code manager, Antigravity
+  researcher, Codex engineer), 2026-12-04:
+
+  | | Before (`wf_28363eff097f`) | After (`wf_dc4ced725001`) |
+  | --- | --- | --- |
+  | Finished within the default 400,000-token budget | No (paused, resumed at 800,000) | Yes |
+  | Model calls | 17 | 12 |
+  | Tokens (in + out) | 517,289 | 271,361 |
+  | Read rounds per task (T1, T2, T3) | 4, 3, 3 | 3, 1, 1 |
+  | Largest single call (input tokens) | 96,625 | 34,348 |
+  | Time from first to last call | 765 s | 244 s |
+
+  With the file list up front, both engineer tasks named ten files in their first round and
+  answered after it. Codex still costs about 20,000 input tokens per call of its own overhead.
 - **Who may read.** Attaching a repository adds the three read tools to every agent; remove them on
   the Agents page to keep an agent out. Repository tools are refused as `tool_calls`.
 
