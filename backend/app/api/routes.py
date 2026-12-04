@@ -563,7 +563,7 @@ async def events(pid: str, request: Request, ctx: Ctx) -> StreamingResponse:
 def install_error_handlers(app) -> None:
     from fastapi.responses import JSONResponse
 
-    from app.orchestration.engine import EngineError
+    from app.orchestration.common import EngineError
 
     @app.exception_handler(EngineError)
     async def _engine(_, exc: EngineError):

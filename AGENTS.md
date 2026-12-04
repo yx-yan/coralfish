@@ -16,7 +16,11 @@ as the fallback; paid APIs are an optional extension that is off by default. Rea
 
 ```
 backend/app/
-  orchestration/engine.py   state machine, model calls, retries, budgets, approvals, chat routing
+  orchestration/engine.py   Engine: runner, public operations (pause, resume, retry...), shared helpers
+  orchestration/phases.py   phase handlers: plan, execute tasks (tool calls), review, synthesize, report
+  orchestration/calls.py    the single place where models are called; usage records, budgets, stream timeouts
+  orchestration/approvals.py, chat.py, manual.py   human decisions, chat routing, Manual Chat
+  orchestration/common.py, text.py                 exceptions and constants; context budgets
   orchestration/prompts.py  per-purpose instructions, JSON schemas, reply parsing
   gateway/                  Local Agent Gateway: process.py, claude_code.py, codex_cli.py, antigravity_cli.py, gemini_cli.py,
                             compliance.py (vendor verdicts + sources), gateway.py (detect, enable, billing, probes)

@@ -179,9 +179,9 @@ def test_empty_visible_text_falls_back_to_the_structured_content():
 
 
 def test_output_reference_is_replaced_by_the_reply_markdown():
-    from app.orchestration.engine import _resolve_output_ref
+    from app.orchestration.text import resolve_output_ref
 
-    call = _resolve_output_ref(
+    call = resolve_output_ref(
         {"tool": "workspace.write_note", "args": {"path": "a.md", "content": "@output"}}, "# Body"
     )
     assert call["args"]["content"] == "# Body" and call["state"] == "proposed"
@@ -237,7 +237,7 @@ async def _events(spec):
 
 
 async def test_reasoning_heartbeats_keep_a_long_call_alive():
-    from app.orchestration.engine import stream_with_timeouts
+    from app.orchestration.calls import stream_with_timeouts
 
     spec = [("thinking", 0.03)] * 6 + [("delta", 0.03), ("done", 0)]  # 0.21 s total, never 0.05 s silent
     out = [e.type async for e in stream_with_timeouts(_events(spec), idle_s=0.1, total_s=5)]
@@ -245,7 +245,7 @@ async def test_reasoning_heartbeats_keep_a_long_call_alive():
 
 
 async def test_silent_or_overlong_streams_time_out():
-    from app.orchestration.engine import stream_with_timeouts
+    from app.orchestration.calls import stream_with_timeouts
 
     with pytest.raises(TimeoutError, match="no data"):
         [e async for e in stream_with_timeouts(_events([("delta", 0.3)]), idle_s=0.05, total_s=5)]

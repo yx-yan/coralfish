@@ -468,7 +468,7 @@ def test_json_in_the_middle_of_prose_is_still_rejected():
 
 # ---- passing work between agents: context budgets --------------------------------------------
 def test_fit_sections_keeps_short_outputs_whole_and_marks_cuts():
-    from app.orchestration.engine import fit_sections
+    from app.orchestration.text import fit_sections
 
     out = fit_sections([("### T1", "α" * 5000), ("### T2", "β" * 300)], 60_000)
     assert out.count("α") == 5000 and "truncated" not in out
