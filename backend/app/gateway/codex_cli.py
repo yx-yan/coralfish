@@ -1,7 +1,8 @@
 """OpenAI Codex CLI adapter (`codex exec --json`).
 
-NOT verified on this machine yet (Codex CLI not installed on 2026-12-04). Built from the official
-non-interactive mode documentation; the gateway keeps it disabled until a real probe passes here.
+Verified with Codex CLI 0.174.0 and a ChatGPT login on 2026-12-04: the event shapes below were
+recorded from a real `codex exec --json` run. The gateway still enables it only after a probe passes
+on the machine it runs on.
 
 Events (JSON Lines): thread.started {thread_id}, turn.started, item.started/updated/completed {item},
 turn.completed {usage}, turn.failed {error}, error {message}. The answer is the last completed
@@ -32,7 +33,18 @@ class CodexCLIAdapter(CLIAdapter):
         return parse_login_status(rc, out)
 
     def build(self, path: str, request: ModelRequest, workdir: str) -> tuple[list[str], str, dict[str, str]]:
-        argv = [path, "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"]
+        # --ephemeral: no session files; --ignore-user-config: the user's config.toml (MCP servers,
+        # approval reviewers, profiles) does not apply; auth still comes from the CLI's own login.
+        argv = [
+            path,
+            "exec",
+            "--json",
+            "--sandbox",
+            "read-only",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--ignore-user-config",
+        ]
         if request.model:
             argv += ["-m", request.model]
         if request.reasoning_effort in EFFORT:

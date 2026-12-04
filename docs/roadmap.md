@@ -19,7 +19,7 @@ the UI afterwards.
 | 6. Compliance table; adapters enabled only when allowed; Manual Chat fallback | **Done** |
 | 7. End-to-end MVP without a paid key: real multi-agent workflow on `claude -p` | **Done**: `scripts/verify_subscription.py --workflow` passed |
 | 8. Minimal UI: mode picker, Agent Gateway panel (status, probe, plan usage, consent), Manual inbox, per-agent CLI | **Done** |
-| 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | Planned: needs the CLI installed and signed in |
+| 9. Verify Codex CLI live (`npm i -g @openai/codex`, `codex login`, probe, workflow with the engineer on Codex) | Probe **done** 2026-12-04 (0.174.0); workflow run pending |
 | 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher via Manual Chat (Gemini) | Planned (works in tests with a fake CLI; needs step 9 for a real run) |
 | 11. Local Model Mode with Ollama | Planned |
 | 12. Re-evaluate Gemini CLI / Antigravity CLI when Google documents personal automation | Watching |

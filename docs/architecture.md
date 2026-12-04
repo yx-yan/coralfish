@@ -135,6 +135,13 @@ context its step needs: the goal, its task and acceptance criteria, outputs of t
 on, relevant memory (labelled by verification status), human feedback, and any files the human
 referenced (wrapped in `<untrusted>` tags). Agents do not see each other's system prompts.
 
+Work passed between agents uses a character budget, not a fixed cut per output: 24,000 characters
+for the tasks a task depends on, 60,000 for the reviewer (who also gets each task's acceptance
+criteria) and 12,000 for the review in the manager's proposal. Outputs that fit are passed whole;
+over budget, the longest ones are cut to a fair share and end with
+`[truncated by ResearchOS: showing X of Y characters]`, and the prompt tells the reader that such a
+cut is not a defect in the work.
+
 ## Chat routing
 
 Messages in Chat mode are answered by the agents they @mention (up to three). Without a mention,

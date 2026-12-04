@@ -809,10 +809,17 @@ class Engine:
             wf = s.get(Workflow, wf_id)
             reviewer = self._by_role(s, wf.project_id, "reviewer") or self._manager(s, wf.project_id)
             tasks = self._current_tasks(s, wf)
-            outputs = "\n\n".join(f"### {t.key} {t.title}\n{_clip(t.output or '', 3000)}" for t in tasks)
+            sections = []
+            for t in tasks:
+                header = f"### {t.key} {t.title}"
+                if t.acceptance_criteria:
+                    header += "\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in t.acceptance_criteria)
+                sections.append((header + "\nOutput:", t.output or ""))
+            outputs = fit_sections(sections, REVIEW_CONTEXT_CHARS)
             prompt = (
                 f"Goal: {wf.goal}\n\nReview your team's task outputs below. Check correctness, "
-                f"unsupported claims and gaps against each task's acceptance criteria.\n\n{outputs}"
+                f"unsupported claims and gaps against each task's acceptance criteria.{TRUNCATION_NOTE}"
+                f"\n\n{outputs}"
             )
             meta = {"task_titles": [t.title for t in tasks], "goal": wf.goal}
             project_id, reviewer_id = wf.project_id, reviewer.id
@@ -844,7 +851,7 @@ class Engine:
             summaries = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in tasks)
             prompt = (
                 f"Goal: {wf.goal}\n\nTask results:\n{summaries}\n\nPeer review:\n"
-                f"{_clip(review.content if review else '(none)', 3000)}\n\n"
+                f"{fit_sections([('', review.content if review else '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
                 "Synthesise one recommendation for the human to approve."
             )
             project_id, manager_id = wf.project_id, manager.id
@@ -1118,7 +1125,9 @@ class Engine:
             f"[ResearchOS manual request {request_id}. Paste all of this into a new chat in {target}, "
             "then copy the whole answer back into ResearchOS.]\n\n"
             f"# Your instructions\n\n{system}\n\n# Your input\n\n{prompt}\n\n"
-            "Answer in markdown and end with exactly one fenced ```json block that follows the schema above."
+            "Answer in markdown and end with exactly one fenced ```json block that follows the schema above. "
+            "When you copy the answer back, the ``` marks may get lost; that is fine as long as the JSON "
+            "object is the last thing in the text."
         )
 
     async def _manual_call(
@@ -1675,12 +1684,12 @@ class Engine:
             parts.append(f"\nThe human asked for changes to your previous attempt:\n{task.feedback}")
         if wf.feedback:
             parts.append(f"\nHuman feedback on the previous plan:\n{wf.feedback}")
-        deps = [s.get(Task, d) for d in task.depends_on]
+        deps = [d for d in (s.get(Task, i) for i in task.depends_on) if d is not None]
         if deps:
-            parts.append("\nResults of tasks you depend on:")
-            for d in deps:
-                if d is not None:
-                    parts.append(f"### {d.key} {d.title}\n{_clip(d.output or '', 3000)}")
+            parts.append(f"\nResults of tasks you depend on:{TRUNCATION_NOTE}")
+            parts.append(
+                fit_sections([(f"### {d.key} {d.title}", d.output or "") for d in deps], DEPENDENCY_CONTEXT_CHARS)
+            )
         parts.append("\nProject memory:\n" + self.ctx.memory.context_for(s, wf.project_id, f"{task.title} {wf.goal}"))
         files = self._files_context(wf.project_id, wf.input_files)
         if files:
@@ -1754,6 +1763,37 @@ def _resolve_output_ref(call: dict[str, Any], visible: str) -> dict[str, Any]:
     if args.get("content") == prompts.OUTPUT_REF:
         args["content"] = visible
     return {**call, "args": args, "state": "proposed"}
+
+
+# Context budgets (characters) for passing one agent's work to another. Short outputs are passed in
+# full; only when the total exceeds the budget are the longest outputs cut, each to a fair share,
+# with a visible marker so the reader knows the text was shortened by the platform.
+REVIEW_CONTEXT_CHARS = 60_000
+DEPENDENCY_CONTEXT_CHARS = 24_000
+SYNTHESIS_REVIEW_CHARS = 12_000
+TRUNCATION_NOTE = (
+    " A line starting with '[truncated by ResearchOS' means the platform shortened that text to fit "
+    "your context; it is not a defect in the work."
+)
+
+
+def fit_sections(sections: list[tuple[str, str]], budget: int) -> str:
+    """Join (header, body) pairs, giving each body a fair share of `budget` (water-filling)."""
+    lengths = [len(body) for _, body in sections]
+    allowance = [0] * len(sections)
+    remaining = budget
+    order = sorted(range(len(sections)), key=lambda i: lengths[i])
+    for pos, i in enumerate(order):
+        share = remaining // (len(order) - pos)
+        allowance[i] = min(lengths[i], share)
+        remaining -= allowance[i]
+    out = []
+    for (header, body), keep in zip(sections, allowance, strict=True):
+        text = body
+        if keep < len(body):
+            text = body[:keep].rstrip() + f"\n[truncated by ResearchOS: showing {keep:,} of {len(body):,} characters]"
+        out.append(f"{header}\n{text}" if header else text)
+    return "\n\n".join(out)
 
 
 def _clip(text: str, n: int) -> str:
