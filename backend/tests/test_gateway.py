@@ -330,14 +330,18 @@ async def test_disabled_cli_falls_back_to_manual_chat_and_import_resumes(g: Harn
     assert "Task result from claude" in req["prompt"]
     await g.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": reply_for("execute_task", "chatgpt")}, 200)
     await g.idle()
-    # The review is also the engineer's job, so it comes back as another manual prompt.
+    # The engineer reviews its teammates' work (T1, from Claude) as another manual prompt, but not its own.
     [review] = await g.get(f"/api/projects/{pid}/manual?status=pending")
-    assert review["purpose"] == "review" and "Task result from chatgpt" in review["prompt"]
+    assert review["purpose"] == "review" and "Task result from claude" in review["prompt"]
+    assert "Task result from chatgpt" not in review["prompt"]
     await answer_all(g, pid, "chatgpt")
     wf = await g.get(f"/api/projects/{pid}/workflows/{wid}")
     assert wf["status"] == "waiting_approval", wf
     msgs = await g.get(f"/api/projects/{pid}/messages")
     assert any("Task result from chatgpt" in m["content"] for m in msgs)
+    # The engineer's own task (T2, from Codex/ChatGPT) was reviewed by a teammate on Claude Code.
+    reviews = [m for m in msgs if m["kind"] == "review"]
+    assert len(reviews) == 2 and {m["agent_id"] for m in reviews} != {review["agent_id"]}
 
 
 # ---- Manual Chat Mode --------------------------------------------------------------------------
@@ -372,7 +376,11 @@ async def test_manual_mode_runs_the_whole_workflow_without_any_model_access(h: H
     assert invalid and invalid[0]["error"]
     assert len(await h.get(f"/api/projects/{pid}/manual?status=pending")) == 1
     answered = await answer_all(h, pid)
-    assert answered >= 5  # plan, two tasks, review, proposal
+    assert answered >= 6  # plan, two tasks, two reviews (nobody reviews their own task), proposal
+    # Re-running the review phase after each import does not repeat a finished review.
+    reviews = [m for m in await h.get(f"/api/projects/{pid}/messages") if m["kind"] == "review"]
+    review_reqs = [q for q in await h.get(f"/api/projects/{pid}/manual") if q["purpose"] == "review"]
+    assert len(reviews) == 2 and len(review_reqs) == 2
     wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
     assert wf["status"] == "waiting_approval"
     [ap] = await pending(h, pid)
@@ -494,18 +502,30 @@ async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monk
             t.status = "completed"
         criteria = tasks[0].acceptance_criteria
         wf.phase = "reviewing"
-    seen = {}
+    seen: list[dict] = []
 
     async def fake_call(**kw):
-        seen.update(kw)
-        raise RuntimeError("stop after capturing the prompt")
+        from app.models import Message
+
+        seen.append(kw)
+        with h.ctx.tx() as s:
+            m = Message(project_id=pid, workflow_id=wid, author_type="agent", agent_id=kw["agent_id"], kind="review")
+            s.add(m)
+            s.flush()
+            return "", None, m.id
 
     monkeypatch.setattr(h.ctx.engine, "_call", fake_call)
-    with pytest.raises(RuntimeError):
-        await h.ctx.engine._review(wid)
-    assert seen["prompt"].count(long_output.strip()) == len(tasks)
-    assert "truncated by ResearchOS" not in seen["prompt"].split("Acceptance criteria", 1)[1]
-    assert criteria and all(c in seen["prompt"] for c in criteria)
+    await h.ctx.engine._review(wid)
+    prompts_text = "\n".join(c["prompt"] for c in seen)
+    assert prompts_text.count(long_output.strip()) == len(tasks)  # every task reviewed exactly once
+    for c in seen:
+        assert "truncated by ResearchOS" not in c["prompt"].split("Acceptance criteria", 1)[1]
+    assert criteria and all(c in prompts_text for c in criteria)
+    # Nobody reviews their own task.
+    with h.ctx.tx() as s:
+        authors = {t.title: t.assignee_id for t in s.scalars(select(Task).where(Task.workflow_id == wid))}
+    for c in seen:
+        assert all(authors[title] != c["agent_id"] for title in c["meta"]["task_titles"])
 
 
 # ---- Antigravity CLI ---------------------------------------------------------------------------
@@ -589,7 +609,11 @@ async def test_cross_vendor_workflow_with_antigravity_researcher(tmp_path, scena
         assert wf["status"] == "waiting_approval", wf
         runs = [json.loads(x) for x in log.read_text().splitlines()]
         agy_runs = [r for r in runs if r.get("cli") == "agy" and "connectivity probe" not in r["content"]]
-        assert len(agy_runs) == 1 and "Survey approaches" in agy_runs[0]["content"]
+        # Antigravity ran the researcher's task, then reviewed the engineer's task: the engineer is the
+        # reviewer and on Claude Code, so its own work goes to a teammate on another vendor's CLI.
+        assert len(agy_runs) == 2 and "Survey approaches" in agy_runs[0]["content"]
+        assert "Review your teammates" in agy_runs[1]["content"] and "Design the framework" in agy_runs[1]["content"]
+        assert "Survey approaches" not in agy_runs[1]["content"].split("Review your teammates", 1)[1]
         # The engineer's task (T2, on Claude) received the Antigravity researcher's output.
         claude_t2 = [r for r in runs if r.get("cli") != "agy" and "Design the framework" in json.dumps(r)]
         assert claude_t2
@@ -611,3 +635,48 @@ async def test_antigravity_logged_out_is_not_enabled(tmp_path, monkeypatch, scen
     async with Harness(tmp_path / "data", **agy_env(tmp_path)) as h:
         ag = {a["id"]: a for a in (await h.get("/api/gateway?refresh=true"))["adapters"]}["antigravity_cli"]
         assert ag["auth"]["logged_in"] is False and not ag["enabled"] and "sign in" in ag["reason"]
+
+
+# ---- Peer review assignment ---------------------------------------------------------------------
+def _agent(aid: str, role: str, cli: str, position: int):
+    from app.models import Agent
+
+    return Agent(id=aid, project_id="p", handle=aid, name=aid, role=role, cli=cli, position=position)
+
+
+def _task(key: str, assignee: str):
+    from app.models import Task
+
+    return Task(id=key, key=key, title=key, assignee_id=assignee)
+
+
+def test_review_assignment_sends_the_reviewers_own_tasks_to_another_vendor():
+    from app.orchestration.phases import review_assignments
+
+    manager = _agent("manager", "manager", "claude_code", 0)
+    researcher = _agent("researcher", "researcher", "antigravity_cli", 1)
+    engineer = _agent("engineer", "reviewer", "codex_cli", 2)
+    team = [manager, researcher, engineer]
+    tasks = [_task("T1", "researcher"), _task("T2", "engineer"), _task("T3", "engineer"), _task("T4", "manager")]
+    got = {a.id: [t.key for t in ts] for a, ts in review_assignments(tasks, team, engineer)}
+    # Default team: all three CLIs differ, so the manager breaks the tie.
+    assert got == {"engineer": ["T1", "T4"], "manager": ["T2", "T3"]}
+
+    # Same vendor as the author is the last resort: the researcher on another CLI wins over the manager.
+    manager.cli = "codex_cli"
+    got = {a.id: [t.key for t in ts] for a, ts in review_assignments(tasks, team, engineer)}
+    assert got == {"engineer": ["T1", "T4"], "researcher": ["T2", "T3"]}
+
+    # Everyone on one CLI: the manager, then team order.
+    for a in team:
+        a.cli = "claude_code"
+    got = {a.id: [t.key for t in ts] for a, ts in review_assignments(tasks, team, engineer)}
+    assert got["manager"] == ["T2", "T3"]
+
+
+def test_review_assignment_alone_reviews_own_work():
+    from app.orchestration.phases import review_assignments
+
+    solo = _agent("solo", "manager", "claude_code", 0)
+    [(reviewer, tasks)] = review_assignments([_task("T1", "solo")], [solo], solo)
+    assert reviewer is solo and [t.key for t in tasks] == ["T1"]
