@@ -209,7 +209,7 @@ class PhasesMixin:
                     visible, result, msg_id = await self._call(
                         project_id=project_id,
                         agent_id=agent_id,
-                        purpose="execute_task",
+                        purpose="code_task" if coding is not None else "execute_task",
                         prompt=prompt,
                         kind="task_output",
                         workflow_id=wf_id,
@@ -537,9 +537,13 @@ class PhasesMixin:
             )
             self.ctx.emit(s, wf.project_id, "task.updated", {"id": task_id})
             rejected = result["rejected"]
+            changed = bool(result["files"])
         if rejected:
             listing = "; ".join(f"{r['path']} ({r['reason']})" for r in rejected[:10])
             raise AgentCallFailed(f"Code check failed, discarded: {listing}. Allowed changes stay on the branch.")
+        if not changed:
+            # Review and a proposal built on a coding task that changed nothing would only waste calls.
+            raise AgentCallFailed("The coding agent finished without changing any file in its worktree.")
 
     def _run_reads(
         self, wf_id: str, task_id: str, agent_id: str, result: prompts.TaskResult, visible: str, msg_id: str
