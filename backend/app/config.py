@@ -34,7 +34,9 @@ class Settings(BaseSettings):
     # --- model access ---------------------------------------------------------------------------
     default_mode: Literal["mock", "live"] = Field(default="mock", alias="RESEARCHOS_DEFAULT_MODE")
     mock_delay_ms: int = Field(default=12, alias="RESEARCHOS_MOCK_DELAY_MS")
-    provider_timeout_s: float = Field(default=180.0, alias="RESEARCHOS_PROVIDER_TIMEOUT_S")
+    # Total time allowed for one model call, and the longest silence (no answer or reasoning data).
+    provider_timeout_s: float = Field(default=900.0, alias="RESEARCHOS_PROVIDER_TIMEOUT_S")
+    provider_idle_timeout_s: float = Field(default=120.0, alias="RESEARCHOS_PROVIDER_IDLE_TIMEOUT_S")
     retry_backoff_s: float = Field(default=1.0, alias="RESEARCHOS_RETRY_BACKOFF_S")
 
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")

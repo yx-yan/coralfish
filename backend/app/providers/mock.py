@@ -7,6 +7,7 @@ it never invents citations, DOIs or results, and it reports token usage as unava
 Special model ids for testing failure handling:
   mock-fail   -> every call raises a retryable ProviderError
   mock-flaky  -> the first call per instance fails, later calls succeed
+  mock-truncate -> a non-retryable "cut off at the output limit" error that still reports usage
 """
 
 from __future__ import annotations
@@ -36,6 +37,10 @@ class MockProvider:
     async def stream(self, request: ModelRequest) -> AsyncIterator[StreamEvent]:
         if request.model == "mock-fail":
             raise ProviderError("Simulated provider failure (model 'mock-fail').", retryable=True)
+        if request.model == "mock-truncate":
+            raise ProviderError(
+                "The reply was cut off at the output limit (simulated).", retryable=False, usage=Usage(1000, 4000)
+            )
         if request.model == "mock-flaky" and not self._flaky_failed:
             self._flaky_failed = True
             raise ProviderError("Simulated transient failure (model 'mock-flaky').", retryable=True)

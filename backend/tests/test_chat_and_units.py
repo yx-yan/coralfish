@@ -154,3 +154,121 @@ async def test_default_team_runs_on_deepseek(h: Harness):
     agents = await h.get(f"/api/projects/{pid}/agents")
     assert {a["provider"] for a in agents} == {"deepseek"}
     assert {a["model"] for a in agents} == {"deepseek-v4-pro", "deepseek-flash"}
+
+
+# ---- lessons from the first live DeepSeek run --------------------------------------------------
+def test_json_with_raw_latex_backslashes_is_repaired():
+    text = 'Body\n```json\n{"summary": "Use $\\mathcal{S}$ and \\\\alpha", "findings": []}\n```'
+    visible, data, reason = prompts.split_reply_detailed(text)
+    assert reason == "" and data["summary"] == "Use $\\mathcal{S}$ and \\alpha" and visible == "Body"
+
+
+def test_untagged_fence_and_clear_failure_reasons():
+    assert prompts.split_reply_detailed('x\n```\n{"a": 1}\n```')[1] == {"a": 1}
+    assert "did not end" in prompts.split_reply_detailed("just prose")[2]
+    assert "invalid" in prompts.split_reply_detailed('```json\n{"a": }\n```')[2]
+    with pytest.raises(prompts.OutputError, match="invalid"):
+        prompts.parse_output("plan", None, "the JSON block is invalid (x)")
+
+
+def test_empty_visible_text_falls_back_to_the_structured_content():
+    plan = prompts.parse_output(
+        "plan", {"summary": "Two steps", "tasks": [{"key": "T1", "title": "Scan", "assignee": "researcher"}]}
+    )
+    assert "**T1** Scan → @researcher" in prompts.fallback_visible("plan", plan)
+
+
+def test_output_reference_is_replaced_by_the_reply_markdown():
+    from app.orchestration.engine import _resolve_output_ref
+
+    call = _resolve_output_ref(
+        {"tool": "workspace.write_note", "args": {"path": "a.md", "content": "@output"}}, "# Body"
+    )
+    assert call["args"]["content"] == "# Body" and call["state"] == "proposed"
+
+
+async def test_truncated_reply_is_not_retried_and_its_usage_is_billed(tmp_path):
+    from conftest import start_goal
+
+    async with Harness(tmp_path) as h:
+        pid = await h.project_id()
+        agents = await h.get(f"/api/projects/{pid}/agents")
+        mid = next(a["id"] for a in agents if a["handle"] == "manager")
+        await h.client.patch(f"/api/projects/{pid}/agents/{mid}", json={"model": "mock-truncate"})
+        wid = await start_goal(h, pid)
+        wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+        assert wf["status"] == "failed" and "cut off" in wf["error"]
+        assert wf["iterations"] == 1  # not retried
+
+
+async def test_openai_adapter_reports_truncation_with_usage():
+    def handler(request: httpx.Request) -> httpx.Response:
+        base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_sse(
+                [
+                    {**base, "choices": [{"index": 0, "delta": {"content": "partial"}, "finish_reason": "length"}]},
+                    {
+                        **base,
+                        "choices": [],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 90, "total_tokens": 100},
+                    },
+                ]
+            ),
+        )
+
+    client = openai.AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    p = OpenAIProvider("test", name="deepseek", base_url="https://api.deepseek.com", client=client)
+    with pytest.raises(ProviderError) as e:
+        [x async for x in p.stream(ModelRequest(system="s", messages=[ChatTurn("user", "hi")], model="m"))]
+    assert e.value.retryable is False and e.value.usage.output_tokens == 90
+
+
+async def _events(spec):
+    import asyncio
+
+    from app.providers.base import StreamEvent
+
+    for kind, delay in spec:
+        await asyncio.sleep(delay)
+        yield StreamEvent(type=kind, text="x" if kind == "delta" else "")
+
+
+async def test_reasoning_heartbeats_keep_a_long_call_alive():
+    from app.orchestration.engine import stream_with_timeouts
+
+    spec = [("thinking", 0.03)] * 6 + [("delta", 0.03), ("done", 0)]  # 0.21 s total, never 0.05 s silent
+    out = [e.type async for e in stream_with_timeouts(_events(spec), idle_s=0.1, total_s=5)]
+    assert out[-2:] == ["delta", "done"]
+
+
+async def test_silent_or_overlong_streams_time_out():
+    from app.orchestration.engine import stream_with_timeouts
+
+    with pytest.raises(TimeoutError, match="no data"):
+        [e async for e in stream_with_timeouts(_events([("delta", 0.3)]), idle_s=0.05, total_s=5)]
+    with pytest.raises(TimeoutError, match="exceeded"):
+        [e async for e in stream_with_timeouts(_events([("thinking", 0.04)] * 10), idle_s=0.1, total_s=0.15)]
+
+
+async def test_openai_adapter_turns_reasoning_into_heartbeats():
+    def handler(request: httpx.Request) -> httpx.Response:
+        base = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "m"}
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=_sse(
+                [
+                    {**base, "choices": [{"index": 0, "delta": {"reasoning_content": "secret thoughts"}}]},
+                    {**base, "choices": [{"index": 0, "delta": {"content": "Answer"}, "finish_reason": "stop"}]},
+                ]
+            ),
+        )
+
+    client = openai.AsyncOpenAI(api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    p = OpenAIProvider("test", name="deepseek", base_url="https://api.deepseek.com", client=client)
+    events = [e async for e in p.stream(ModelRequest(system="s", messages=[ChatTurn("user", "hi")], model="m"))]
+    assert [e.type for e in events] == ["thinking", "delta", "done"]
+    assert "secret" not in "".join(e.text for e in events)

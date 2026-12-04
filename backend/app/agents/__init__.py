@@ -26,7 +26,7 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
         "provider": "deepseek",
         "model": "deepseek-v4-pro",
         "color": "indigo",
-        "max_output_tokens": 8000,
+        "max_output_tokens": 16000,
     },
     {
         "handle": "researcher",
@@ -43,7 +43,7 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
         "provider": "deepseek",
         "model": "deepseek-flash",
         "color": "emerald",
-        "max_output_tokens": 8000,
+        "max_output_tokens": 16000,
     },
     {
         "handle": "engineer",
@@ -59,7 +59,7 @@ DEFAULT_AGENTS: list[dict[str, Any]] = [
         "provider": "deepseek",
         "model": "deepseek-v4-pro",
         "color": "amber",
-        "max_output_tokens": 8000,
+        "max_output_tokens": 16000,
     },
 ]
 

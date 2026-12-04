@@ -17,7 +17,7 @@ import copy
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Agent, Approval, Message, ModelCall, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
-from app.providers.base import ChatTurn, ModelRequest, ProviderError
+from app.providers.base import ChatTurn, ModelRequest, ProviderError, StreamEvent
 from app.services import serialize
 from app.services.context import DEFAULT_LIMITS
 from app.services.workspace import WorkspaceError
@@ -627,7 +627,7 @@ class Engine:
                     "summary": result.summary,
                     "findings": [f.model_dump() for f in result.findings],
                     "open_questions": result.open_questions,
-                    "tool_calls": [{**c.model_dump(), "state": "proposed"} for c in result.tool_calls],
+                    "tool_calls": [_resolve_output_ref(c.model_dump(), visible) for c in result.tool_calls],
                 }
                 for f in result.findings:
                     # Agents can never mark their own claims as human-confirmed.
@@ -1051,20 +1051,27 @@ class Engine:
                 usage = None
                 t0 = time.monotonic()
                 try:
-                    async with asyncio.timeout(self.ctx.settings.provider_timeout_s):
-                        async for ev in provider.stream(request):
-                            if workflow_id and workflow_id in self._stop:
-                                raise Interrupted()
-                            if ev.type == "delta" and ev.text:
-                                text += ev.text
-                                self.ctx.bus.publish(project_id, "message.delta", {"id": msg_id, "text": ev.text})
-                            elif ev.type == "done":
-                                usage = ev.usage
-                    visible, data = prompts.split_reply(text)
-                    parsed = prompts.parse_output(purpose, data)
+                    async for ev in stream_with_timeouts(
+                        provider.stream(request),
+                        idle_s=self.ctx.settings.provider_idle_timeout_s,
+                        total_s=self.ctx.settings.provider_timeout_s,
+                    ):
+                        if workflow_id and workflow_id in self._stop:
+                            raise Interrupted()
+                        if ev.type == "delta" and ev.text:
+                            text += ev.text
+                            self.ctx.bus.publish(project_id, "message.delta", {"id": msg_id, "text": ev.text})
+                        elif ev.type == "done":
+                            usage = ev.usage
+                    visible, data, reason = prompts.split_reply_detailed(text)
+                    parsed = prompts.parse_output(purpose, data, reason)
+                    if not visible:
+                        visible = prompts.fallback_visible(purpose, parsed)
                 except (ProviderError, TimeoutError, prompts.OutputError) as e:
-                    err = "The model call timed out." if isinstance(e, TimeoutError) else str(e)
+                    err = str(e) or "The model call timed out."
                     retryable = not isinstance(e, ProviderError) or e.retryable
+                    # A failed call is still billed: keep whatever usage the provider reported.
+                    billed = usage or getattr(e, "usage", None)
                     self._record_call(
                         project_id,
                         workflow_id,
@@ -1074,7 +1081,7 @@ class Engine:
                         request.model,
                         purpose,
                         provider.simulated,
-                        None,
+                        billed,
                         t0,
                         error=err,
                     )
@@ -1101,6 +1108,9 @@ class Engine:
                         m = s.get(Message, msg_id)
                         m.status = "error"
                         m.content = f"**Model call failed** after {attempt} attempt(s): {err}"
+                        if text:
+                            # Kept for diagnosis; shown only via the API, not rendered in chat.
+                            m.data = {"raw_reply_tail": text[-3000:]}
                         s.get(Agent, agent_id).status = "idle"
                         self.ctx.activity(
                             s,
@@ -1186,14 +1196,17 @@ class Engine:
             if workflow_id:
                 wf = s.get(Workflow, workflow_id)
                 wf.iterations += 1
+                # A real call that failed without reporting usage may still have been billed,
+                # so totals become "unavailable" rather than silently too low.
+                unknown_billing = error is None or not simulated
                 if tin is None or tout is None:
-                    if error is None:
+                    if unknown_billing:
                         wf.tokens_known = False
                 else:
                     wf.tokens_in += tin
                     wf.tokens_out += tout
                 if cost is None:
-                    if error is None:
+                    if unknown_billing:
                         wf.cost_known = False
                 else:
                     wf.cost_usd += cost
@@ -1321,6 +1334,42 @@ class Engine:
                 continue
             out.append(prompts.untrusted(f, text + ("\n[truncated]" if truncated else "")))
         return "\n".join(out)
+
+
+async def stream_with_timeouts(gen: AsyncIterator[StreamEvent], *, idle_s: float, total_s: float):
+    """Yield events from a provider stream; fail if it goes silent for `idle_s` or runs past `total_s`."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + total_s
+    it = gen.__aiter__()
+    try:
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise TimeoutError(f"The model call exceeded {total_s:.0f} s.")
+            try:
+                ev = await asyncio.wait_for(it.__anext__(), timeout=min(idle_s, remaining))
+            except StopAsyncIteration:
+                return
+            except TimeoutError:
+                if loop.time() >= deadline:
+                    raise TimeoutError(f"The model call exceeded {total_s:.0f} s.") from None
+                raise TimeoutError(f"The provider sent no data for {idle_s:.0f} s.") from None
+            yield ev
+    finally:
+        aclose = getattr(it, "aclose", None)
+        if aclose is not None:
+            try:
+                await aclose()
+            except Exception:  # noqa: BLE001 - closing a broken stream must not mask the real error
+                pass
+
+
+def _resolve_output_ref(call: dict[str, Any], visible: str) -> dict[str, Any]:
+    """A tool call may write the reply's own markdown with content "@output" instead of repeating it."""
+    args = dict(call.get("args") or {})
+    if args.get("content") == prompts.OUTPUT_REF:
+        args["content"] = visible
+    return {**call, "args": args, "state": "proposed"}
 
 
 def _clip(text: str, n: int) -> str:

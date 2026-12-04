@@ -53,6 +53,7 @@ class OpenAIProvider:
         # OpenAI's current models take max_completion_tokens; many compatible servers only know max_tokens.
         limit_key = "max_completion_tokens" if self.name == "openai" else "max_tokens"
         usage = Usage()
+        finish_reason = None
         try:
             resp = await client.chat.completions.create(
                 model=request.model,
@@ -65,6 +66,11 @@ class OpenAIProvider:
                 if chunk.usage is not None:
                     usage = Usage(input_tokens=chunk.usage.prompt_tokens, output_tokens=chunk.usage.completion_tokens)
                 for choice in chunk.choices or []:
+                    if choice.finish_reason:
+                        finish_reason = choice.finish_reason
+                    if choice.delta and getattr(choice.delta, "reasoning_content", None):
+                        # DeepSeek and similar stream their reasoning separately; we only keep the answer.
+                        yield StreamEvent(type="thinking")
                     if choice.delta and choice.delta.content:
                         yield StreamEvent(type="delta", text=choice.delta.content)
         except openai.AuthenticationError as e:
@@ -77,4 +83,12 @@ class OpenAIProvider:
             raise ProviderError(f"{self.name} API error {e.status_code}.", retryable=e.status_code >= 500) from e
         except openai.APIConnectionError as e:
             raise ProviderError(f"Could not reach the {self.name} API.", retryable=True) from e
+        if finish_reason == "length":
+            # Retrying the same request would be cut off again, so this is not retryable.
+            raise ProviderError(
+                f"The reply was cut off at the output limit ({request.max_output_tokens} tokens). "
+                "Raise the agent's max output tokens.",
+                retryable=False,
+                usage=usage,
+            )
         yield StreamEvent(type="done", usage=usage)

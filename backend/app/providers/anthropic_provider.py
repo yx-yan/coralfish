@@ -64,10 +64,15 @@ class AnthropicProvider:
         except anthropic.APIConnectionError as e:
             raise ProviderError("Could not reach the Anthropic API.", retryable=True) from e
 
-        if final.stop_reason == "refusal":
-            raise ProviderError("The model declined this request (stop_reason=refusal).", retryable=False)
         u = final.usage
-        yield StreamEvent(
-            type="done",
-            usage=Usage(input_tokens=getattr(u, "input_tokens", None), output_tokens=getattr(u, "output_tokens", None)),
-        )
+        usage = Usage(input_tokens=getattr(u, "input_tokens", None), output_tokens=getattr(u, "output_tokens", None))
+        if final.stop_reason == "refusal":
+            raise ProviderError("The model declined this request (stop_reason=refusal).", retryable=False, usage=usage)
+        if final.stop_reason == "max_tokens":
+            raise ProviderError(
+                f"The reply was cut off at the output limit ({request.max_output_tokens} tokens). "
+                "Raise the agent's max output tokens.",
+                retryable=False,
+                usage=usage,
+            )
+        yield StreamEvent(type="done", usage=usage)

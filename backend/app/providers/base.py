@@ -35,7 +35,8 @@ class Usage:
 
 @dataclass
 class StreamEvent:
-    type: Literal["delta", "done"]
+    # "thinking" carries no text: it only signals that a reasoning model is still working.
+    type: Literal["delta", "thinking", "done"]
     text: str = ""
     usage: Usage | None = None
 
@@ -43,9 +44,11 @@ class StreamEvent:
 class ProviderError(Exception):
     """A model call failed. `retryable` tells the engine whether trying again can help."""
 
-    def __init__(self, message: str, *, retryable: bool = True):
+    def __init__(self, message: str, *, retryable: bool = True, usage: Usage | None = None):
         super().__init__(message)
         self.retryable = retryable
+        # Tokens already billed for a call that still failed (e.g. truncated output), if known.
+        self.usage = usage
 
 
 class ProviderNotConfigured(ProviderError):
