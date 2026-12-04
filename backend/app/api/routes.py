@@ -11,6 +11,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from app import permissions
 from app.agents import CLI_CHOICES
 from app.memory import KINDS, STATUSES
 from app.models import (
@@ -77,6 +78,7 @@ def settings(ctx: Ctx) -> dict[str, Any]:
         "cli_choices": list(CLI_CHOICES),
         "providers": ctx.providers.status(),
         "tools": [{"name": t.name, "description": t.description, "risk": t.risk} for t in TOOLS.values()],
+        "capabilities": permissions.catalogue(),
         "shell_enabled": False,
         "default_limits": DEFAULT_LIMITS,
         "memory_kinds": KINDS,
@@ -99,6 +101,8 @@ class ProjectPatch(BaseModel):
     limits: dict[str, float] | None = None
     # Absolute path of a local git repository to attach read-only; "" detaches it.
     repo_path: str | None = Field(default=None, max_length=1000)
+    # Permission ceiling (ADR 0008): {capability: {"level": "off"|"ask"|"delegate", "scope": [glob]}}.
+    permissions: dict[str, Any] | None = None
 
 
 @router.get("/projects")
@@ -151,6 +155,14 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             p.limits = {**DEFAULT_LIMITS, **(p.limits or {}), **normalize_limits(body.limits)}
         if body.repo_path is not None:
             _attach_repo(ctx, s, p, body.repo_path)
+        if body.permissions is not None:
+            try:
+                changed = permissions.validate_ceiling(body.permissions)
+            except permissions.PermissionConfigError as e:
+                raise HTTPException(400, str(e)) from e
+            p.permissions = {**(p.permissions or {}), **changed}
+            summary = ", ".join(f"{k}: {v['level']} {v['scope']}" for k, v in changed.items())
+            ctx.activity(s, pid, "human", "permissions.updated", f"Permission ceiling changed: {summary}")
         ctx.emit(s, pid, "project.updated", {})
         return serialize.project(p)
 

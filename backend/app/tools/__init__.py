@@ -8,6 +8,7 @@ Prompt text can never grant a permission.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -102,8 +103,16 @@ REPO_DATA_READ_MAX_CHARS = 6_000
 DATA_SUFFIXES = frozenset({".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".log", ".txt"})
 
 
-def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo: RepoView | None) -> str:
-    """Run one read-only repository request. Raises ToolDenied with the reason when it is refused."""
+def run_repo_read(
+    tool: str,
+    args: dict[str, Any],
+    agent_tools: list[str],
+    repo: RepoView | None,
+    allow: Callable[[str], bool] | None = None,
+) -> str:
+    """Run one read-only repository request. Raises ToolDenied with the reason when it is refused.
+    `allow` is the task's read permission (see `app.permissions.path_checker`); None means no
+    filtering, which only callers outside a task use."""
     if tool not in REPO_READ_TOOLS:
         raise ToolDenied(f"'{tool}' is not a repository read tool.")
     if repo is None:
@@ -114,14 +123,14 @@ def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo:
         raise ToolDenied("Tool arguments must be an object.")
     try:
         if tool == "repo.list":
-            entries, truncated = repo.list(str(args.get("path") or ""))
+            entries, truncated = repo.list(str(args.get("path") or ""), allow=allow)
             lines = [f"{e.path}/" if e.type == "dir" else f"{e.path} ({e.size} bytes)" for e in entries]
             return "\n".join(lines) + ("\n[more entries not shown]" if truncated else "") or "(empty)"
         if tool == "repo.read_file":
             path = str(args.get("path") or "")
             data = PurePosixPath(path).suffix.lower() in DATA_SUFFIXES
             cap = REPO_DATA_READ_MAX_CHARS if data else REPO_READ_MAX_CHARS
-            text, truncated = repo.read_text(path, max_bytes=cap)
+            text, truncated = repo.read_text(path, max_bytes=cap, allow=allow)
             if not truncated:
                 return text
             if data:
@@ -131,7 +140,7 @@ def run_repo_read(tool: str, args: dict[str, Any], agent_tools: list[str], repo:
                     "path_glob for the rows you need]"
                 )
             return text + f"\n[truncated at {cap:,} bytes]"
-        hits, truncated = repo.search(str(args.get("query") or ""), str(args.get("path_glob") or ""))
+        hits, truncated = repo.search(str(args.get("query") or ""), str(args.get("path_glob") or ""), allow=allow)
         return "\n".join(hits) + ("\n[more matches not shown]" if truncated else "") or "(no matches)"
     except RepoError as e:
         raise ToolDenied(str(e)) from e

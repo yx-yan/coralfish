@@ -53,6 +53,8 @@ class ApprovalsMixin:
             )
             if a.kind == "tool":
                 self._decide_tool(s, a, decision, note)
+            elif a.kind == "grant":
+                self._decide_grant(s, a, decision, note)
             else:
                 self._decide_direction(s, a, wf, decision, note)
             if wf.status == "waiting_approval":
@@ -65,6 +67,26 @@ class ApprovalsMixin:
         if start:
             self.start(wf_id)
         return out
+
+    def _decide_grant(self, s: Session, a: Approval, decision: str, note: str) -> None:
+        """A permission the manager requested beyond the delegated ceiling. Approve grants it as the
+        human's own decision; reject (or request changes, which has nothing to redo) refuses it."""
+        task = s.get(Task, a.task_id)
+        if task is None:
+            return
+        grants = copy.deepcopy(task.grants or [])
+        for g in grants:
+            if g.get("approval_id") == a.id and g.get("status") == "pending":
+                g["status"] = "granted" if decision == "approve" else "refused"
+                g["source"] = "human" if decision == "approve" else g.get("source", "manager")
+                if note:
+                    g["note"] = note
+        task.grants = grants
+        if task.status == "waiting_approval" and not any(g.get("status") == "pending" for g in grants):
+            inp = dict(task.input or {})
+            task.status = inp.pop("status_before_grants", "pending")
+            task.input = inp
+        self.ctx.emit(s, a.project_id, "task.updated", {"id": task.id})
 
     def _decide_tool(self, s: Session, a: Approval, decision: str, note: str) -> None:
         task = s.get(Task, a.task_id)

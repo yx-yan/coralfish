@@ -58,7 +58,8 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
 
 ## Rules
 
-- **Approvals are enforced in code.** Never move a permission decision into a prompt. New tools go
+- **Approvals are enforced in code.** Never move a permission decision into a prompt. Task permissions
+  (ADR 0008) are decided by `app/permissions.py` against the human's ceiling; the manager only requests. New tools go
   into `TOOLS` with a risk level, are evaluated by `ToolPolicy`, and gated calls must raise
   `ApprovalRequired` without `approved=True`. Add tests in `test_security.py`.
 - **All file access goes through `Workspace.resolve`** (or `RepoView.resolve` for an attached

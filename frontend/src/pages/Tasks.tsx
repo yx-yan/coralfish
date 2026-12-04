@@ -117,6 +117,34 @@ function TaskDetail({
               ))}
             </ul>
           </section>
+          {t.grants && t.grants.length > 0 && (
+            <section>
+              <h3 className="mb-1 text-xs font-semibold text-zinc-500 uppercase">Permissions</h3>
+              <ul className="space-y-1" aria-label="Task permissions">
+                {t.grants.map((g, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-2">
+                    <code className="text-xs">{g.capability}</code>
+                    <span className="text-xs text-zinc-500">{g.scope.join(", ") || "-"}</span>
+                    <Badge
+                      tone={g.status === "granted" ? "emerald" : g.status === "pending" ? "amber" : "red"}
+                    >
+                      {g.status}
+                    </Badge>
+                    <span className="text-xs text-zinc-400">
+                      {g.source === "human"
+                        ? "approved by you"
+                        : g.source === "default"
+                          ? "default"
+                          : "by manager"}
+                    </span>
+                    {g.status === "refused" && g.decision && (
+                      <span className="text-xs text-zinc-500">({g.decision})</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {t.feedback && (
             <section>
               <h3 className="mb-1 text-xs font-semibold text-zinc-500 uppercase">Human feedback</h3>

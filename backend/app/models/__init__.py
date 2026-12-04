@@ -44,6 +44,8 @@ class Project(Timestamped, Base):
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # Absolute path of a local git repository attached read-only (ADR 0008). None: no repository.
     repo_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    # Permission ceiling set by the human (ADR 0008): {capability: {"level", "scope"}}. Empty: defaults.
+    permissions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class Agent(Timestamped, Base):
@@ -121,6 +123,9 @@ class Task(Timestamped, Base):
     input: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     output: Mapped[str | None] = mapped_column(Text, nullable=True)
     output_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Permissions for this task (ADR 0008): [{"capability", "scope", "status", "source", ...}].
+    # None: planned before grants existed, which means the project's default grants.
+    grants: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True, default=None)
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

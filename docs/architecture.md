@@ -122,11 +122,11 @@ lose on restart.
 
 | Table | Key fields |
 | --- | --- |
-| `projects` | name, mode (`subscription`/`manual`/`mock`/`live`; `local` planned), paid-API consent, default limits, attached repository path (read-only) |
+| `projects` | name, mode (`subscription`/`manual`/`mock`/`live`; `local` planned), paid-API consent, default limits, attached repository path (read-only), permission ceiling |
 | `agents` | handle, role (`manager`/`researcher`/`reviewer`/`custom`), CLI (`claude_code`/`codex_cli`/`gemini_cli`/`manual`), CLI model alias, API provider and model (paid API mode only), system prompt, tools, max output tokens |
 | `workflows` | goal, status, phase, revision, feedback, limits, iterations, tokens, cost, active seconds |
-| `tasks` | key, title, description, assignee, status, priority, depends_on, acceptance criteria, input (including repository read rounds), output, output_data (findings, tool calls), attempts |
-| `approvals` | kind (`decision`/`tool`), proposed action, reason, alternatives, expected outcome, risk, estimated cost, payload, status, note |
+| `tasks` | key, title, description, assignee, status, priority, depends_on, acceptance criteria, input (including repository read rounds), output, output_data (findings, tool calls), grants (permissions), attempts |
+| `approvals` | kind (`decision`/`tool`/`grant`), proposed action, reason, alternatives, expected outcome, risk, estimated cost, payload, status, note |
 | `messages` | author, kind (plan, task_output, read_request, review, proposal, report, chat, event), content, status, simulated |
 | `memory_items` | kind, status (`confirmed`/`agent_inferred`/`unverified`), source |
 | `activity_events` | append-only log; task execution logs are the events with that task id |
@@ -196,7 +196,29 @@ step 1). Nothing is ever written to it.
   With the file list up front, both engineer tasks named ten files in their first round and
   answered after it. Codex still costs about 20,000 input tokens per call of its own overhead.
 - **Who may read.** Attaching a repository adds the three read tools to every agent; remove them on
-  the Agents page to keep an agent out. Repository tools are refused as `tool_calls`.
+  the Agents page to keep an agent out. Repository tools are refused as `tool_calls`. Which paths a
+  task may read is set by the permission ceiling and the task's grants (next section).
+
+## Permission ceiling and task grants
+
+[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md), step 2. `app/permissions.py`.
+
+- **Ceiling (human only).** Per project, each capability is `off`, `ask` or `delegate`, with path
+  patterns as scope. Defaults: `repo.read` delegate `**`; `repo.write` ask; `tests.run` delegate;
+  `experiment.run` ask; `network` off and locked there. Only `repo.read` is usable in this step;
+  requests for the others are refused as not available yet.
+- **Grants (manager, checked by code).** A planned task may carry `permissions` requests. At plan
+  time `evaluate_request` decides each one: inside a delegated scope it is granted; on an `ask`
+  capability or beyond the delegated scope it becomes a `grant` approval and the task waits
+  (`waiting_approval`); on `off` or an unavailable capability it is refused and logged. With
+  `repo.read` delegated, every task gets the ceiling's read scope by default; a request for
+  `repo.read` replaces that default with the requested (narrower or approved) scope.
+- **Use time.** `path_checker` decides each read again: a default or manager grant must also lie
+  inside the *current* ceiling, so lowering the ceiling applies at once to tasks already planned. A
+  grant the human approved may go beyond the ceiling's scope, but nothing passes a capability set to
+  `off`. Task prompts list only the files the task may read, and state its permissions.
+- **Decisions.** Approving a `grant` approval marks it granted by the human; rejecting refuses it.
+  When no grant of a task is pending, the task returns to its earlier status and the workflow runs on.
 
 ## Chat routing
 

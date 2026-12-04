@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import permissions
 from app.agents import effective_cli
-from app.models import Agent, Approval, Message, Task, Workflow, utcnow
+from app.models import Agent, Approval, Message, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
 from app.orchestration.common import (
     AgentCallFailed,
@@ -104,6 +105,7 @@ class PhasesMixin:
                 )
                 s.add(t)
                 s.flush()
+                self._apply_grants(s, wf, t, pt, manager)
                 key_to_id[pt.key] = t.id
                 self.ctx.activity(
                     s,
@@ -292,12 +294,95 @@ class PhasesMixin:
             self.ctx.emit(s, project_id, "memory.updated", {})
         return True
 
+    def _apply_grants(self, s: Session, wf: Workflow, task: Task, pt: prompts.PlannedTask, manager: Agent) -> None:
+        """Decide the manager's permission requests for a new task against the human's ceiling.
+        Code decides: granted, pending the human's approval, or refused. Never the prompt."""
+        project = s.get(Project, wf.project_id)
+        ceil = permissions.ceiling(project.permissions)
+        grants = permissions.default_grants(ceil, bool(project.repo_path))
+        if any(r.capability == "repo.read" for r in pt.permissions):
+            grants = [g for g in grants if g["capability"] != "repo.read"]  # the manager narrows the default
+        for req in pt.permissions:
+            verdict, why = permissions.evaluate_request(ceil, req.capability, req.scope)
+            scope = req.scope or list(ceil.get(req.capability, {}).get("scope", []))
+            grant: dict[str, Any] = {
+                "capability": req.capability,
+                "scope": scope,
+                "source": "manager",
+                "reason": req.reason[:500],
+                "decision": why,
+                "status": {"grant": "granted", "ask": "pending", "refuse": "refused"}[verdict],
+            }
+            if verdict == "ask":
+                a = Approval(
+                    project_id=wf.project_id,
+                    workflow_id=wf.id,
+                    task_id=task.id,
+                    agent_id=manager.id,
+                    kind="grant",
+                    title=f"{task.key}: {req.capability} → {', '.join(scope) or '(whole scope)'}",
+                    proposed_action=(
+                        f"@{manager.handle} asks to give task {task.key} '{task.title}' the permission "
+                        f"`{req.capability}` for {', '.join(scope) or 'the ceiling scope'}."
+                    ),
+                    reason=req.reason or why,
+                    alternatives=[
+                        "Reject: the task runs without this permission",
+                        "Raise the ceiling in Settings to delegate this kind of request in future",
+                    ],
+                    expected_outcome=why,
+                    risk=why,
+                    risk_level="low" if req.capability == "repo.read" else "high",
+                    estimated_cost="No model cost",
+                    payload={"grant_index": len(grants), "capability": req.capability, "scope": scope},
+                )
+                s.add(a)
+                s.flush()
+                grant["approval_id"] = a.id
+                self.ctx.activity(
+                    s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
+                )
+                self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
+            elif verdict == "refuse":
+                self.ctx.activity(
+                    s,
+                    wf.project_id,
+                    "system",
+                    "grant.refused",
+                    f"Refused {req.capability} for {task.key}: {why}",
+                    workflow_id=wf.id,
+                    task_id=task.id,
+                )
+            grants.append(grant)
+        task.grants = grants
+        if any(g["status"] == "pending" for g in grants):
+            task.input = {**(task.input or {}), "status_before_grants": task.status}
+            task.status = "waiting_approval"
+            self._system_message(
+                s,
+                wf.project_id,
+                f"Approval needed: permissions requested for {task.key}. The task waits until you decide.",
+                wf.id,
+            )
+
     def _repo_for_planning(self, s: Session, project_id: str) -> str:
         """Top-level listing and the README's opening, so the plan can name real files."""
         repo = self.ctx.repo(s, project_id)
         if repo is None:
             return ""
+        ceil = permissions.ceiling(s.get(Project, project_id).permissions)
+        read = ceil["repo.read"]
+        rule = {
+            "delegate": f"every task may read {read['scope']} by default; to narrow a task, request "
+            "repo.read with a smaller scope, and anything beyond the ceiling goes to the human",
+            "ask": "each task that needs to read must request repo.read, and the human approves each request",
+            "off": "reading is switched off for this project",
+        }[read["level"]]
         out = (
+            f"\nPermission ceiling for repo.read: {read['level']} ({rule}). Writing code, running tests "
+            "and experiments, and network access are not available yet.\n"
+        )
+        out += (
             f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "
             f"name the files a task should start from.\nEvery readable file, with its size:\n"
             f"{prompts.untrusted(repo.name + '/', repo.tree())}\n"
@@ -325,11 +410,14 @@ class PhasesMixin:
             done = list((task.input or {}).get("reads", []))
             if not result.reads or repo is None or len(done) >= READ_ROUNDS:
                 return None  # an answer; reads without a repository or past the last round are ignored
+            allow = self._read_permission(s, wf.project_id, task)
             calls = []
             for r in result.reads:
                 call: dict[str, Any] = {"tool": r.tool, "args": r.args}
                 try:
-                    call["result"] = run_repo_read(r.tool, r.args, agent.tools or [], repo)
+                    if allow is None:
+                        raise ToolDenied("This task has no permission to read the repository.")
+                    call["result"] = run_repo_read(r.tool, r.args, agent.tools or [], repo, allow)
                 except ToolDenied as e:
                     call["error"] = str(e)
                 calls.append(call)
