@@ -141,6 +141,24 @@ def evaluate_request(ceil: dict[str, dict[str, Any]], capability: str, scope: li
     return "ask", f"Scope {scope} goes beyond the delegated scope {entry['scope']}."
 
 
+def split_request(
+    ceil: dict[str, dict[str, Any]], capability: str, scope: list[str]
+) -> list[tuple[str, list[str], str]]:
+    """Decide a request pattern by pattern: the part inside the delegated scope is granted, and only
+    the rest goes to the human. Returns [(verdict, scope, reason)], at most one entry per verdict."""
+    verdict, why = evaluate_request(ceil, capability, scope)
+    if verdict != "ask" or ceil[capability]["level"] != "delegate" or not scope:
+        return [(verdict, list(scope) or list(ceil.get(capability, {}).get("scope", [])), why)]
+    allowed = ceil[capability]["scope"]
+    inside = [p for p in scope if covered([p], allowed)]
+    outside = [p for p in scope if p not in inside]
+    out = []
+    if inside:
+        out.append(("grant", inside, "Inside the delegated scope."))
+    out.append(("ask", outside, f"Beyond the delegated scope {allowed}."))
+    return out
+
+
 def default_grants(ceil: dict[str, dict[str, Any]], repo_attached: bool) -> list[dict[str, Any]]:
     """Grants every task gets without asking: repository reads within the ceiling, when delegated."""
     entry = ceil["repo.read"]

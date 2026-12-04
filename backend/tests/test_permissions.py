@@ -58,6 +58,18 @@ def test_requests_are_granted_sent_to_the_human_or_refused():
     assert P.evaluate_request(off, "repo.read", ["src/**"])[0] == "refuse"
 
 
+def test_mixed_requests_are_split_so_only_the_excess_reaches_the_human():
+    ceil = P.ceiling({"repo.read": {"level": "delegate", "scope": ["src/**"]}})
+    parts = P.split_request(ceil, "repo.read", ["src/rl/**", "configs/rl/**", "src/sim/**"])
+    assert [(v, s) for v, s, _ in parts] == [("grant", ["src/rl/**", "src/sim/**"]), ("ask", ["configs/rl/**"])]
+    assert [v for v, _, _ in P.split_request(ceil, "repo.read", ["reports/**"])] == ["ask"]
+    assert [v for v, _, _ in P.split_request(ceil, "repo.read", ["src/a/**"])] == ["grant"]
+    asked = P.ceiling({"repo.read": {"level": "ask", "scope": ["**"]}})
+    assert [(v, s) for v, s, _ in P.split_request(asked, "repo.read", ["src/**", "x/**"])] == [
+        ("ask", ["src/**", "x/**"])
+    ]
+
+
 def test_use_time_check_follows_the_current_ceiling():
     delegated = [{"capability": "repo.read", "scope": ["src/**"], "status": "granted", "source": "manager"}]
     human = [{"capability": "repo.read", "scope": ["reports/**"], "status": "granted", "source": "human"}]
@@ -214,3 +226,52 @@ async def test_read_off_hides_the_repository_from_tasks(h: Harness, repo_dir: Pa
     seen = scripted(h, plan, task_script)
     await start_goal(h, pid)
     assert seen and all(len(p) == 2 for p in seen.values())
+
+
+async def test_rejecting_the_excess_keeps_the_part_inside_the_ceiling(h: Harness, repo_dir: Path):
+    from sqlalchemy import select
+
+    from app.models import Task
+    from app.orchestration.prompts import PermissionRequest, Plan, PlannedTask, ReadRequest, TaskResult
+
+    pid = await h.project_id()
+    await h.client.patch(
+        f"/api/projects/{pid}",
+        json={"repo_path": str(repo_dir), "permissions": {"repo.read": {"level": "delegate", "scope": ["src/**"]}}},
+    )
+    plan = Plan(
+        tasks=[
+            PlannedTask(
+                key="T1",
+                title="Read code and reports",
+                assignee="researcher",
+                permissions=[PermissionRequest(capability="repo.read", scope=["src/pkg/**", "reports/**"])],
+            )
+        ]
+    )
+
+    def task_script(prompt: str, n: int):
+        if n == 1:
+            return TaskResult(
+                reads=[
+                    ReadRequest(tool="repo.read_file", args={"path": "src/pkg/model.py"}),
+                    ReadRequest(tool="repo.read_file", args={"path": "reports/summary.md"}),
+                ]
+            )
+        return TaskResult(summary="done")
+
+    scripted(h, plan, task_script)
+    wid = await start_goal(h, pid)
+    [grant] = [a for a in await pending(h, pid) if a["kind"] == "grant"]
+    assert grant["title"] == "T1: repo.read → reports/**"  # only the excess
+    await h.post(f"/api/projects/{pid}/approvals/{grant['id']}/decision", {"decision": "reject"}, 200)
+    await h.idle()
+    with h.ctx.tx() as s:
+        t1 = s.scalars(select(Task).where(Task.workflow_id == wid, Task.key == "T1")).one()
+        assert [(g["scope"], g["status"]) for g in t1.grants] == [
+            (["src/pkg/**"], "granted"),
+            (["reports/**"], "refused"),
+        ]
+        calls = {c["args"]["path"]: c for c in t1.input["reads"][0]["calls"]}
+        assert "SIGN CHECK" in calls["src/pkg/model.py"]["result"]
+        assert "outside the task's read permission" in calls["reports/summary.md"]["error"]

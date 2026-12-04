@@ -303,57 +303,8 @@ class PhasesMixin:
         if any(r.capability == "repo.read" for r in pt.permissions):
             grants = [g for g in grants if g["capability"] != "repo.read"]  # the manager narrows the default
         for req in pt.permissions:
-            verdict, why = permissions.evaluate_request(ceil, req.capability, req.scope)
-            scope = req.scope or list(ceil.get(req.capability, {}).get("scope", []))
-            grant: dict[str, Any] = {
-                "capability": req.capability,
-                "scope": scope,
-                "source": "manager",
-                "reason": req.reason[:500],
-                "decision": why,
-                "status": {"grant": "granted", "ask": "pending", "refuse": "refused"}[verdict],
-            }
-            if verdict == "ask":
-                a = Approval(
-                    project_id=wf.project_id,
-                    workflow_id=wf.id,
-                    task_id=task.id,
-                    agent_id=manager.id,
-                    kind="grant",
-                    title=f"{task.key}: {req.capability} → {', '.join(scope) or '(whole scope)'}",
-                    proposed_action=(
-                        f"@{manager.handle} asks to give task {task.key} '{task.title}' the permission "
-                        f"`{req.capability}` for {', '.join(scope) or 'the ceiling scope'}."
-                    ),
-                    reason=req.reason or why,
-                    alternatives=[
-                        "Reject: the task runs without this permission",
-                        "Raise the ceiling in Settings to delegate this kind of request in future",
-                    ],
-                    expected_outcome=why,
-                    risk=why,
-                    risk_level="low" if req.capability == "repo.read" else "high",
-                    estimated_cost="No model cost",
-                    payload={"grant_index": len(grants), "capability": req.capability, "scope": scope},
-                )
-                s.add(a)
-                s.flush()
-                grant["approval_id"] = a.id
-                self.ctx.activity(
-                    s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
-                )
-                self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
-            elif verdict == "refuse":
-                self.ctx.activity(
-                    s,
-                    wf.project_id,
-                    "system",
-                    "grant.refused",
-                    f"Refused {req.capability} for {task.key}: {why}",
-                    workflow_id=wf.id,
-                    task_id=task.id,
-                )
-            grants.append(grant)
+            for verdict, scope, why in permissions.split_request(ceil, req.capability, req.scope):
+                grants.append(self._grant_for(s, wf, task, manager, req, verdict, scope, why, len(grants)))
         task.grants = grants
         if any(g["status"] == "pending" for g in grants):
             task.input = {**(task.input or {}), "status_before_grants": task.status}
@@ -364,6 +315,69 @@ class PhasesMixin:
                 f"Approval needed: permissions requested for {task.key}. The task waits until you decide.",
                 wf.id,
             )
+
+    def _grant_for(
+        self,
+        s: Session,
+        wf: Workflow,
+        task: Task,
+        manager: Agent,
+        req: prompts.PermissionRequest,
+        verdict: str,
+        scope: list[str],
+        why: str,
+        index: int,
+    ) -> dict[str, Any]:
+        """One grant record for (part of) a request; an approval when the human must decide."""
+        grant: dict[str, Any] = {
+            "capability": req.capability,
+            "scope": scope,
+            "source": "manager",
+            "reason": req.reason[:500],
+            "decision": why,
+            "status": {"grant": "granted", "ask": "pending", "refuse": "refused"}[verdict],
+        }
+        if verdict == "ask":
+            a = Approval(
+                project_id=wf.project_id,
+                workflow_id=wf.id,
+                task_id=task.id,
+                agent_id=manager.id,
+                kind="grant",
+                title=f"{task.key}: {req.capability} → {', '.join(scope) or '(whole scope)'}",
+                proposed_action=(
+                    f"@{manager.handle} asks to give task {task.key} '{task.title}' the permission "
+                    f"`{req.capability}` for {', '.join(scope) or 'the ceiling scope'}."
+                ),
+                reason=req.reason or why,
+                alternatives=[
+                    "Reject: the task runs without these paths (any part inside the ceiling stays granted)",
+                    "Raise the ceiling in Settings to delegate this kind of request in future",
+                ],
+                expected_outcome=why,
+                risk=why,
+                risk_level="low" if req.capability == "repo.read" else "high",
+                estimated_cost="No model cost",
+                payload={"grant_index": index, "capability": req.capability, "scope": scope},
+            )
+            s.add(a)
+            s.flush()
+            grant["approval_id"] = a.id
+            self.ctx.activity(
+                s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
+            )
+            self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
+        elif verdict == "refuse":
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                "system",
+                "grant.refused",
+                f"Refused {req.capability} for {task.key}: {why}",
+                workflow_id=wf.id,
+                task_id=task.id,
+            )
+        return grant
 
     def _repo_for_planning(self, s: Session, project_id: str) -> str:
         """Top-level listing and the README's opening, so the plan can name real files."""
