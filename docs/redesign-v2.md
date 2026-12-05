@@ -388,7 +388,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | --- | --- | --- | --- |
 | 0 | done | #30 | handoff doc |
 | 1 | done | #31 | ADR 0009, ADR 0010 accepted 2026-12-06 |
-| 2 | in review | | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
+| 2 | in review | #32 | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
 | 3 | not started | | |
 | 4 | not started | | |
 | 5 | not started | | |
