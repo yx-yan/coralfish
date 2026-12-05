@@ -25,23 +25,11 @@ class Database:
         event.listen(self.engine, "connect", _sqlite_pragmas)
         self._factory = sessionmaker(self.engine, expire_on_commit=False)
 
-    def create_all(self) -> None:
-        from app import models  # noqa: F401  (register mappers)
+    def migrate(self, path: Path) -> dict:
+        """Bring the schema up to date with Alembic (see app/migrate.py)."""
+        from app.migrate import migrate
 
-        Base.metadata.create_all(self.engine)
-        self._add_missing_columns()
-
-    def _add_missing_columns(self) -> None:
-        """Minimal forward migration for local databases: add new nullable columns. (Alembic is planned.)"""
-        from sqlalchemy import inspect, text
-
-        insp = inspect(self.engine)
-        with self.engine.begin() as conn:
-            for table in Base.metadata.sorted_tables:
-                existing = {c["name"] for c in insp.get_columns(table.name)}
-                for col in table.columns:
-                    if col.name not in existing and col.nullable:
-                        conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {col.type.compile()}'))
+        return migrate(self.engine, path)
 
     @contextmanager
     def session(self) -> Iterator[Session]:

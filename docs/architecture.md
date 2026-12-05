@@ -146,6 +146,13 @@ reserves its place in the call limit when it starts, so parallel calls cannot ov
 Gateway state that is not project data (last plan state per CLI, probe results, the user's
 extra-usage confirmation) is kept in `data/gateway.json`.
 
+
+The schema is managed by Alembic (`app/migrations`, applied at startup by `app/migrate.py`). Before
+a migration changes an existing database, a copy goes to `data/backups/` (the latest five are kept).
+Migrations run with foreign keys off, because SQLite changes a column by rebuilding its table and
+dropping a parent table with foreign keys on would cascade-delete its children; a foreign key check
+runs before the migration commits.
+
 ## Agent context
 
 Each call receives the agent's own system prompt plus platform rules, the team roster, and only the

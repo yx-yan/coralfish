@@ -37,6 +37,7 @@ backend/app/
   memory/__init__.py        memory store and retrieval
   api/routes.py             REST + SSE
   models/__init__.py        SQLAlchemy models
+  migrate.py, migrations/   Alembic migrations, run at startup (backup first; foreign keys off while migrating)
 backend/tests/              Pytest (in-process app via httpx ASGITransport; Mock provider, no network)
 backend/tests/fakes/        fake_claude.py (stand-in CLI with recorded event shapes), canned replies
 frontend/src/               React app (pages/, components/, lib/)
@@ -70,6 +71,9 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
 - **All file access goes through `Workspace.resolve`** (or `RepoView.resolve` for an attached
   repository, which is read-only and never written). No `open()` on user-supplied paths.
 - **Every query is scoped by project id.** Use `_owned()` in routes.
+- **Every model change needs a migration.** Run `scripts/new_migration.sh "what changes"`, review the
+  file, and keep `test_migration.py` green (it fails when models and migrations differ). Never edit a
+  released migration; add a new one.
 - **The database is the source of truth.** Events are notifications; the UI refetches.
 - **Each engine step commits before the next starts**, so restarts resume cleanly. Do not hold
   workflow state only in memory.
