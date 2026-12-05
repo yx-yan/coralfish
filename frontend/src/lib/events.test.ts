@@ -15,6 +15,7 @@ const msg = (id: string, content = ""): Message => ({
   data: {},
   status: "streaming",
   simulated: true,
+  thread: "team",
   created_at: "2026-12-04T00:00:00Z",
 });
 

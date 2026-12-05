@@ -205,11 +205,25 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
     # Public operations (called by the API)
     # =========================================================================================
     def post_message(
-        self, project_id: str, content: str, mode: str = "chat", files: list[str] | None = None
+        self,
+        project_id: str,
+        content: str,
+        mode: str = "chat",
+        files: list[str] | None = None,
+        thread: str = "team",
     ) -> dict[str, Any]:
+        """A human message. `thread` is "team" or the id of an enabled agent of this project, for a
+        direct conversation with it; goals always go to the team."""
         content = content.strip()
         if not content:
             raise EngineError("Message is empty.")
+        if thread != "team":
+            if mode == "goal":
+                raise EngineError("A goal goes to the whole team.")
+            with self.ctx.tx() as s:
+                agent = s.get(Agent, thread)
+                if agent is None or agent.project_id != project_id or not agent.enabled:
+                    raise EngineError("No such agent in this project.", 404)
         files = files or []
         ws = self.ctx.workspace(project_id)
         for f in files:
@@ -222,6 +236,7 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
                 kind="goal" if mode == "goal" else "chat",
                 content=content,
                 data={"files": files} if files else {},
+                thread=thread,
             )
             s.add(msg)
             s.flush()
@@ -245,7 +260,7 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
         if mode == "goal":
             self.start(result["workflow"]["id"])
         else:
-            self.spawn(self._chat_reply(project_id, content))
+            self.spawn(self._chat_reply(project_id, content, thread))
         return result
 
     def pause(self, project_id: str, wf_id: str) -> None:

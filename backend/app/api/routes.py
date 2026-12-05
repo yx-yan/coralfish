@@ -563,6 +563,89 @@ def _apply_agent(ctx: AppContext, s: Any, a: Agent, body: AgentBody) -> None:
         setattr(a, k, v)
 
 
+_LIVE_TASK = ("in_progress", "waiting_approval", "waiting_job")
+_MD_MARKS = re.compile(r"[*_`#>]+")
+
+
+def _first_plain_line(text: str) -> str:
+    """The first line of a reply that is not a quote (the simulated-output note is one), without
+    Markdown marks."""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith(">"):
+            continue
+        plain = _MD_MARKS.sub("", line).strip()
+        if plain:
+            return plain
+    return ""
+
+
+@router.get("/projects/{pid}/agents/status")
+def agents_status(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+    """Level 1 and 2 status of each enabled agent (docs/redesign-v2.md 6.3), derived from stored
+    records only: what waits for the human, what it is working on, its tasks in the latest workflow
+    and the last thing it finished."""
+    _project(ctx, pid)
+    out = []
+    with ctx.tx() as s:
+        wf = s.scalars(
+            select(Workflow).where(Workflow.project_id == pid).order_by(Workflow.created_at.desc()).limit(1)
+        ).first()
+        tasks = list(s.scalars(select(Task).where(Task.workflow_id == wf.id))) if wf else []
+        tasks.sort(key=lambda t: (len(t.key), t.key))
+        approvals = list(s.scalars(select(Approval).where(Approval.project_id == pid, Approval.status == "pending")))
+        manual = list(
+            s.scalars(select(ManualRequest).where(ManualRequest.project_id == pid, ManualRequest.status == "pending"))
+        )
+        agents = list(
+            s.scalars(select(Agent).where(Agent.project_id == pid, Agent.enabled.is_(True)).order_by(Agent.position))
+        )
+        for a in agents:
+            mine = [t for t in tasks if t.assignee_id == a.id]
+            waits = [x.title for x in approvals if x.agent_id == a.id] + [
+                "Relay a prompt" for m in manual if m.agent_id == a.id
+            ]
+            live = next((t for t in mine if t.status in _LIVE_TASK), None)
+            if waits:
+                status, now = "needs", waits[0]
+            elif a.status == "working" or live is not None:
+                status = "working"
+                if live is not None:
+                    now = f"{live.key} · {live.title}"
+                elif a.role == "manager" and wf is not None and wf.status == "running":
+                    now = wf.phase.replace("_", " ").capitalize()
+                else:
+                    now = "Replying"
+            else:
+                status, now = "idle", None
+            segments = [
+                "done"
+                if t.status == "completed"
+                else "live"
+                if t.status in _LIVE_TASK
+                else "stopped"
+                if t.status in ("failed", "cancelled")
+                else "todo"
+                for t in mine
+            ]
+            finished = [t for t in mine if t.status == "completed"]
+            last_task = max(finished, key=lambda t: t.updated_at) if finished else None
+            last_msg = s.scalars(
+                select(Message)
+                .where(Message.project_id == pid, Message.agent_id == a.id, Message.status == "complete")
+                .order_by(Message.created_at.desc())
+                .limit(1)
+            ).first()
+            if last_task is not None and (last_msg is None or last_task.updated_at >= last_msg.created_at):
+                last = {"text": f"{last_task.key} · {last_task.title}", "at": iso(last_task.updated_at)}
+            elif last_msg is not None and (line := _first_plain_line(last_msg.content)):
+                last = {"text": line[:120], "at": iso(last_msg.created_at)}
+            else:
+                last = None
+            out.append({"id": a.id, "status": status, "now": now, "segments": segments, "last": last})
+    return out
+
+
 @router.get("/projects/{pid}/agents")
 def list_agents(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
     _project(ctx, pid)
@@ -611,27 +694,27 @@ class MessageBody(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
     mode: Literal["chat", "goal"] = "chat"
     files: list[str] = Field(default_factory=list, max_length=5)
+    # "team", or an agent id for a direct conversation with that agent.
+    thread: str = Field(default="team", min_length=1, max_length=40)
 
 
 @router.get("/projects/{pid}/messages")
-def list_messages(pid: str, ctx: Ctx, limit: int = Query(300, le=1000)) -> list[dict[str, Any]]:
+def list_messages(
+    pid: str, ctx: Ctx, limit: int = Query(300, le=1000), thread: str | None = Query(None, max_length=40)
+) -> list[dict[str, Any]]:
     _project(ctx, pid)
     with ctx.tx() as s:
-        rows = list(
-            s.scalars(
-                select(Message)
-                .where(Message.project_id == pid)
-                .order_by(Message.created_at.desc(), Message.id)
-                .limit(limit)
-            )
-        )
+        q = select(Message).where(Message.project_id == pid)
+        if thread:
+            q = q.where(Message.thread == thread)
+        rows = list(s.scalars(q.order_by(Message.created_at.desc(), Message.id).limit(limit)))
         return [serialize.message(m) for m in reversed(rows)]
 
 
 @router.post("/projects/{pid}/messages", status_code=201)
 async def post_message(pid: str, body: MessageBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
-    return ctx.engine.post_message(pid, body.content, body.mode, body.files)
+    return ctx.engine.post_message(pid, body.content, body.mode, body.files, body.thread)
 
 
 @router.get("/projects/{pid}/workflows")

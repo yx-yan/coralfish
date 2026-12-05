@@ -252,6 +252,7 @@ class ManualChatMixin:
                 data={**(data or {}), "via": "manual", "provider": "manual"},
                 status="complete",
                 simulated=False,
+                thread=str(((manual_context or {}).get("meta") or {}).get("thread") or "team"),
             )
             s.add(msg)
             s.flush()

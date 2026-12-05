@@ -29,20 +29,27 @@ class ChatMixin:
     # =========================================================================================
     # Chat (no workflow): @mentions route directly; otherwise the manager answers or hands off.
     # =========================================================================================
-    async def _chat_reply(self, project_id: str, content: str) -> None:
+    async def _chat_reply(self, project_id: str, content: str, thread: str = "team") -> None:
+        """Team thread: @mentions route directly, otherwise the manager answers or hands off. An agent's
+        own thread (thread = its id): only that agent answers, from that thread's history."""
         with self.ctx.tx() as s:
             agents = self._agents(s, project_id)
             by_handle = {a.handle.lower(): a for a in agents}
             mentioned: list[Agent] = []
-            for h in MENTION.findall(content):
-                a = by_handle.get(h.lower())
-                if a and a not in mentioned:
-                    mentioned.append(a)
+            if thread == "team":
+                for h in MENTION.findall(content):
+                    a = by_handle.get(h.lower())
+                    if a and a not in mentioned:
+                        mentioned.append(a)
             manager = self._manager(s, project_id)
             recent = list(
                 s.scalars(
                     select(Message)
-                    .where(Message.project_id == project_id, Message.kind.in_(("chat", "goal")))
+                    .where(
+                        Message.project_id == project_id,
+                        Message.kind.in_(("chat", "goal")),
+                        Message.thread == thread,
+                    )
                     .order_by(Message.created_at.desc())
                     .limit(20)
                 )
@@ -55,15 +62,34 @@ class ChatMixin:
             )
             mentioned_ids = [a.id for a in mentioned[:3]]
             manager_id = manager.id
+            direct = next((a.id for a in agents if a.id == thread), None)
         prompt = f"Recent conversation:\n{transcript}\n\nReply to the human's latest message:\n{content}"
+        if thread != "team":
+            if direct:
+                await self._chat_turn(
+                    project_id,
+                    direct,
+                    prompt,
+                    {"user_message": content, "is_handoff": True, "thread": thread},
+                    may_hand_off=False,
+                )
+            return
         if mentioned_ids:
             for aid in mentioned_ids:
                 await self._chat_turn(
-                    project_id, aid, prompt, {"user_message": content, "is_handoff": True}, may_hand_off=False
+                    project_id,
+                    aid,
+                    prompt,
+                    {"user_message": content, "is_handoff": True, "thread": "team"},
+                    may_hand_off=False,
                 )
             return
         await self._chat_turn(
-            project_id, manager_id, prompt, {"user_message": content, "is_handoff": False}, may_hand_off=True
+            project_id,
+            manager_id,
+            prompt,
+            {"user_message": content, "is_handoff": False, "thread": "team"},
+            may_hand_off=True,
         )
 
     async def _chat_turn(
@@ -107,6 +133,6 @@ class ChatMixin:
                 project_id,
                 target_id,
                 f"{prompt}\n\nThe manager handed this to you: {ask}",
-                {"user_message": ask, "is_handoff": True},
+                {"user_message": ask, "is_handoff": True, "thread": meta.get("thread", "team")},
                 may_hand_off=False,
             )

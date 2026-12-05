@@ -144,6 +144,7 @@ def message(m: Message) -> dict[str, Any]:
         "data": m.data,
         "status": m.status,
         "simulated": m.simulated,
+        "thread": m.thread,
         "created_at": iso(m.created_at),
     }
 
