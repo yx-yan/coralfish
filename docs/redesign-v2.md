@@ -391,7 +391,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | 2 | in review | #32 | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
 | 3 | in review | #33 | tokens + self-hosted fonts (Geist, Geist Mono, Newsreader), `src/ui` primitives, `/next` routes (Projects list, Studio frame with the real agent sidebar, `/next/kit`), "v2 preview" link in the old sidebar. New screens stay under `/next` until step 10 moves them to `/`. |
 | 4 | in review | #34 | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
-| 5 | in review | | sidebar with three status levels (`GET /agents/status`: needs / working / idle, now, task segments, last), drawer with the team thread and a direct thread per agent (`Message.thread`, migration 0004), Goal chip in the team composer. Approvals still open in the classic view until the canvas (step 6). |
+| 5 | in review | #35 | sidebar with three status levels (`GET /agents/status`: needs / working / idle, now, task segments, last), drawer with the team thread and a direct thread per agent (`Message.thread`, migration 0004), Goal chip in the team composer. Approvals still open in the classic view until the canvas (step 6). |
 | 6 | not started | | |
 | 7 | not started | | |
 | 8 | not started | | |
