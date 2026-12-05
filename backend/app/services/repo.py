@@ -16,6 +16,8 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import re
+import shlex
 import subprocess
 import time
 from collections.abc import Callable
@@ -116,6 +118,67 @@ def validate_pythonpath(raw: list[str], repo_root: Path) -> list[str]:
             raise RepoError(f"'{item}' is not a folder in the repository.", 404)
         out.append(rel.as_posix())
     return out
+
+
+COMMAND_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+MAX_COMMANDS = 10
+MAX_DATA_DIRS = 5
+
+
+def validate_test_commands(raw: dict[str, str]) -> dict[str, list[str]]:
+    """Test commands a human names for jobs (ADR 0008 step 4): {name: command line}. A line is split
+    like a shell would split it, but never run by a shell. `{python}` (the project's interpreter) is
+    the only placeholder and may only start the command; anything else must be an absolute path to an
+    executable. Agents choose a name, never the arguments."""
+    if not isinstance(raw, dict) or len(raw) > MAX_COMMANDS:
+        raise RepoError(f"Give at most {MAX_COMMANDS} test commands, each as name: command line.")
+    out: dict[str, list[str]] = {}
+    for name, line in raw.items():
+        if not isinstance(name, str) or not COMMAND_NAME.match(name):
+            raise RepoError(f"Command name '{name}' must be 1-32 lowercase letters, digits, '-' or '_'.")
+        if not isinstance(line, str) or not line.strip() or len(line) > 1000 or "\0" in line:
+            raise RepoError(f"'{name}' needs a command line of at most 1000 characters.")
+        try:
+            argv = shlex.split(line)
+        except ValueError as e:
+            raise RepoError(f"'{name}': {e}") from e
+        if len(argv) > 40:
+            raise RepoError(f"'{name}' has more than 40 arguments.")
+        head, rest = argv[0], argv[1:]
+        if head != "{python}":
+            exe = Path(head)
+            if not exe.is_absolute() or not exe.is_file() or not os.access(exe, os.X_OK):
+                raise RepoError(f"'{name}' must start with {{python}} or the absolute path of an executable.")
+        if any("{" in a or "}" in a for a in rest):
+            raise RepoError(f"'{name}': only {{python}} is a placeholder, and only as the first word.")
+        out[name] = argv
+    return out
+
+
+def validate_data_dirs(raw: list[str], forbidden: list[Path]) -> list[str]:
+    """Folders outside the repository that jobs may read (data sets). Never the home folder or a
+    folder above it, a hidden folder in it (credentials live there), or ResearchOS's own data."""
+    if not isinstance(raw, list) or len(raw) > MAX_DATA_DIRS:
+        raise RepoError(f"Give at most {MAX_DATA_DIRS} data folders.")
+    home = Path.home().resolve()
+    out = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip() or any(c in item for c in '"\\\n\0'):
+            raise RepoError("Each data folder must be an absolute path.")
+        p = Path(os.path.expanduser(item.strip()))
+        if not p.is_absolute() or not p.is_dir():
+            raise RepoError(f"'{item}' is not an existing folder (give an absolute path).", 404)
+        p = p.resolve()
+        if p == home or home.is_relative_to(p):
+            raise RepoError(f"'{p}' is too broad: it contains your home folder.")
+        if p.is_relative_to(home) and p.relative_to(home).parts[0].startswith("."):
+            raise RepoError(f"'{p}' is inside a hidden folder of your home, where credentials are kept.")
+        for f in forbidden:
+            f = f.resolve()
+            if p == f or p.is_relative_to(f) or f.is_relative_to(p):
+                raise RepoError(f"'{p}' overlaps {f}, which jobs may not read this way.")
+        out.append(str(p))
+    return list(dict.fromkeys(out))
 
 
 class RepoView:

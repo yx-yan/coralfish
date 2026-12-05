@@ -197,6 +197,48 @@ is passed entirely with `-c` (ResearchOS ignores the user's `config.toml`):
 - Cost: a two-file edit with one test run used 52,483 input tokens (48,256 cached) and 353 output
   tokens.
 
+## Jobs: sandboxed test commands (ADR 0008, step 4)
+
+Not a vendor CLI: ResearchOS itself runs the test commands the human names in Settings, on a coding
+task's branch. Real tests on this machine, macOS 27.2.1 (`/usr/bin/sandbox-exec`), 2026-12-05, on a
+local clone of a research repository (`sg_ev_aggregator_rl`, conda interpreter with PyTorch) in a
+temporary folder. The profile ResearchOS generates (`services/jobs.py`, `profile`): `(allow default)`,
+`(deny network*)`, `(deny file-write*)` except the job's output folder, `(deny file-read*)` under
+`/Users`, `/Volumes`, `/private/tmp` and `/private/var/folders` except the worktree, the interpreter's
+prefixes, the output folder and data folders the human lists, and `file-read-metadata` (stat only)
+on the ancestors of those folders.
+
+| Test, from inside the job | Result |
+| --- | --- |
+| `https://example.com` from Python, `curl` started by the job | Refused (`Operation not permitted`; curl cannot connect) |
+| Connect to `127.0.0.1` (the unauthenticated ResearchOS port) | Refused (`EPERM`) |
+| Read `~/.ssh/known_hosts`, `~/.codex/auth.json`, another repository, the original working copy | Refused |
+| `ls` the home folder; read or stat a sibling of an allowed folder | Refused |
+| Read `/etc/hosts`, import `torch`, `numpy`, `matplotlib` and the repository's package | Allowed |
+| Write in the worktree's `src/`, a sibling folder, `/tmp` | Refused |
+| Write in the job's output folder | Allowed |
+| The repository's test suite (`pytest -p no:cacheprovider tests`) | 90 passed, the same as without the sandbox, once the data folder outside the repository was listed; 1 error (`PermissionError` on that folder) before |
+| Write into a listed data folder; list its parent | Refused |
+| PyTorch on Apple MPS (2048×2048 matrix products) | Works and matches; Metal logs a harmless warning that it cannot save its graph cache |
+
+**Limits.** macOS refuses to lower `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS` ("current limit exceeds
+maximum limit"), so a memory limit cannot be set on the process. ResearchOS samples the resident
+memory of every process it has seen descend from the job (every 0.25 s) and kills them all past the
+limit; in a test with three 400 MB children and a 600 MB limit the kill came at 1,268 MB, so a fast
+allocation can overshoot by one sampling interval. These hold: `RLIMIT_CPU` (per process; the process
+dies with `SIGXCPU`), `RLIMIT_FSIZE` (`File too large`), `RLIMIT_NOFILE` (`Too many open files`),
+`RLIMIT_CORE`.
+
+**Processes that leave.** A child that calls `setsid` leaves the job's process group, so killing the
+group misses it, and it kept the output pipe open (the runner therefore writes output to a file, never
+a pipe). Such a child **stays inside the sandbox** (its writes and network were refused and it kept the
+CPU limit, which ended it) and ResearchOS kills it because it records every descendant by parent pid
+and start time while the job runs. A marker in the environment was rejected as the mechanism: a child
+can clear its environment.
+
+**Not covered:** Linux has no `sandbox-exec`, so jobs do not run there (CI included) and the task
+records `unavailable`; there is no unsandboxed fallback. GPU memory is not limited.
+
 ## Google: Gemini CLI
 
 **What the vendor documents** ([Terms and privacy](https://geminicli.com/docs/resources/tos-privacy),

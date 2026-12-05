@@ -177,10 +177,31 @@ Real tests before step 3 (details and commands in `docs/provider-compatibility.m
   installs, `PYTHONPATH` pointing at the worktree. Data folders outside the repository need an
   explicit read grant, which belongs to step 4.
 
+## Addendum (2026-12-05): what confines jobs
+
+Real tests before step 4 (details in `docs/provider-compatibility.md`, "Jobs"):
+
+- `sandbox-exec` with a generated profile holds on macOS 27: no network (loopback included), reads
+  denied under `/Users`, `/Volumes` and the temp folders except the worktree, the interpreter's prefix,
+  the job's folder and data folders the human lists, writes only in the job's folder. A research
+  repository's full test suite and PyTorch on MPS run unchanged inside it. This answers the open
+  question on network denial for jobs.
+- macOS refuses memory rlimits, so the memory limit is a watchdog over every process seen descending
+  from the job, which also kills children that left the process group. CPU time, file size and open
+  files use rlimits.
+- Job output goes to the ResearchOS data folder (`data/jobs/...`), not `runs/researchos/` inside the
+  worktree as section 5 first said: the worktree stays read-only for jobs, so a job cannot change the
+  code that was checked and committed.
+- Step 4 is split. First part (done): `tests.run`, where agents choose a command name and never
+  arguments, run synchronously after a coding task's commit. Second part (planned): `experiment.run`
+  with declared argument patterns, background jobs in the database, cancellation and `interrupted`
+  after a restart.
+
 ## Open questions
 
 - Which CLI flags confine Claude Code to a worktree without network. Answered by a real test before
   step 5. (Codex: answered above.)
-- How to deny network to jobs on macOS (`sandbox-exec` profiles are deprecated but work; a
-  container is heavier and slower for local training). Answered by a real test before step 4.
-- Whether GPU (Apple MPS) jobs need different limits.
+- How to deny network to jobs on macOS: answered above (`sandbox-exec`, deprecated but working on
+  macOS 27; re-test after each macOS upgrade).
+- Whether GPU (Apple MPS) jobs need different limits. MPS works inside the sandbox; its memory is not
+  limited.

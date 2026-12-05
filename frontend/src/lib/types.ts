@@ -22,7 +22,14 @@ export type Project = {
   /** Permission ceiling set by the human (ADR 0008), with defaults filled in. */
   permissions: Record<string, CeilingEntry>;
   /** How coding tasks run code from the repository. */
-  repo_settings: { python?: string; prefixes?: string[]; version?: string; pythonpath?: string[] };
+  repo_settings: {
+    python?: string;
+    prefixes?: string[];
+    version?: string;
+    pythonpath?: string[];
+    test_commands?: Record<string, string[]>;
+    data_dirs?: string[];
+  };
   created_at: string;
   updated_at: string;
 };
@@ -318,6 +325,7 @@ export type AppSettings = {
   providers: ProviderStatus[];
   tools: { name: string; description: string; risk: string }[];
   capabilities: Capability[];
+  jobs: { available: boolean; reason: string };
   shell_enabled: boolean;
   default_limits: Limits;
   memory_kinds: string[];

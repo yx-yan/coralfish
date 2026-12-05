@@ -39,6 +39,21 @@ export function SettingsPage() {
   return <SettingsForm key={project.id} />;
 }
 
+function shellQuote(arg: string): string {
+  return /^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
+}
+
+function parseCommands(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const i = line.indexOf(":");
+    if (!line.trim()) continue;
+    if (i < 0) out[line.trim()] = "";
+    else out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
 function SettingsForm() {
   const pid = usePid();
   const project = useProject();
@@ -52,12 +67,23 @@ function SettingsForm() {
   const [repoPath, setRepoPath] = useState(project?.repo_path ?? "");
   const [python, setPython] = useState(project?.repo_settings?.python ?? "");
   const [pythonpath, setPythonpath] = useState((project?.repo_settings?.pythonpath ?? []).join(", "));
+  const [testCommands, setTestCommands] = useState(
+    Object.entries(project?.repo_settings?.test_commands ?? {})
+      .map(([name, argv]) => `${name}: ${argv.map(shellQuote).join(" ")}`)
+      .join("\n"),
+  );
+  const [dataDirs, setDataDirs] = useState((project?.repo_settings?.data_dirs ?? []).join("\n"));
   const coding = useMutation({
     mutationFn: () =>
       api.patch<Project>(p(pid), {
         repo_python: python,
         repo_pythonpath: pythonpath
           .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        repo_test_commands: parseCommands(testCommands),
+        repo_data_dirs: dataDirs
+          .split("\n")
           .map((s) => s.trim())
           .filter(Boolean),
       }),
@@ -229,6 +255,33 @@ function SettingsForm() {
                   value={pythonpath}
                   onChange={(e) => setPythonpath(e.target.value)}
                   aria-label="PYTHONPATH"
+                />
+              </Field>
+              <Field
+                label="Test commands"
+                hint={
+                  settings.jobs.available
+                    ? "One per line, name: command. After a coding task with a tests.run grant, ResearchOS runs them on its branch in a sandbox (no network, reads only the worktree, the interpreter and the data folders below). {python} is the interpreter above."
+                    : `Saved, but not run on this system: ${settings.jobs.reason}`
+                }
+              >
+                <Textarea
+                  rows={3}
+                  value={testCommands}
+                  onChange={(e) => setTestCommands(e.target.value)}
+                  placeholder="unit: {python} -m pytest -q -p no:cacheprovider tests"
+                  aria-label="Test commands"
+                />
+              </Field>
+              <Field
+                label="Data folders tests may read"
+                hint="Absolute paths outside the repository, one per line, read-only. Never your home folder or a hidden folder in it."
+              >
+                <Textarea
+                  rows={2}
+                  value={dataDirs}
+                  onChange={(e) => setDataDirs(e.target.value)}
+                  aria-label="Data folders"
                 />
               </Field>
               <ErrorNote error={coding.error} />
