@@ -30,7 +30,7 @@ from app.models import (
     Workflow,
     iso,
 )
-from app.services import commands, jobs, serialize, worktree
+from app.services import commands, export, jobs, serialize, worktree
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.jobs import experiment_limits
 from app.services.repo import (
@@ -433,6 +433,34 @@ def list_workflows(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
 def get_workflow(pid: str, wid: str, ctx: Ctx) -> dict[str, Any]:
     with ctx.tx() as s:
         return serialize.workflow(_owned(s.get(Workflow, wid), pid, "Workflow"))
+
+
+@router.get("/projects/{pid}/workflows/{wid}/export")
+def export_workflow(pid: str, wid: str, ctx: Ctx) -> Response:
+    """The whole workflow as one Markdown file, built from stored records only."""
+    with ctx.tx() as s:
+        wf = _owned(s.get(Workflow, wid), pid, "Workflow")
+        text, name = export.build(ctx, s, wf), export.filename(wf)
+    return Response(
+        text,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post("/projects/{pid}/workflows/{wid}/export/save", status_code=201)
+def save_workflow_export(pid: str, wid: str, ctx: Ctx) -> dict[str, Any]:
+    """Save the export into the project workspace (exports/), replacing an earlier one."""
+    with ctx.tx() as s:
+        wf = _owned(s.get(Workflow, wid), pid, "Workflow")
+        text, name = export.build(ctx, s, wf), export.filename(wf)
+        try:
+            path = ctx.workspace(pid).write_text(f"exports/{name}", text, overwrite=True)
+        except WorkspaceError as e:
+            raise HTTPException(e.status, str(e)) from e
+        ctx.activity(s, pid, "human", "workflow.exported", f"Exported the workflow to {path}", workflow_id=wid)
+        ctx.emit(s, pid, "files.updated", {})
+        return {"path": path, "bytes": len(text.encode())}
 
 
 @router.post("/projects/{pid}/workflows/{wid}/{action}")

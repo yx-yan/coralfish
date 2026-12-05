@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ClipboardPaste, Pause, Play, RotateCcw, Square } from "lucide-react";
+import { ClipboardPaste, Download, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
 import type { Workflow } from "@/lib/types";
@@ -29,6 +29,14 @@ export function WorkflowBar({ pid, wf }: { pid: string; wf: Workflow }) {
         {wf.goal}
       </span>
       <div className="ml-auto flex gap-1">
+        <a
+          href={p(pid, `/workflows/${wf.id}/export`)}
+          download
+          title="Download this workflow as one Markdown file"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        >
+          <Download className="h-3 w-3" /> Export
+        </a>
         {wf.status === "running" && (
           <Button size="sm" onClick={() => act.mutate("pause")}>
             <Pause className="h-3 w-3" /> Pause

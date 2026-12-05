@@ -1,4 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { api } from "@/lib/api";
 import { AgentAvatar, engineLabel } from "@/components/agent";
 import { PlanUsage } from "@/components/PlanUsage";
 import { TASK_COLUMNS, WorkflowStatusBadge } from "@/components/status";
@@ -18,6 +20,32 @@ const BAR: Record<string, string> = {
   failed: "bg-red-600",
   cancelled: "bg-zinc-400",
 };
+
+function SaveExport({ pid, wid }: { pid: string; wid: string }) {
+  const save = useMutation({
+    mutationFn: () => api.post<{ path: string }>(`/api/projects/${pid}/workflows/${wid}/export/save`, {}),
+  });
+  if (save.data)
+    return (
+      <Link
+        className="text-emerald-700 hover:underline dark:text-emerald-400"
+        to={`/p/${pid}/files?path=${encodeURIComponent(save.data.path)}`}
+      >
+        saved to {save.data.path}
+      </Link>
+    );
+  return (
+    <button
+      type="button"
+      className="text-indigo-600 hover:underline disabled:opacity-50 dark:text-indigo-400"
+      onClick={() => save.mutate()}
+      disabled={save.isPending}
+      title="Save the export into this project's Files (exports/)"
+    >
+      {save.isError ? "save failed, retry" : "save to Files"}
+    </button>
+  );
+}
 
 function Stat({
   label,
@@ -152,6 +180,16 @@ export function DashboardPage() {
                           </Link>
                         </>
                       )}
+                      {" · "}
+                      <a
+                        className="text-indigo-600 hover:underline dark:text-indigo-400"
+                        href={`/api/projects/${pid}/workflows/${w.id}/export`}
+                        download
+                      >
+                        export
+                      </a>
+                      {" · "}
+                      <SaveExport pid={pid} wid={w.id} />
                     </div>
                   </li>
                 ))}

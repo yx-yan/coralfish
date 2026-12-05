@@ -5,7 +5,7 @@ const shoot = async (page: Page, name: string) => {
   if (process.env.SCREENSHOTS) await page.screenshot({ path: `../docs/screenshots/${name}.png` });
 };
 
-test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page }) => {
+test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page, request }) => {
   await page.goto("/");
   await expect(page.getByTestId("mode-banner")).toContainText("Mock mode");
   await expect(page.getByTestId("mode-banner")).toContainText("Connected");
@@ -47,9 +47,20 @@ test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page }
   await expect(page.locator('[data-kind="report"]')).toBeVisible();
   await shoot(page, "report");
 
+  // The whole workflow as one Markdown file: from the bar, and saved into Files from the dashboard.
+  const href = await page
+    .getByTestId("workflow-bar")
+    .getByRole("link", { name: "Export" })
+    .getAttribute("href");
+  const md = await (await request.get(href!)).text();
+  expect(md).toContain("## Plan");
+  expect(md).toContain("**Human decision: approved**");
+
   await page.getByRole("link", { name: "Dashboard" }).click();
   await expect(page.getByTestId("stat-tokens")).toContainText("unavailable");
   await shoot(page, "dashboard");
+  await page.getByRole("button", { name: "save to Files" }).first().click();
+  await expect(page.getByRole("link", { name: /saved to exports\/researchos-/ })).toBeVisible();
 
   await page.getByRole("link", { name: "Files" }).click();
   await page.getByRole("button", { name: /problem_formulation\.md/ }).click();
