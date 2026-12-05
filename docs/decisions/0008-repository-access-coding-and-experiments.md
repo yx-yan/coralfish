@@ -193,9 +193,32 @@ Real tests before step 4 (details in `docs/provider-compatibility.md`, "Jobs"):
   worktree as section 5 first said: the worktree stays read-only for jobs, so a job cannot change the
   code that was checked and committed.
 - Step 4 is split. First part (done): `tests.run`, where agents choose a command name and never
-  arguments, run synchronously after a coding task's commit. Second part (planned): `experiment.run`
-  with declared argument patterns, background jobs in the database, cancellation and `interrupted`
-  after a restart.
+  arguments, run synchronously after a coding task's commit. Second part (done 2026-12-05):
+  `experiment.run`, below.
+
+## Addendum (2026-12-05): experiments
+
+- **Templates instead of patterns.** The human writes each experiment as a command line with typed
+  placeholders (`{seed:int}`, `{lr:float}`, `{tag:word}`, `{algo:choice:ppo|sac}`,
+  `{config:path:configs/}`, and `{out}` for the run's output folder). Agents give only the values;
+  code checks each against its type (a path must be a regular file under the folder on the branch the
+  run uses, without `..` or symbolic links) and builds the argv. Free-form regular expressions were
+  rejected: they are easy to get wrong in a way that lets an argument become an option.
+- **Environment assignments.** A real training script (`sg_ev_rl.rl.train_ppo`) chooses its output
+  folder from an environment variable, and wrote into the read-only worktree without it. A command may
+  therefore start with `NAME=value` assignments set by the human; values may use only `{out}`, and the
+  variables ResearchOS sets for the sandbox (`PATH`, `HOME`, `PYTHONPATH`, `DYLD_*`, ...) cannot be
+  replaced.
+- **`ask` is per run.** At plan time an `experiment.run` request inside the ceiling's command names is
+  granted without asking; every run the agent then requests waits for the human with its exact argv.
+  Asking at plan time as well would ask twice for one decision.
+- **Where runs happen.** A task that depends on a coding task runs on that task's committed branch;
+  otherwise on a detached worktree at the repository's `HEAD`. A task may not both change code and
+  run experiments.
+- **Waiting.** The task and the workflow wait in `waiting_job`, a database state. Jobs run one at a
+  time; when every job of the task's latest round has ended (any final status, including `rejected`,
+  `cancelled` and `interrupted`), the task continues with each job's status, the end of its log and its
+  small text output files, marked untrusted. A task gets at most three rounds of runs.
 
 ## Open questions
 

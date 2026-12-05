@@ -6,7 +6,7 @@ test("the human sets the permission ceiling; network stays locked off", async ({
   try {
     await page.goto(`/p/${pid}/settings`);
     await expect(page.getByLabel("network level")).toBeDisabled();
-    await expect(page.getByLabel("experiment.run level")).toBeDisabled();
+    await expect(page.getByLabel("experiment.run level")).toBeEnabled(); // usable since ADR 0008 step 4
     await expect(page.getByLabel("repo.write level")).toBeEnabled();
     await page.getByLabel("repo.read level").selectOption("ask");
     await page.getByLabel("repo.read scope").fill("src/**\nreports/**");

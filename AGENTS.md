@@ -20,6 +20,7 @@ backend/app/
   orchestration/phases.py   phase handlers: plan, execute tasks (tool calls), review, synthesize, report
   orchestration/calls.py    the single place where models are called; usage records, budgets, stream timeouts
   orchestration/approvals.py, chat.py, manual.py   human decisions, chat routing, Manual Chat
+  orchestration/experiments.py  experiment runs: Job rows, approval per run, worker, waiting_job, restart
   orchestration/common.py, text.py                 exceptions and constants; context budgets
   orchestration/prompts.py  per-purpose instructions, JSON schemas, reply parsing
   gateway/                  Local Agent Gateway: process.py, claude_code.py, codex_cli.py, antigravity_cli.py, gemini_cli.py,
@@ -30,7 +31,8 @@ backend/app/
   services/workspace.py     confined per-project file access
   services/repo.py          RepoView: read-only, confined view of an attached git repository (ADR 0008)
   services/worktree.py      coding-task worktrees: create, check and commit outside the sandbox
-  services/jobs.py          test commands under sandbox-exec: profile, limits, process watchdog (ADR 0008 step 4)
+  services/jobs.py          commands under sandbox-exec: profile, limits, process watchdog (ADR 0008 step 4)
+  services/commands.py      experiment command templates: typed placeholders, checked values, argv
   services/context.py       AppContext: settings, db, event bus, engine; default limits; seeding
   memory/__init__.py        memory store and retrieval
   api/routes.py             REST + SSE
@@ -89,7 +91,9 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   would replace it), and `services/worktree.py` checks and commits the result outside the sandbox. Git
   runs with argv lists, without the user's git config, and with hooks disabled.
   Test commands run only through `services/jobs.py` (human-named argv lists under `sandbox-exec`, no
-  fallback when the sandbox is missing); agents choose a command name, never its arguments.
+  fallback when the sandbox is missing); agents choose a command name and, for experiments, typed values
+  checked by `services/commands.py`, never a command line or environment. A running job is never
+  restarted after a server restart: it becomes `interrupted`.
 - **Compliance is code.** An adapter is enabled only when `compliance.py` says `allowed` for the
   deployment, with a source; changing a verdict needs the vendor's documentation and an update to
   `docs/provider-compatibility.md`. Gemini CLI is `unconfirmed` (disabled); Gemini runs through the

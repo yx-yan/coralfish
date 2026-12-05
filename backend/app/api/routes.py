@@ -20,6 +20,7 @@ from app.models import (
     ActivityEvent,
     Agent,
     Approval,
+    Job,
     ManualRequest,
     MemoryItem,
     Message,
@@ -28,8 +29,9 @@ from app.models import (
     Task,
     Workflow,
 )
-from app.services import jobs, serialize
+from app.services import commands, jobs, serialize
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
+from app.services.jobs import experiment_limits
 from app.services.repo import (
     RepoError,
     RepoView,
@@ -120,6 +122,9 @@ class ProjectPatch(BaseModel):
     # Jobs (ADR 0008 step 4): named test commands {name: command line} and data folders jobs may read.
     repo_test_commands: dict[str, str] | None = None
     repo_data_dirs: list[str] | None = Field(default=None, max_length=5)
+    # Experiments: {name: command line with typed placeholders}; limits {"wall_min", "mem_gb"}.
+    repo_experiment_commands: dict[str, str] | None = None
+    repo_experiment_limits: dict[str, int] | None = None
 
 
 @router.get("/projects")
@@ -174,7 +179,14 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             _attach_repo(ctx, s, p, body.repo_path)
         if any(
             x is not None
-            for x in (body.repo_python, body.repo_pythonpath, body.repo_test_commands, body.repo_data_dirs)
+            for x in (
+                body.repo_python,
+                body.repo_pythonpath,
+                body.repo_test_commands,
+                body.repo_data_dirs,
+                body.repo_experiment_commands,
+                body.repo_experiment_limits,
+            )
         ):
             _set_repo_settings(ctx, s, p, body)
         if body.permissions is not None:
@@ -228,17 +240,24 @@ def _set_repo_settings(ctx: AppContext, s: Any, p: Project, body: ProjectPatch) 
         if body.repo_data_dirs is not None:
             forbidden = [ctx.settings.data_dir] + ([Path(p.repo_path)] if p.repo_path else [])
             rs["data_dirs"] = validate_data_dirs(body.repo_data_dirs, forbidden)
-    except RepoError as e:
-        raise HTTPException(e.status, str(e)) from e
+        if body.repo_experiment_commands is not None:
+            rs["experiment_commands"] = commands.validate_all(body.repo_experiment_commands)
+        if body.repo_experiment_limits is not None:
+            rs["experiment_limits"] = experiment_limits(body.repo_experiment_limits)
+    except (RepoError, commands.CommandError, jobs.JobError) as e:
+        raise HTTPException(getattr(e, "status", 400), str(e)) from e
     p.repo_settings = rs
-    commands = ", ".join(f"{k}: {shlex.join(v)}" for k, v in (rs.get("test_commands") or {}).items()) or "none"
+    tests = ", ".join(f"{k}: {shlex.join(v)}" for k, v in (rs.get("test_commands") or {}).items()) or "none"
+    experiments = ", ".join(f"{k}: {shlex.join(v)}" for k, v in (rs.get("experiment_commands") or {}).items())
+    experiments = experiments or "none"
     ctx.activity(
         s,
         p.id,
         "human",
         "repo.settings",
         f"Coding settings: python={rs.get('python')}, pythonpath={rs.get('pythonpath')}, "
-        f"test commands: {commands}, data folders: {rs.get('data_dirs') or 'none'}",
+        f"test commands: {tests}, data folders: {rs.get('data_dirs') or 'none'}, experiments: {experiments}, "
+        f"experiment limits: {rs.get('experiment_limits') or 'defaults'}",
     )
 
 
@@ -490,6 +509,36 @@ def list_approvals(pid: str, ctx: Ctx, status: str | None = None) -> list[dict[s
 async def decide(pid: str, apid: str, body: DecisionBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
     return ctx.engine.decide(pid, apid, body.decision, body.note)
+
+
+# ---- jobs (ADR 0008 step 4) -------------------------------------------------------------------
+@router.get("/projects/{pid}/jobs")
+def list_jobs(pid: str, ctx: Ctx, workflow_id: str | None = None) -> list[dict[str, Any]]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        stmt = select(Job).where(Job.project_id == pid)
+        if workflow_id:
+            stmt = stmt.where(Job.workflow_id == workflow_id)
+        return [serialize.job(j) for j in s.scalars(stmt.order_by(Job.created_at.desc()).limit(200))]
+
+
+@router.get("/projects/{pid}/jobs/{jid}")
+def get_job(pid: str, jid: str, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        job = _owned(s.get(Job, jid), pid, "Job")
+        out = serialize.job(job)
+        if job.status == "running":  # the live end of the log, read from the job's own folder
+            out["log_tail"] = jobs.tail(Path(job.out_dir) / "output.log")
+        return out
+
+
+@router.post("/projects/{pid}/jobs/{jid}/cancel")
+async def cancel_job(pid: str, jid: str, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    ctx.engine.cancel_job(pid, jid)
+    with ctx.tx() as s:
+        return serialize.job(s.get(Job, jid))
 
 
 # ---- files ------------------------------------------------------------------------------------

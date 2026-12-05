@@ -55,7 +55,7 @@ export function ApprovalCard({
       )}
     >
       <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-4 py-2.5 dark:border-zinc-800">
-        {a.kind === "tool" || a.kind === "grant" ? (
+        {a.kind === "tool" || a.kind === "grant" || a.kind === "job" ? (
           <ShieldAlert className="h-4 w-4 text-amber-600" />
         ) : (
           <MessageSquareWarning className="h-4 w-4 text-indigo-600" />
@@ -66,7 +66,9 @@ export function ApprovalCard({
             ? "Gated action"
             : a.kind === "grant"
               ? "Permission request"
-              : "Research decision"}
+              : a.kind === "job"
+                ? "Experiment run"
+                : "Research decision"}
         </Badge>
         <ApprovalStatusBadge status={a.status} />
       </header>

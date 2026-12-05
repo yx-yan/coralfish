@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any
@@ -44,6 +45,7 @@ from app.orchestration.common import (
     ManualReplyRequired,
     WorkflowBlocked,
 )
+from app.orchestration.experiments import ExperimentsMixin
 from app.orchestration.manual import ManualChatMixin
 from app.orchestration.phases import PhasesMixin
 from app.orchestration.text import (
@@ -71,7 +73,7 @@ def _read_label(call: dict[str, Any]) -> str:
     return f"{call['tool']} {target}".replace('"', "'").strip()
 
 
-class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin):
+class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin):
     def __init__(self, ctx: AppContext):
         self.ctx = ctx
         self._runs: dict[str, asyncio.Task[None]] = {}
@@ -79,6 +81,8 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
         self._stop: set[str] = set()
         self._run_started: dict[str, float] = {}
         self._background: set[asyncio.Task[Any]] = set()
+        self._job_loop_task: asyncio.Task[None] | None = None
+        self._job_cancels: dict[str, threading.Event] = {}
         self._handlers: dict[str, Callable[[str], Awaitable[bool]]] = {
             "planning": self._plan,
             "executing": self._execute,
@@ -117,8 +121,9 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
             await asyncio.wait(pending, timeout=remaining)
 
     async def recover(self) -> None:
-        """After a restart: repair half-finished rows and resume workflows that were running."""
-        running: list[str] = []
+        """After a restart: repair half-finished rows and resume workflows that were running. Jobs
+        that were running are marked interrupted, never restarted."""
+        running: list[str] = self._recover_jobs()
         with self.ctx.tx() as s:
             for m in s.scalars(select(Message).where(Message.status == "streaming")):
                 m.status = "error"
@@ -283,6 +288,7 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
                 a.decided_at = utcnow()
                 self.ctx.emit(s, project_id, "approval.updated", {"id": a.id})
             self._cancel_manual(s, wf.id)
+            self._cancel_workflow_jobs(s, wf.id)
             self._system_message(s, project_id, "Workflow cancelled by the human. Nothing further will run.", wf.id)
             self.ctx.activity(s, project_id, "human", "workflow.cancelled", "Workflow cancelled", workflow_id=wf.id)
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf.id})
@@ -429,6 +435,8 @@ class Engine(PhasesMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin
                 )
             else:
                 parts.append(self._repo_context(repo, (task.input or {}).get("reads", []), allow))
+        if not coding_note:
+            parts.append(self._experiment_context(s, wf, task))
         if task.grants:
             parts.append(f"\nYour permissions for this task (set by the platform): {permissions.describe(task.grants)}")
         return "\n".join(parts)

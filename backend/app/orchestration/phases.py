@@ -28,7 +28,7 @@ from app.orchestration.text import (
     resolve_output_ref,
 )
 from app.providers.base import CodingRun
-from app.services import jobs, serialize, worktree
+from app.services import commands, jobs, serialize, worktree
 from app.services.repo import RepoError
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
@@ -149,6 +149,10 @@ class PhasesMixin:
                     elif all(st == "completed" for st in dep_states):
                         t.status = "pending" if t.status == "backlog" else t.status
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": t.id})
+            if any(t.status == "waiting_job" for t in tasks):
+                wf.status = "waiting_job"
+                self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
+                return False
             if any(t.status == "waiting_approval" for t in tasks):
                 wf.status = "waiting_approval"
                 self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
@@ -228,7 +232,11 @@ class PhasesMixin:
                         self._commit_code(wf_id, task_id)  # raises AgentCallFailed on a rejected change
                         await self._run_tests(wf_id, task_id)
                         break
-                    next_prompt = self._run_reads(wf_id, task_id, agent_id, result, visible, msg_id)
+                    state, next_prompt = self._start_experiments(wf_id, task_id, agent_id, result, visible, msg_id)
+                    if state == "waiting":
+                        return False  # the task waits for its jobs; they continue it when they end
+                    if next_prompt is None:
+                        next_prompt = self._run_reads(wf_id, task_id, agent_id, result, visible, msg_id)
                     if next_prompt is None:
                         break
                     prompt = next_prompt
@@ -431,15 +439,26 @@ class PhasesMixin:
             "path patterns, and must be assigned to a teammate on Codex CLI; the code is written in an isolated "
             "branch that the human reviews and merges.\n"
         )
-        commands = sorted((s.get(Project, project_id).repo_settings or {}).get("test_commands") or {})
+        test_names = sorted((s.get(Project, project_id).repo_settings or {}).get("test_commands") or {})
         tests = ceil["tests.run"]
-        if commands and tests["level"] != "off":
+        if test_names and tests["level"] != "off":
             out += (
                 f"tests.run: {tests['level']} (scope {tests['scope']}). A coding task may request tests.run with "
-                f"command names from: {', '.join(commands)}. After its code is committed, ResearchOS runs them in "
+                f"command names from: {', '.join(test_names)}. After its code is committed, ResearchOS runs them in "
                 "a sandbox and the reviewer sees the real result.\n"
             )
-        out += "Running experiments and network access are not available yet.\n"
+        experiments = (s.get(Project, project_id).repo_settings or {}).get("experiment_commands") or {}
+        exp = ceil["experiment.run"]
+        if experiments and exp["level"] != "off":
+            listing = "; ".join(f"{n}: {commands.describe(a)}" for n, a in sorted(experiments.items()))
+            out += (
+                f"experiment.run: {exp['level']} (scope {exp['scope']}"
+                + ("; the human approves each run" if exp["level"] == "ask" else "")
+                + f"). Experiments the human named: {listing}. A task that runs experiments requests "
+                "experiment.run with command names; it must not also change code. To test new code, make it "
+                "depend on the coding task: its runs use that task's branch.\n"
+            )
+        out += "Network access is not available.\n"
 
         out += (
             f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "

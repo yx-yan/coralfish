@@ -51,7 +51,9 @@ installation, network calls from tools, sending email or messages, access to rem
   key files and other secrets patterns are always hidden, symbolic links are not followed, and
   binary files are not read. The ResearchOS data folder cannot be attached. `RepoView` runs `git`
   with an argv list and a minimal environment.
-- Test jobs (ADR 0008 step 4) run only commands the human named, as argv lists, under `sandbox-exec`:
+- Test and experiment jobs (ADR 0008 step 4) run only commands the human named, as argv lists, under `sandbox-exec`.
+  Agents choose a command and give typed values (integer, number, word, one of a list, a file under a
+  folder); they never write a command line or set the environment. The sandbox:
   no network (loopback included), no reads under `/Users`, `/Volumes` or the temp folders except the
   worktree, the interpreter and data folders the human listed (never the home folder, a hidden folder
   in it, the repository's working copy or the ResearchOS data folder), and writes only in the job's

@@ -205,8 +205,9 @@ step 1). Nothing is ever written to it.
 
 - **Ceiling (human only).** Per project, each capability is `off`, `ask` or `delegate`, with path
   patterns as scope. Defaults: `repo.read` delegate `**`; `repo.write` ask; `tests.run` delegate;
-  `experiment.run` ask; `network` off and locked there. Only `repo.read` is usable in this step;
-  requests for the others are refused as not available yet.
+  `experiment.run` ask; `network` off and locked there. `tests.run` and `experiment.run` take command
+  names as scope. `experiment.run` at `ask` is granted at plan time within its names and asked per run
+  instead (see "Experiments").
 - **Grants (manager, checked by code).** A planned task may carry `permissions` requests. At plan
   time `split_request` decides each one pattern by pattern: the patterns inside a delegated scope
   are granted, and only the rest becomes a `grant` approval while the task waits
@@ -257,6 +258,27 @@ describes the change instead.
    reviewer as results observed by the platform, next to what the agent says it ran. Failing tests do
    not fail the task; the reviewer judges them. Without the sandbox (Linux) the result is
    `unavailable`.
+
+## Experiments
+
+ADR 0008 step 4, `orchestration/experiments.py`, `services/commands.py`.
+
+1. **Templates.** In Settings the human names experiment commands with typed placeholders and
+   optional leading `NAME=value` assignments, plus a time and memory limit per run. A task with an
+   `experiment.run` grant sees the commands it may run in its prompt.
+2. **Request.** A reply may carry `experiments: [{command, args, reason}]` (up to four). Code checks
+   the command against the grant and each value against its type, and stores a `Job` row per run;
+   refused requests go back to the agent with the reason. At `ask` one `job` approval lists every
+   argv; at `delegate` the runs are queued.
+3. **Wait.** The task and its workflow are `waiting_job`. One worker runs queued jobs one at a time
+   in a thread, under the job sandbox, on the branch of the coding task the task depends on or on a
+   detached worktree at `HEAD` (`data/worktrees/<project>/<workflow>-<task>-run`). Output goes to
+   `data/jobs/<project>/<workflow>/<job>/`. The human can cancel any job.
+4. **Continue.** When the round's jobs have all ended, the task continues: its prompt shows each
+   job's status, exit code, time, memory, the end of its log and small text output files, and asks
+   for job ids next to numbers taken from runs. At most three rounds.
+5. **Restart.** A job that was running is marked `interrupted` and never restarted; its task
+   continues with that result. Queued jobs run.
 
 ## Chat routing
 

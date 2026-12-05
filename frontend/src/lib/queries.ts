@@ -8,6 +8,7 @@ import type {
   Dashboard,
   FileEntry,
   GatewayStatus,
+  Job,
   ManualRequest,
   MemoryItem,
   Message,
@@ -41,6 +42,14 @@ export const useFiles = scoped<FileEntry[]>("files", "/files");
 export const useActivity = scoped<ActivityEvent[]>("activity", "/activity");
 export const useDashboard = scoped<Dashboard>("dashboard", "/dashboard");
 export const useManual = scoped<ManualRequest[]>("manual", "/manual");
+export const useJobs = (pid: string) =>
+  useQuery({
+    queryKey: keys.of(pid, "jobs"),
+    queryFn: () => api.get<Job[]>(p(pid, "/jobs")),
+    enabled: !!pid,
+    // A running job's log grows without events; poll while one runs.
+    refetchInterval: (q) => (q.state.data?.some((j) => j.status === "running") ? 3000 : false),
+  });
 
 export const useGateway = () =>
   useQuery({

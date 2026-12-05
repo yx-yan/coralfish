@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { AgentAvatar } from "@/components/agent";
+import { JobList } from "@/components/JobList";
 import { Markdown } from "@/components/Markdown";
 import { PRIORITY_TONE, TASK_COLUMNS, TaskStatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
@@ -176,8 +177,20 @@ function TaskDetail({
                   ))}
                 </ul>
               )}
+              {(t.output_data.code.tests ?? []).length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-xs" aria-label="Tests run by ResearchOS">
+                  {t.output_data.code.tests!.map((x) => (
+                    <li key={x.command}>
+                      Tests <code>{x.command}</code>:{" "}
+                      <Badge tone={x.status === "succeeded" ? "emerald" : "red"}>{humanize(x.status)}</Badge>
+                      {x.exit_code != null && <span className="text-zinc-500"> exit {x.exit_code}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           )}
+          <JobList pid={pid} taskId={t.id} />
           {t.feedback && (
             <section>
               <h3 className="mb-1 text-xs font-semibold text-zinc-500 uppercase">Human feedback</h3>

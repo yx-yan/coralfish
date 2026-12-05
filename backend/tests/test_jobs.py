@@ -108,6 +108,21 @@ print('tmp ok')
 
 
 @macos
+def test_sandbox_variables_win_over_human_set_ones(tmp_path: Path):
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    spec = jobs.JobSpec(
+        argv=[PY, "-c", "import os; print(os.environ['RUNS'], os.environ['HOME'].endswith('/tmp'))"],
+        cwd=wt,
+        out_dir=tmp_path / "out",
+        readable=[sys.prefix, sys.base_prefix],
+        env={"RUNS": "here", "HOME": "/Users/someone"},
+    )
+    r = jobs.run(spec)
+    assert r.status == "succeeded" and "here True" in r.log_tail, r.log_tail
+
+
+@macos
 def test_a_job_has_no_network_not_even_loopback(tmp_path: Path):
     code = """
 import socket

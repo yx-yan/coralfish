@@ -29,6 +29,8 @@ export type Project = {
     pythonpath?: string[];
     test_commands?: Record<string, string[]>;
     data_dirs?: string[];
+    experiment_commands?: Record<string, string[]>;
+    experiment_limits?: { wall_min: number; mem_gb: number };
   };
   created_at: string;
   updated_at: string;
@@ -43,6 +45,7 @@ export type CodeResult = {
   commit?: string | null;
   files?: string[];
   rejected?: { path: string; reason: string }[];
+  tests?: { command: string; status: string; exit_code?: number | null; log_tail?: string }[];
   diffstat?: string;
 };
 
@@ -87,7 +90,14 @@ export type Agent = {
 };
 
 export type WorkflowStatus =
-  "running" | "waiting_approval" | "waiting_input" | "paused" | "completed" | "failed" | "cancelled";
+  | "running"
+  | "waiting_approval"
+  | "waiting_job"
+  | "waiting_input"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled";
 
 export type Workflow = {
   id: string;
@@ -116,6 +126,7 @@ export type TaskStatus =
   | "pending"
   | "in_progress"
   | "waiting_approval"
+  | "waiting_job"
   | "blocked"
   | "completed"
   | "failed"
@@ -166,7 +177,7 @@ export type Approval = {
   workflow_id: string | null;
   task_id: string | null;
   agent_id: string | null;
-  kind: "decision" | "tool" | "grant";
+  kind: "decision" | "tool" | "grant" | "job";
   title: string;
   proposed_action: string;
   reason: string;
@@ -330,4 +341,42 @@ export type AppSettings = {
   default_limits: Limits;
   memory_kinds: string[];
   memory_statuses: string[];
+};
+
+export type JobStatus =
+  | "awaiting_approval"
+  | "queued"
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "timeout"
+  | "memory"
+  | "cancelled"
+  | "error"
+  | "rejected"
+  | "interrupted";
+
+export type Job = {
+  id: string;
+  workflow_id: string | null;
+  task_id: string | null;
+  agent_id: string | null;
+  kind: string;
+  round: number;
+  command: string;
+  args: Record<string, unknown>;
+  argv: string[];
+  reason: string;
+  branch: string | null;
+  limits: { wall_s?: number; mem_mb?: number };
+  status: JobStatus;
+  approval_id: string | null;
+  exit_code: number | null;
+  duration_s: number | null;
+  peak_mem_mb: number | null;
+  log_tail: string | null;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
 };

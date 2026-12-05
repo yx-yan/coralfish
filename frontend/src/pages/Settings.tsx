@@ -73,6 +73,13 @@ function SettingsForm() {
       .join("\n"),
   );
   const [dataDirs, setDataDirs] = useState((project?.repo_settings?.data_dirs ?? []).join("\n"));
+  const [experiments, setExperiments] = useState(
+    Object.entries(project?.repo_settings?.experiment_commands ?? {})
+      .map(([name, argv]) => `${name}: ${argv.map(shellQuote).join(" ")}`)
+      .join("\n"),
+  );
+  const [wallMin, setWallMin] = useState(project?.repo_settings?.experiment_limits?.wall_min ?? 120);
+  const [memGb, setMemGb] = useState(project?.repo_settings?.experiment_limits?.mem_gb ?? 8);
   const coding = useMutation({
     mutationFn: () =>
       api.patch<Project>(p(pid), {
@@ -86,6 +93,8 @@ function SettingsForm() {
           .split("\n")
           .map((s) => s.trim())
           .filter(Boolean),
+        repo_experiment_commands: parseCommands(experiments),
+        repo_experiment_limits: { wall_min: Number(wallMin), mem_gb: Number(memGb) },
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
   });
@@ -284,6 +293,40 @@ function SettingsForm() {
                   aria-label="Data folders"
                 />
               </Field>
+              <Field
+                label="Experiment commands"
+                hint="One per line, name: command. Agents give only the values of typed placeholders: {seed:int}, {lr:float}, {tag:word}, {algo:choice:ppo|sac}, {config:path:configs/}. {out} is the run's own output folder, the only place it can write. Runs need an experiment.run grant; at 'ask' you approve each run."
+              >
+                <Textarea
+                  rows={3}
+                  value={experiments}
+                  onChange={(e) => setExperiments(e.target.value)}
+                  placeholder="train: {python} -m mypkg.train --config {config:path:configs/} --seed {seed:int} --out {out}"
+                  aria-label="Experiment commands"
+                />
+              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Time limit per run (minutes)">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={wallMin}
+                    onChange={(e) => setWallMin(Number(e.target.value))}
+                    aria-label="Run time limit"
+                  />
+                </Field>
+                <Field label="Memory limit per run (GB)">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={256}
+                    value={memGb}
+                    onChange={(e) => setMemGb(Number(e.target.value))}
+                    aria-label="Run memory limit"
+                  />
+                </Field>
+              </div>
               <ErrorNote error={coding.error} />
               <Button type="submit" disabled={coding.isPending}>
                 Save coding settings

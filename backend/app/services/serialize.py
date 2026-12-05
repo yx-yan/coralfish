@@ -10,6 +10,7 @@ from app.models import (
     ActivityEvent,
     Agent,
     Approval,
+    Job,
     ManualRequest,
     MemoryItem,
     Message,
@@ -191,4 +192,31 @@ def manual_request(m: ManualRequest) -> dict[str, Any]:
         "message_id": m.message_id,
         "created_at": iso(m.created_at),
         "updated_at": iso(m.updated_at),
+    }
+
+
+def job(j: Job) -> dict[str, Any]:
+    return {
+        "id": j.id,
+        "workflow_id": j.workflow_id,
+        "task_id": j.task_id,
+        "agent_id": j.agent_id,
+        "kind": j.kind,
+        "round": j.round,
+        "command": j.command,
+        "args": j.args,
+        "argv": j.argv,
+        "reason": j.reason,
+        "branch": j.branch,
+        "limits": j.limits,
+        "status": j.status,
+        "approval_id": j.approval_id,
+        "exit_code": j.exit_code,
+        "duration_s": j.duration_s,
+        "peak_mem_mb": j.peak_mem_mb,
+        "log_tail": j.log_tail,
+        "error": j.error,
+        "created_at": iso(j.created_at),
+        "started_at": iso(j.started_at),
+        "finished_at": iso(j.finished_at),
     }

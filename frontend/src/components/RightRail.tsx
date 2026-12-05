@@ -30,7 +30,7 @@ export function RightRail({ pid }: { pid: string }) {
   const byId = useAgentMap(pid);
   const mode = useProject()?.mode;
   const active = (tasks ?? []).filter((t) =>
-    ["in_progress", "waiting_approval", "pending", "blocked"].includes(t.status),
+    ["in_progress", "waiting_approval", "waiting_job", "pending", "blocked"].includes(t.status),
   );
   const pending = (approvals ?? []).filter((a) => a.status === "pending");
 
