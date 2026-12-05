@@ -1,6 +1,6 @@
 # ADR 0009: Each project is a readable local folder, with its canvas stored as a file
 
-- Status: Proposed
+- Status: Accepted (2026-12-06)
 - Date: 2026-12-06
 - Amends: [ADR 0008](0008-repository-access-coding-and-experiments.md) section 3 (an attached
   repository is never written)

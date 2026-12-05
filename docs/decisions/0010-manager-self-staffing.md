@@ -1,6 +1,6 @@
 # ADR 0010: The Manager may propose new agents; the human approves and the code sets the limits
 
-- Status: Proposed
+- Status: Accepted (2026-12-06)
 - Date: 2026-12-06
 - Builds on: [ADR 0005](0005-structured-output-and-backend-gating.md) (agents propose, the backend
   decides), [ADR 0008](0008-repository-access-coding-and-experiments.md) (the manager acts only
