@@ -10,7 +10,7 @@ a task board, approvals, a Manual inbox, files and memory. **Subscription-first*
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, and ADR 0010, Manager self-staffing, are accepted and being implemented).
 
 **Work in progress: the v2 redesign.** Before touching the frontend, the project model or agent
 management, read [`docs/redesign-v2.md`](docs/redesign-v2.md): the owner's decisions, the target

@@ -387,7 +387,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | # | Status | PR | Notes |
 | --- | --- | --- | --- |
 | 0 | done | #30 | handoff doc |
-| 1 | not started | | |
+| 1 | done | #31 | ADR 0009, ADR 0010 accepted 2026-12-06 |
 | 2 | not started | | |
 | 3 | not started | | |
 | 4 | not started | | |
