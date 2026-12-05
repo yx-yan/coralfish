@@ -19,6 +19,7 @@ test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page }
   await expect(page.locator('[data-kind="task_output"]').first()).toBeVisible();
   await expect(page.getByText("Simulated").first()).toBeVisible();
   await expect(page.getByTestId("pending-count")).toHaveText("1");
+  await expect(page).toHaveTitle(/^\(1\) /); // the waiting approval shows in the tab title
   await shoot(page, "chat");
 
   await page.getByRole("link", { name: "Tasks" }).click();

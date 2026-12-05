@@ -273,7 +273,9 @@ class CallsMixin:
         with self.ctx.tx() as s:
             m = s.get(Message, msg_id)
             m.content = visible
-            m.data = {**(data or {}), "via": billing} if billing != "simulated" else (data or {})
+            # What actually answered (the agent's settings may change later, or a call may be routed elsewhere).
+            answered = {"via": billing, "provider": provider_name, "model": model_label}
+            m.data = {**(data or {}), **answered} if billing != "simulated" else (data or {})
             m.status = "complete"
             s.get(Agent, agent_id).status = "idle"
             self.ctx.emit(s, project_id, "message.updated", serialize.message(m))

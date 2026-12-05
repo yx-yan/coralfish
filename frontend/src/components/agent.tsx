@@ -1,6 +1,7 @@
 import { Bot, User } from "lucide-react";
 import type { Agent, CliId, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { Tone } from "./ui/badge";
 
 const COLORS: Record<string, string> = {
   indigo: "bg-indigo-600",
@@ -36,6 +37,49 @@ export function engineLabel(agent: Agent, mode: Mode | undefined): string {
   if (mode === "manual") return "Manual Chat";
   if (mode === "live") return `${PROVIDER_LABEL[agent.provider] ?? agent.provider} · ${agent.model}`;
   return `${CLI_LABEL[agent.cli] ?? agent.cli}${agent.cli_model ? ` · ${agent.cli_model}` : ""}`;
+}
+
+/** Vendor colours: Anthropic amber, OpenAI emerald, Google sky, DeepSeek indigo, by hand violet. */
+const VENDOR_TONE: Record<string, Tone> = {
+  claude_code: "amber",
+  anthropic: "amber",
+  codex_cli: "emerald",
+  openai: "emerald",
+  antigravity_cli: "sky",
+  gemini_cli: "sky",
+  gemini: "sky",
+  deepseek: "indigo",
+  manual: "violet",
+};
+
+/** Who actually answered a message: recorded with the message when it completed. Messages written
+ * before that was recorded fall back to the agent's current settings. */
+export function answeredBy(
+  data: Record<string, unknown> | null | undefined,
+  agent: Agent,
+  mode: Mode | undefined,
+): { label: string; tone: Tone; title: string } {
+  const provider = typeof data?.provider === "string" ? data.provider : null;
+  const via = typeof data?.via === "string" ? data.via : null;
+  if (!provider) {
+    if (via === "manual") return { label: "Manual Chat", tone: "violet", title: "Relayed by hand" };
+    return { label: engineLabel(agent, mode), tone: "zinc", title: "From the agent's current settings" };
+  }
+  const model = typeof data?.model === "string" && !data.model.endsWith(" default") ? data.model : null;
+  const name = CLI_LABEL[provider as CliId] ?? PROVIDER_LABEL[provider] ?? provider;
+  const how =
+    via === "subscription"
+      ? "your subscription"
+      : via === "manual"
+        ? "relayed by hand"
+        : via === "api"
+          ? "paid API"
+          : via;
+  return {
+    label: model ? `${name} · ${model}` : name,
+    tone: VENDOR_TONE[provider] ?? "zinc",
+    title: `Answered by ${name}${model ? ` (${model})` : ""}${how ? `, via ${how}` : ""}`,
+  };
 }
 
 export function initials(name: string) {

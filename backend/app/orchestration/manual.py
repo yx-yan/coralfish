@@ -249,7 +249,7 @@ class ManualChatMixin:
                 agent_id=agent_id,
                 kind=kind,
                 content=visible,
-                data={**(data or {}), "via": "manual"},
+                data={**(data or {}), "via": "manual", "provider": "manual"},
                 status="complete",
                 simulated=False,
             )
