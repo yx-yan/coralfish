@@ -21,12 +21,18 @@ from app.memory import MemoryStore
 from app.models import ActivityEvent, Agent, Project
 from app.providers.base import ModelProvider
 from app.providers.registry import ProviderRegistry
+from app.services import canvas as canvas_service
 from app.services import projects as folders
 from app.services.repo import RepoView
 from app.services.workspace import Workspace, WorkspaceError
 from app.tools import ToolExecutor, ToolPolicy
 
 log = logging.getLogger("researchos")
+
+# Events after which work may need a card on the canvas (ADR 0009 section 4).
+CANVAS_EVENTS = frozenset(
+    {"workflow.updated", "task.updated", "approval.created", "approval.updated", "job.updated", "files.updated"}
+)
 
 DEFAULT_LIMITS: dict[str, Any] = {
     "max_iterations": 30,  # model calls per workflow
@@ -94,6 +100,16 @@ class AppContext:
             yield s
         for pid, type_, data in events:
             self.bus.publish(pid, type_, data)
+        for pid in dict.fromkeys(pid for pid, type_, _ in events if type_ in CANVAS_EVENTS):
+            self.sync_canvas(pid)
+
+    def sync_canvas(self, project_id: str) -> None:
+        """Place cards for new work. A failure here never breaks the transaction that triggered it."""
+        try:
+            if canvas_service.sync(self, project_id):
+                self.bus.publish(project_id, "canvas.updated", {})
+        except Exception:  # noqa: BLE001
+            log.exception("canvas sync failed for project %s", project_id)
 
     @staticmethod
     def emit(s: Session, project_id: str, type_: str, data: dict[str, Any] | None = None) -> None:

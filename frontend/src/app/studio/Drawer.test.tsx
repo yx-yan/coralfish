@@ -53,6 +53,7 @@ function show(thread: string, messages: Message[]) {
           agents={agents}
           status={[]}
           messages={messages}
+          onShowWaiting={() => {}}
         />
       </MemoryRouter>
     </QueryClientProvider>,

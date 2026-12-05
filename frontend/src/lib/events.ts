@@ -6,17 +6,18 @@ import type { Message } from "./types";
 type ServerEvent = { type: string; data: Record<string, unknown> };
 
 const INVALIDATE: Record<string, string[]> = {
-  "task.updated": ["tasks", "dashboard", "branches", "agent-status"],
-  "workflow.updated": ["workflows", "dashboard", "agent-status"],
-  "approval.created": ["approvals", "dashboard", "agent-status"],
-  "approval.updated": ["approvals", "dashboard", "agent-status"],
+  "task.updated": ["tasks", "dashboard", "branches", "agent-status", "canvas"],
+  "workflow.updated": ["workflows", "dashboard", "agent-status", "canvas"],
+  "approval.created": ["approvals", "dashboard", "agent-status", "canvas"],
+  "approval.updated": ["approvals", "dashboard", "agent-status", "canvas"],
+  "canvas.updated": ["canvas"],
   "agent.updated": ["agents", "agent-status"],
   "memory.updated": ["memory"],
-  "files.updated": ["files", "dashboard"],
+  "files.updated": ["files", "dashboard", "canvas"],
   activity: ["activity"],
   "usage.updated": ["dashboard"],
   "manual.updated": ["manual", "dashboard", "agent-status"],
-  "job.updated": ["jobs"],
+  "job.updated": ["jobs", "canvas"],
 };
 
 export function upsertMessage(list: Message[] | undefined, m: Message): Message[] {

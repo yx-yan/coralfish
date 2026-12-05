@@ -10,6 +10,7 @@ test("talk to the team and to one agent; status follows a workflow", async ({ pa
 
   await drawer.getByLabel("Message the team").fill("Hello team");
   await drawer.getByLabel("Message the team").press("Enter");
+  await expect(log.locator('[data-author="you"]').last()).toHaveText("Hello team");
   await expect(log.locator('[data-author="manager"]').last()).not.toBeEmpty();
 
   const engineer = page.getByTestId("agent-row").filter({ hasText: "Engineer" });
@@ -17,6 +18,7 @@ test("talk to the team and to one agent; status follows a workflow", async ({ pa
   await expect(engineer).toHaveAttribute("aria-pressed", "true");
   await drawer.getByLabel("Message Engineer & Reviewer").fill("Why no battery wear in the reward?");
   await drawer.getByRole("button", { name: "Send" }).click();
+  await expect(drawer.getByLabel("Message Engineer & Reviewer")).toHaveValue("");
   await expect(log.locator('[data-author="engineer"]')).toHaveCount(1);
   await expect(log).toContainText("Why no battery wear");
 
@@ -34,5 +36,5 @@ test("talk to the team and to one agent; status follows a workflow", async ({ pa
   await expect(waiting.first()).toBeVisible({ timeout: 20_000 });
   await waiting.first().hover();
   await expect(page.getByRole("tooltip")).toContainText("Step");
-  await expect(drawer.getByRole("link", { name: /\d+ waiting/ })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /\d+ waiting/ })).toBeVisible();
 });

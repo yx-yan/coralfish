@@ -7,7 +7,7 @@ import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
 import { clock, cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
-import { Button, ButtonLink } from "@/ui/Button";
+import { Button } from "@/ui/Button";
 import { Chip } from "@/ui/Chip";
 import { ArrowUpIcon } from "@/ui/icons";
 
@@ -83,6 +83,7 @@ export function Drawer({
   agents,
   status,
   messages,
+  onShowWaiting,
 }: {
   pid: string;
   mode: Mode | undefined;
@@ -91,6 +92,7 @@ export function Drawer({
   agents: Agent[];
   status: AgentStatus[] | undefined;
   messages: Message[] | undefined;
+  onShowWaiting: () => void;
 }) {
   const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
   const current = thread === "team" ? undefined : byId[thread];
@@ -102,21 +104,20 @@ export function Drawer({
 
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
+  // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
+  // it comes back only if sending failed.
   const send = useMutation({
-    mutationFn: () =>
-      api.post(p(pid, "/messages"), {
-        content: text.trim(),
-        mode: goal && !current ? "goal" : "chat",
-        thread,
-      }),
-    onSuccess: () => {
-      setText("");
-      setGoal(false);
-    },
+    mutationFn: (body: { content: string; mode: "goal" | "chat" }) =>
+      api.post(p(pid, "/messages"), { ...body, thread }),
+    onError: (_e, body) => setText((t) => t || body.content),
   });
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    if (text.trim() && !send.isPending) send.mutate();
+    const content = text.trim();
+    if (!content || send.isPending) return;
+    send.mutate({ content, mode: goal && !current ? "goal" : "chat" });
+    setText("");
+    setGoal(false);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -156,9 +157,9 @@ export function Drawer({
             <span className="font-medium">Team</span>
             <span className="text-xs text-ros-muted">{agents.length} agents</span>
             {needs > 0 && (
-              <ButtonLink to={`/p/${pid}/approvals`} variant="quiet" size="sm" className="ml-auto">
+              <Button variant="quiet" size="sm" className="ml-auto" onClick={onShowWaiting}>
                 {needs} waiting
-              </ButtonLink>
+              </Button>
             )}
           </>
         )}

@@ -233,6 +233,36 @@ export type AgentStatus = {
   /** Its tasks in the latest workflow, in order. */
   segments: ("done" | "live" | "todo" | "stopped")[];
   last: { text: string; at: string } | null;
+  /** Ref of the canvas card it works on (its cursor), or null when idle. */
+  focus: string | null;
+};
+
+export type CanvasKind =
+  "goal" | "task" | "file" | "paper" | "note" | "code" | "run" | "approval" | "board" | "sticky";
+export type CanvasCard = {
+  kind: CanvasKind;
+  board: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  ref?: string;
+  author?: string;
+};
+export type CanvasDoc = {
+  v: 1;
+  boards: Record<string, { title: string; parent?: string }>;
+  cards: Record<string, CanvasCard>;
+  edges: { from: string; to: string; style?: "dashed" }[];
+  hidden: string[];
+};
+/** What a card's ref shows now; `missing` when it no longer resolves. */
+export type CardView = { missing?: true } & Record<string, unknown>;
+export type CanvasState = {
+  version: string;
+  error: string | null;
+  canvas: CanvasDoc;
+  views: Record<string, CardView>;
 };
 
 export type MemoryItem = {

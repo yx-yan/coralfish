@@ -203,7 +203,17 @@ and every workflow message) or an agent id for a direct conversation, where only
 from that thread's history; goals always go to the team. `GET /projects/{pid}/agents/status` derives
 each enabled agent's level 1 and 2 status from stored records: `needs` (a pending approval or Manual
 prompt names it), `working` (a running call or a live task) or `idle`; what it does now; its tasks in the
-latest workflow as segments; and the last thing it finished.
+latest workflow as segments; the last thing it finished; and `focus`, the ref of the card it works on.
+
+**Canvas.** `services/canvas.py` keeps `canvas.json` (layout only: boards, cards with a `ref`, edges,
+and `hidden` refs the human removed). After every transaction that changes workflows, tasks,
+approvals, jobs or files, `AppContext.sync_canvas` adds cards for work that has none: each workflow's
+goal, its tasks, files agents wrote, its report, approvals and runs, in a free slot near the related
+card, joined by an edge; then `canvas.updated` is published. `GET /projects/{pid}/canvas` returns the
+layout, its version and what each card's ref shows now (read from the database or the folder, scoped
+to the project; unresolved refs are `missing`). `PUT` replaces the layout only with the current
+version (409 when stale) and only while the file parses; a hand edit that does not parse is never
+overwritten, and readers get the last valid copy from `.researchos/canvas.last.json`.
 
 ## Attached repository (read-only)
 

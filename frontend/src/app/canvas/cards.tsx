@@ -1,0 +1,230 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { api, p } from "@/lib/api";
+import { agentLook, toneColor } from "@/lib/agentLook";
+import type { Agent, CanvasCard, CardView } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { AgentMark } from "@/ui/AgentMark";
+import { Button } from "@/ui/Button";
+import { FolderIcon } from "@/ui/icons";
+
+const s = (v: unknown) => (typeof v === "string" ? v : "");
+/** A file preview without Markdown marks (headings, emphasis, code fences). */
+const plain = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("```"))
+    .map((l) => l.replace(/^\s*#{1,6}\s+/, "").replace(/(\*\*|__|\*|`)/g, ""))
+    .join("\n")
+    .trim();
+
+const TASK_STATUS: Record<string, string> = {
+  completed: "Done",
+  in_progress: "Working",
+  waiting_approval: "Waiting for you",
+  waiting_job: "Running",
+  failed: "Failed",
+  cancelled: "Stopped",
+  blocked: "Blocked",
+};
+
+function Author({ agent }: { agent: Agent | undefined }) {
+  if (!agent) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-ros-muted">
+      <AgentMark {...agentLook(agent.position)} size={13} />
+      {agent.name}
+    </span>
+  );
+}
+
+function ApprovalBody({
+  pid,
+  v,
+  agent,
+  onAsk,
+}: {
+  pid: string;
+  v: CardView;
+  agent: Agent | undefined;
+  onAsk: (agentId: string) => void;
+}) {
+  const qc = useQueryClient();
+  const decide = useMutation({
+    mutationFn: (decision: "approve" | "reject") =>
+      api.post(p(pid, `/approvals/${s(v.id)}/decision`), { decision, note: "" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["canvas", pid] }),
+  });
+  const pending = v.status === "pending";
+  return (
+    <div className="flex h-full flex-col">
+      <Author agent={agent} />
+      <div className="mt-2 line-clamp-2 font-display text-[18px] leading-snug break-words">{s(v.title)}</div>
+      <div className="mt-1 line-clamp-2 text-[12.5px] text-ros-muted">{s(v.action)}</div>
+      <div className="mt-auto flex items-center gap-2 pt-3" data-nodrag>
+        {pending ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate("approve")}
+            >
+              Approve
+            </Button>
+            {agent && (
+              <Button size="sm" onClick={() => onAsk(agent.id)}>
+                Ask
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate("reject")}
+            >
+              Reject
+            </Button>
+          </>
+        ) : (
+          <span className="text-[13px] text-ros-muted">
+            {v.status === "approved" ? "Approved" : v.status === "rejected" ? "Rejected" : String(v.status)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function CardBody({
+  pid,
+  card,
+  view,
+  agents,
+  onAsk,
+  onOpenBoard,
+}: {
+  pid: string;
+  card: CanvasCard;
+  view: CardView | undefined;
+  agents: Record<string, Agent>;
+  onAsk: (agentId: string) => void;
+  onOpenBoard: (board: string) => void;
+}) {
+  const v = view ?? {};
+  if (v.missing) return <div className="text-[13px] text-ros-muted">Missing</div>;
+  switch (card.kind) {
+    case "goal":
+      return (
+        <>
+          <div className="text-xs text-ros-muted">Goal</div>
+          <div className="mt-1.5 line-clamp-3 font-display text-[20px] leading-snug">{s(v.title)}</div>
+        </>
+      );
+    case "task": {
+      const agent = agents[s(v.agent_id)];
+      const status = s(v.status);
+      return (
+        <>
+          <div className="flex items-center gap-2">
+            <Author agent={agent} />
+            <span
+              className={cn(
+                "ml-auto text-xs",
+                status === "waiting_approval" ? "font-medium" : "text-ros-muted",
+              )}
+              style={
+                status === "waiting_approval" && agent
+                  ? { color: toneColor(agentLook(agent.position).tone) }
+                  : undefined
+              }
+            >
+              {TASK_STATUS[status] ?? "To do"}
+            </span>
+          </div>
+          <div className="mt-2 line-clamp-2 font-medium leading-snug">
+            <span className="mr-1.5 font-code text-xs text-ros-muted">{s(v.key)}</span>
+            {s(v.title)}
+          </div>
+          {s(v.summary) && (
+            <div className="mt-1 line-clamp-2 text-[12.5px] text-ros-muted">{s(v.summary)}</div>
+          )}
+        </>
+      );
+    }
+    case "file":
+      return (
+        <div className="flex h-full flex-col">
+          <div className="flex items-center gap-1.5 font-code text-[12.5px]">
+            <FolderIcon size={13} className="shrink-0 text-ros-muted" />
+            <span className="truncate" title={s(v.path)}>
+              {s(v.name)}
+            </span>
+            <Link
+              data-nodrag
+              to={`/p/${pid}/files?path=${encodeURIComponent(s(v.path))}`}
+              className="ml-auto shrink-0 text-xs text-ros-muted hover:text-ros-ink"
+            >
+              Open
+            </Link>
+          </div>
+          {s(v.preview) && (
+            <div className="mt-2 min-h-0 flex-1 overflow-hidden font-display text-[13.5px] leading-relaxed whitespace-pre-wrap text-ros-ink/85">
+              {plain(s(v.preview))}
+            </div>
+          )}
+        </div>
+      );
+    case "approval":
+      return <ApprovalBody pid={pid} v={v} agent={agents[s(v.agent_id)]} onAsk={onAsk} />;
+    case "run": {
+      const running = v.status === "running" || v.status === "queued";
+      return (
+        <>
+          <Author agent={agents[s(v.agent_id)]} />
+          <div className="mt-2 flex items-center gap-2 font-medium">
+            {running && (
+              <svg viewBox="0 0 30 30" width="14" height="14" className="ros-spin" aria-hidden="true">
+                <circle
+                  cx="15"
+                  cy="15"
+                  r="11"
+                  style={{ fill: "none", stroke: "currentColor", strokeWidth: 3, strokeDasharray: "22 60" }}
+                />
+              </svg>
+            )}
+            <span className="font-code text-[13px]">{s(v.command)}</span>
+          </div>
+          <div className="mt-1 text-[12.5px] text-ros-muted">{s(v.status)}</div>
+        </>
+      );
+    }
+    case "board":
+      return (
+        <button
+          type="button"
+          data-nodrag
+          onClick={() => card.ref && onOpenBoard(card.ref.slice(6))}
+          className="flex h-full w-full flex-col text-left"
+        >
+          <div className="grid flex-1 grid-cols-3 gap-1.5" aria-hidden="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <span
+                key={i}
+                className={cn(
+                  "rounded-md",
+                  i < Number(v.count ?? 0) ? "bg-ros-soft" : "border border-dashed border-ros-line",
+                )}
+              />
+            ))}
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <span className="font-medium">{s(v.title)}</span>
+            <span className="ml-auto text-xs text-ros-muted">Board · {Number(v.count ?? 0)}</span>
+          </div>
+        </button>
+      );
+    default:
+      return <div className="text-[13px] text-ros-muted">{card.kind}</div>;
+  }
+}

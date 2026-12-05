@@ -70,7 +70,8 @@ async def test_status_follows_a_workflow(h: Harness):
     [gate] = await pending(h, pid)
     status = {s["id"]: s for s in await h.get(f"/api/projects/{pid}/agents/status")}
     waiting = status[gate["agent_id"]]
-    assert waiting["status"] == "needs" and waiting["now"] == gate["title"]
+    assert waiting["status"] == "needs"
+    assert waiting["now"] == f"Write {gate['payload']['args']['path']}"  # not the raw tool call
     assert "live" in waiting["segments"]  # its task waits for the approval
     others = [s for aid, s in status.items() if aid != gate["agent_id"]]
     assert all(s["status"] != "needs" for s in others)

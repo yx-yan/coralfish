@@ -198,3 +198,30 @@
     opacity: 0.6;
   }
 }
+
+/* An approval card waiting for the human: a ring in the asking agent's colour (set as `color`). */
+@keyframes ros-ask {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+.ros-ask::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 22px;
+  border: 2px solid currentColor;
+  pointer-events: none;
+  animation: ros-ask 2.2s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ros-ask::after {
+    animation: none;
+    opacity: 0.6;
+  }
+}

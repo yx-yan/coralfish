@@ -30,6 +30,7 @@ from app.models import (
     Workflow,
     iso,
 )
+from app.services import canvas as canvas_service
 from app.services import commands, export, jobs, serialize, worktree
 from app.services import projects as folders
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
@@ -602,7 +603,8 @@ def agents_status(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
         )
         for a in agents:
             mine = [t for t in tasks if t.assignee_id == a.id]
-            waits = [x.title for x in approvals if x.agent_id == a.id] + [
+            gates = [x for x in approvals if x.agent_id == a.id]
+            waits = [canvas_service.headline(x) for x in gates] + [
                 "Relay a prompt" for m in manual if m.agent_id == a.id
             ]
             live = next((t for t in mine if t.status in _LIVE_TASK), None)
@@ -642,8 +644,45 @@ def agents_status(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
                 last = {"text": line[:120], "at": iso(last_msg.created_at)}
             else:
                 last = None
-            out.append({"id": a.id, "status": status, "now": now, "segments": segments, "last": last})
+            focus = canvas_service.focus_ref(s, a, live, gates[0] if gates else None, wf) if status != "idle" else None
+            out.append({"id": a.id, "status": status, "now": now, "segments": segments, "last": last, "focus": focus})
     return out
+
+
+class CanvasPut(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+    canvas: dict[str, Any]
+
+
+@router.get("/projects/{pid}/canvas")
+def get_canvas(pid: str, ctx: Ctx) -> dict[str, Any]:
+    """The canvas layout and, per card, what its ref shows now (ADR 0009 section 4)."""
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        folder = ctx.project_folder(p)
+        if not folder.is_dir():
+            raise HTTPException(409, "The project folder is missing.")
+        state = canvas_service.load(folder, p.name)
+        return {
+            "version": state.version,
+            "error": state.error,
+            "canvas": state.canvas,
+            "views": canvas_service.views(ctx, s, pid, state.canvas),
+        }
+
+
+@router.put("/projects/{pid}/canvas")
+def put_canvas(pid: str, body: CanvasPut, ctx: Ctx) -> dict[str, Any]:
+    """The human moves, resizes, groups or removes cards. Refused when stale (409)."""
+    p = _project(ctx, pid)
+    folder = ctx.project_folder(p)
+    if not folder.is_dir():
+        raise HTTPException(409, "The project folder is missing.")
+    version = canvas_service.replace(folder, body.canvas, body.version, p.name)
+    ctx.bus.publish(pid, "canvas.updated", {})
+    return {"version": version}
 
 
 @router.get("/projects/{pid}/agents")
@@ -1164,6 +1203,10 @@ def install_error_handlers(app) -> None:
 
     @app.exception_handler(RepoError)
     async def _repo_error(_, exc: RepoError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(canvas_service.CanvasError)
+    async def _canvas_error(_, exc: canvas_service.CanvasError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.exception_handler(folders.ProjectFolderError)

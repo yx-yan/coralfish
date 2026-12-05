@@ -5,6 +5,7 @@ import type {
   Agent,
   AppSettings,
   AgentStatus,
+  CanvasState,
   Approval,
   Branch,
   Dashboard,
@@ -46,6 +47,7 @@ const scoped =
 export const useAgents = scoped<Agent[]>("agents", "/agents");
 export const useMessages = scoped<Message[]>("messages", "/messages");
 export const useAgentStatus = scoped<AgentStatus[]>("agent-status", "/agents/status");
+export const useCanvas = scoped<CanvasState>("canvas", "/canvas");
 export const useWorkflows = scoped<Workflow[]>("workflows", "/workflows");
 export const useTasks = scoped<Task[]>("tasks", "/tasks");
 export const useApprovals = scoped<Approval[]>("approvals", "/approvals");
