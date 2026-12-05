@@ -4,11 +4,12 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 
 ## Before making the repository public
 
-- [ ] **(owner)** Fill in the copyright holder in `LICENSE` (currently `[COPYRIGHT HOLDER]`).
-- [ ] **(owner)** Confirm the repository URL used in the README and the sidebar link
+- [x] **(owner)** Fill in the copyright holder in `LICENSE` (Yuxuan Yan, 2026-12-05).
+- [x] **(owner)** Confirm the repository URL used in the README and the sidebar link
       (`github.com/yx-yan/research-os`).
-- [ ] `git ls-files` contains no `.env`, `data/`, `*.db`, uploads or private documents.
-- [ ] Search history for secrets: `git log -p | grep -iE "sk-|api[_-]?key|token"` returns nothing real.
+- [x] `git ls-files` contains no `.env`, `data/`, `*.db`, uploads or private documents (2026-12-05).
+- [x] Search history for secrets: `git log -p | grep -iE "sk-|api[_-]?key|token"` returns nothing real
+      (2026-12-05: no keys, tokens, private keys, local paths or e-mail addresses in any commit).
 - [ ] `scripts/check.sh --e2e` passes on a clean clone.
 - [ ] `docker compose up --build` works on a clean clone (README Quick start, verbatim).
 - [ ] Screenshots in `docs/screenshots/` were regenerated from the current UI
@@ -16,7 +17,7 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 
 ## Repository settings
 
-- [ ] **(owner)** Create the GitHub repository and push `main`.
+- [x] **(owner)** Create the GitHub repository and push `main`.
 - [ ] **(owner)** Enable private vulnerability reporting (Settings → Code security).
 - [ ] **(owner)** Enable Dependabot alerts; consider Dependabot version updates for `pip`, `npm`
       and GitHub Actions.
@@ -29,4 +30,4 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 - [ ] Confirm CI is green on `main`.
 - [x] Verify at least one live provider with a real key (DeepSeek, 2026-12-04).
 - [ ] Tag `v0.1.0` and publish a GitHub release from `docs/releases/v0.1.0.md`.
-- [ ] **(owner)** If this is a numbered showcase project, add it to the projects ledger and site.
+- [x] **(owner)** If this is a numbered showcase project, add it to the projects ledger and site (No. 010).
