@@ -41,6 +41,7 @@ backend/tests/              Pytest (in-process app via httpx ASGITransport; Mock
 backend/tests/fakes/        fake_claude.py (stand-in CLI with recorded event shapes), canned replies
 frontend/src/               React app (pages/, components/, lib/)
 frontend/e2e/               Playwright tests (start the backend serving frontend/dist)
+desktop/macos/              ResearchOS.app: Swift window (WKWebView) that starts or reuses the local server
 config/pricing.json         USD per million tokens, for cost estimates only
 docs/                       architecture, security, providers, roadmap, ADRs, screenshots
 ```
