@@ -50,6 +50,12 @@ class Project(Timestamped, Base):
     # How coding tasks run code from the repository (ADR 0008 step 3), set by the human:
     # {"python": abs path, "prefixes": [sys.prefix, sys.base_prefix], "pythonpath": [repo-relative]}.
     repo_settings: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=dict)
+    # Where the project's files live (ADR 0009). placement "own": <projects dir>/<slug>; "repo":
+    # <repo_path>/research/<slug>. folder_path None: a project from before ADR 0009 whose files are
+    # still in <data dir>/workspaces/<id> (it keeps working there until the human moves it).
+    slug: Mapped[str | None] = mapped_column(String(60), nullable=True, default=None)
+    placement: Mapped[str] = mapped_column(String(10), default="own", server_default="own")
+    folder_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
 
 
 class Agent(Timestamped, Base):

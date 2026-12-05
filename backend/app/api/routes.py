@@ -31,6 +31,7 @@ from app.models import (
     iso,
 )
 from app.services import commands, export, jobs, serialize, worktree
+from app.services import projects as folders
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.jobs import experiment_limits
 from app.services.repo import (
@@ -106,6 +107,11 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     context: str = Field(default="", max_length=20000)
+    # ADR 0009: "own" = <projects dir>/<slug>/; "repo" = <repo_path>/research/<slug>/ (attaches the repo).
+    placement: Literal["own", "repo"] = "own"
+    repo_path: str | None = Field(default=None, max_length=1000)
+    # Folder name; derived from the name when empty.
+    slug: str | None = Field(default=None, max_length=60)
 
 
 class ProjectPatch(BaseModel):
@@ -132,18 +138,138 @@ class ProjectPatch(BaseModel):
 @router.get("/projects")
 def list_projects(ctx: Ctx) -> list[dict[str, Any]]:
     with ctx.tx() as s:
-        return [serialize.project(p) for p in s.scalars(select(Project).order_by(Project.created_at))]
+        return [_project_out(ctx, p) for p in s.scalars(select(Project).order_by(Project.created_at))]
+
+
+def _project_out(ctx: AppContext, p: Project) -> dict[str, Any]:
+    return {**serialize.project(p), "folder": ctx.folder_info(p)}
 
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectCreate, ctx: Ctx) -> dict[str, Any]:
+    repo_root = _validate_repo(ctx, body.repo_path or "") if body.placement == "repo" else None
+    if body.placement == "repo" and repo_root is None:
+        raise HTTPException(400, "Choose the repository the project lives in.")
     with ctx.tx() as s:
-        return serialize.project(ctx.create_project(s, body.name, body.description, body.context))
+        p = ctx.create_project(s, body.name, body.description, body.context, repo_root=repo_root, slug=body.slug)
+        if repo_root is not None:
+            _apply_repo(ctx, s, p, repo_root)
+        return _project_out(ctx, p)
 
 
 @router.get("/projects/{pid}")
 def get_project(pid: str, ctx: Ctx) -> dict[str, Any]:
-    return serialize.project(_project(ctx, pid))
+    return _project_out(ctx, _project(ctx, pid))
+
+
+class FolderMove(BaseModel):
+    slug: str | None = Field(default=None, max_length=60)
+
+
+class FolderRelink(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class Reveal(BaseModel):
+    target: Literal["finder", "vscode"]
+
+
+def _no_open_workflow(s: Any, pid: str, what: str) -> None:
+    busy = s.scalar(
+        select(func.count())
+        .select_from(Workflow)
+        .where(Workflow.project_id == pid, Workflow.status.not_in(("completed", "failed", "cancelled")))
+    )
+    if busy:
+        raise HTTPException(409, f"Stop or finish the project's open workflow before you {what}.")
+
+
+@router.post("/projects/{pid}/folder/move")
+def move_project_folder(pid: str, body: FolderMove, ctx: Ctx) -> dict[str, Any]:
+    """Copy a project from before ADR 0009 out of <data dir>/workspaces/ into <projects dir>/<slug>/.
+    The old folder stays; the human removes it later (DELETE /legacy-workspaces/{name})."""
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        if p.folder_path:
+            raise HTTPException(409, "This project already has its own folder.")
+        _no_open_workflow(s, pid, "move its files")
+        parent = ctx.settings.projects_dir
+        slug = folders.check_slug(body.slug) if body.slug else folders.free_slug(parent, folders.slugify(p.name))
+        target = folders.check_target(parent / slug, data_dir=ctx.settings.data_dir)
+        src = ctx.settings.workspaces_dir / p.id
+        if src.is_dir() and not src.is_symlink():
+            folders.copy_legacy(src, target, project_id=p.id, name=p.name, description=p.description)
+        else:
+            folders.lay_out(target, project_id=p.id, name=p.name, description=p.description)
+        p.slug, p.placement, p.folder_path = slug, "own", str(target)
+        ctx.forget_folder(pid)
+        ctx.activity(s, pid, "human", "project.folder", f"Copied the project's files to {target}")
+        ctx.emit(s, pid, "project.updated", {})
+        return _project_out(ctx, p)
+
+
+@router.post("/projects/{pid}/folder/relink")
+def relink_project_folder(pid: str, body: FolderRelink, ctx: Ctx) -> dict[str, Any]:
+    """Point a project at its folder after the human moved it. Accepted only when the folder's
+    .researchos/project.json names this project (ADR 0009)."""
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        if p is None:
+            raise HTTPException(404, "Project not found.")
+        if not p.folder_path:
+            raise HTTPException(409, "This project still uses its old workspace; move it first.")
+        raw = Path(body.path.strip()).expanduser()
+        if not raw.is_absolute() or "\x00" in body.path or not raw.is_dir():
+            raise HTTPException(400, "Give the absolute path of the moved project folder.")
+        marker = folders.read_marker(raw)
+        if not marker or marker.get("id") != p.id:
+            raise HTTPException(409, "That folder is not this project's folder (its .researchos/project.json differs).")
+        if p.placement == "repo":
+            repo = Path(p.repo_path or "")
+            folders.check_existing(raw, repo_root=repo)
+            folder = raw
+        else:
+            folder = raw.resolve()
+            for forbidden in (folders.REPO_ROOT.resolve(), ctx.settings.data_dir.resolve()):
+                if folder.is_relative_to(forbidden):
+                    raise HTTPException(403, "A project folder cannot be inside the ResearchOS folder or its data.")
+        p.folder_path = str(folder)
+        ctx.forget_folder(pid)
+        ctx.activity(s, pid, "human", "project.folder", f"Project folder set to {folder}")
+        ctx.emit(s, pid, "project.updated", {})
+        return _project_out(ctx, p)
+
+
+@router.post("/projects/{pid}/folder/reveal", status_code=204)
+def reveal_project_folder(pid: str, body: Reveal, ctx: Ctx) -> Response:
+    """Show the folder in Finder or open it in VS Code. The path comes from the database."""
+    p = _project(ctx, pid)
+    folders.reveal(ctx.project_folder(p), body.target)
+    return Response(status_code=204)
+
+
+@router.get("/legacy-workspaces")
+def list_legacy_workspaces(ctx: Ctx) -> list[dict[str, Any]]:
+    """Folders in <data dir>/workspaces/ from before ADR 0009, for the human to review."""
+    with ctx.tx() as s:
+        known = {p.id: (p.name, p.folder_path is not None) for p in s.scalars(select(Project))}
+    return folders.legacy_entries(ctx.settings.workspaces_dir, known)
+
+
+@router.delete("/legacy-workspaces/{name}", status_code=204)
+def delete_legacy_workspace(name: str, ctx: Ctx, confirm: str = Query(default="")) -> Response:
+    """Delete one old folder, only when its project moved or no longer exists, and only with
+    ?confirm=<name>, so each deletion is a deliberate human action."""
+    if confirm != name:
+        raise HTTPException(400, "Confirm the deletion by repeating the folder name.")
+    with ctx.tx() as s:
+        p = s.get(Project, name)
+        if p is not None and p.folder_path is None:
+            raise HTTPException(409, "The project still uses this folder; move it first.")
+    folders.delete_legacy(ctx.settings.workspaces_dir, name)
+    return Response(status_code=204)
 
 
 @router.patch("/projects/{pid}")
@@ -156,6 +282,8 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             p.name = body.name
         if body.description is not None:
             p.description = body.description
+        if (body.name is not None or body.description is not None) and p.folder_path:
+            folders.sync_readme(Path(p.folder_path), p.name, p.description)
         if body.mode == "local":
             raise HTTPException(400, "Local Model Mode (Ollama) is planned and not available yet.")
         if body.mode == "live" and not ctx.settings.allow_paid_api:
@@ -200,17 +328,13 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             summary = ", ".join(f"{k}: {v['level']} {v['scope']}" for k, v in changed.items())
             ctx.activity(s, pid, "human", "permissions.updated", f"Permission ceiling changed: {summary}")
         ctx.emit(s, pid, "project.updated", {})
-        return serialize.project(p)
+        return _project_out(ctx, p)
 
 
-def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
-    """Attach (or with "" detach) a read-only repository. Attaching gives every agent the read tools,
-    which the human can remove per agent."""
+def _validate_repo(ctx: AppContext, raw: str) -> Path | None:
+    """The resolved root of a repository a human may attach, or None for ""."""
     if not raw.strip():
-        if p.repo_path:
-            ctx.activity(s, p.id, "human", "repo.detached", f"Detached repository {p.repo_path}")
-        p.repo_path = None
-        return
+        return None
     try:
         root = validate_repo_path(raw)
         if root == ctx.settings.data_dir.resolve() or root.is_relative_to(ctx.settings.data_dir.resolve()):
@@ -218,6 +342,25 @@ def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
         RepoView(root).files()  # git must be able to list it
     except RepoError as e:
         raise HTTPException(e.status, str(e)) from e
+    return root
+
+
+def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
+    """Attach (or with "" detach) a read-only repository. Attaching gives every agent the read tools,
+    which the human can remove per agent."""
+    if p.placement == "repo":
+        # ADR 0009: the project's folder is inside that repository, so it stays attached.
+        raise HTTPException(400, "This project lives inside its repository; the repository cannot be changed.")
+    root = _validate_repo(ctx, raw)
+    if root is None:
+        if p.repo_path:
+            ctx.activity(s, p.id, "human", "repo.detached", f"Detached repository {p.repo_path}")
+        p.repo_path = None
+        return
+    _apply_repo(ctx, s, p, root)
+
+
+def _apply_repo(ctx: AppContext, s: Any, p: Project, root: Path) -> None:
     p.repo_path = str(root)
     for a in s.scalars(select(Agent).where(Agent.project_id == p.id)):
         a.tools = list(dict.fromkeys([*(a.tools or []), *REPO_READ_TOOLS]))
@@ -868,6 +1011,10 @@ def install_error_handlers(app) -> None:
 
     @app.exception_handler(RepoError)
     async def _repo_error(_, exc: RepoError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(folders.ProjectFolderError)
+    async def _folder_error(_, exc: folders.ProjectFolderError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
 

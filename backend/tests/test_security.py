@@ -131,7 +131,9 @@ async def test_projects_are_isolated(h: Harness):
     assert await h.get(f"/api/projects/{pid_b}/approvals") == []
     assert await h.get(f"/api/projects/{pid_b}/memory") == []
     assert not [m for m in await h.get(f"/api/projects/{pid_b}/messages") if m["author_type"] != "system"]
-    assert not [f for f in await h.get(f"/api/projects/{pid_b}/files") if f["type"] == "file"]
+    # A new project folder holds only what ResearchOS writes at creation (ADR 0009).
+    files = [f["path"] for f in await h.get(f"/api/projects/{pid_b}/files") if f["type"] == "file"]
+    assert sorted(files) == ["README.md", "canvas.json"]
     r = await h.client.get(f"/api/projects/{pid_b}/tasks/{req['task_id']}")
     assert r.status_code == 404
     r = await h.post(f"/api/projects/{pid_b}/approvals/{req['id']}/decision", {"decision": "approve"})

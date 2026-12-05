@@ -23,7 +23,7 @@ flowchart LR
     BUS["Event bus"]
   end
   DB[("SQLite<br/>data/researchos.db")]
-  WS[("Workspace folders<br/>data/workspaces/&lt;project&gt;/")]
+  WS[("Project folders<br/>~/ResearchOS/&lt;slug&gt;/ or &lt;repo&gt;/research/&lt;slug&gt;/")]
   subgraph CLIs["Official CLIs, user's own login"]
     CC["claude -p"]
     CX["codex exec"]
@@ -121,6 +121,7 @@ reserves its place in the call limit when it starts, so parallel calls cannot ov
 | `backend/app/gateway/` | Local Agent Gateway: `process.py` (async subprocesses), `claude_code.py`, `codex_cli.py`, `gemini_cli.py`, `compliance.py` (vendor verdicts), `gateway.py` (detection, enablement, billing guard, quota, probes, sessions) |
 | `backend/app/tools/__init__.py` | Tool catalogue, `ToolPolicy` (allow / approval / deny), `ToolExecutor` |
 | `backend/app/services/workspace.py` | Confined file access per project |
+| `backend/app/services/projects.py` | Project folders (ADR 0009): slugs, refused targets, layout, README sync, old workspaces, reveal |
 | `backend/app/services/repo.py` | `RepoView`: read-only, confined view of an attached git repository |
 | `backend/app/memory/__init__.py` | Memory rows and retrieval |
 | `backend/app/api/routes.py` | REST endpoints and SSE |
@@ -167,10 +168,36 @@ over budget, the longest ones are cut to a fair share and end with
 `[truncated by ResearchOS: showing X of Y characters]`, and the prompt tells the reader that such a
 cut is not a defect in the work.
 
+## Project folders
+
+Each project is a readable folder ([ADR 0009](decisions/0009-local-project-folders-and-canvas.md)):
+
+- **Placement.** `own`: `<RESEARCHOS_PROJECTS_DIR>/<slug>/` (default `~/ResearchOS`). `repo`:
+  `<repo>/research/<slug>/` inside a repository that becomes the project's attached repository and
+  cannot be detached. The slug (lowercase letters, digits, hyphens) is chosen at creation and never
+  changes. A folder may not be inside `.git/`, the ResearchOS checkout or its data folder, or be the
+  home folder, and an existing folder must be empty. For `repo` placement no symlink may lead out of
+  `research/`; this is checked at creation and again before each use.
+- **Layout.** `README.md` (rewritten after a rename only while it is still what ResearchOS wrote),
+  `canvas.json` (canvas layout), `.researchos/project.json` (the project id, used to relink a moved
+  folder), and `context/ literature/ notes/ data/ experiments/ figures/ reports/ documents/
+  decisions/`. `Workspace` refuses every write or delete of `canvas.json` and `.researchos/`.
+- **Missing folders** are reported (409) and never recreated; `POST /folder/relink` accepts a moved
+  folder only when its marker names the project.
+- **Projects from before ADR 0009** keep working from `<data dir>/workspaces/<id>/` (`folder_path`
+  is null). `POST /folder/move` copies them to a new folder and leaves the old one;
+  `GET /legacy-workspaces` lists old folders as `in_use`, `moved` or `orphan`, and
+  `DELETE /legacy-workspaces/<name>?confirm=<name>` removes one that is moved or orphaned.
+- **Reveal.** `POST /folder/reveal` opens the stored path in Finder (`open -R`) or VS Code
+  (`open -a "Visual Studio Code"`), with argv lists only.
+
+The database stays in the data folder and holds the history (chat, tasks, approvals, usage).
+
 ## Attached repository (read-only)
 
 A project may attach one local git repository ([ADR 0008](decisions/0008-repository-access-coding-and-experiments.md),
-step 1). Nothing is ever written to it.
+step 1). Nothing is ever written to it, except a project's own folder below `research/<slug>/` when
+the project was created inside the repository (ADR 0009).
 
 - **What agents see.** `RepoView` lists files with `git ls-files --cached --others --exclude-standard`,
   so ignored data and run outputs are invisible. `.git/`, `.env*`, key files and other secrets

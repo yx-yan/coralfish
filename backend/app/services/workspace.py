@@ -13,11 +13,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+# The folders every project has (ADR 0009). Projects from before ADR 0009 may also have code/; it is
+# left alone. Code lives in the attached repository and in task worktrees, never here.
 WORKSPACE_DIRS = (
     "context",
     "literature",
+    "notes",
     "data",
-    "code",
     "experiments",
     "figures",
     "reports",
@@ -26,6 +28,10 @@ WORKSPACE_DIRS = (
 )
 # Formal documents (e.g. thesis chapters). Agent writes here always need human approval.
 PROTECTED_DIRS = frozenset({"documents"})
+# Owned by ResearchOS itself (ADR 0009): the canvas layout and the project marker. Nothing that goes
+# through the workspace (agents, uploads) may write or delete them. Compared case-insensitively
+# because macOS file systems usually are.
+RESERVED_NAMES = frozenset({"canvas.json", ".researchos"})
 TEXT_SUFFIXES = frozenset(
     {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
 )
@@ -90,6 +96,10 @@ class Workspace:
     def top_dir(rel: str) -> str:
         return PurePosixPath(rel.replace("\\", "/")).parts[0]
 
+    def _check_not_reserved(self, path: Path) -> None:
+        if path != self.root and self.rel(path).split("/")[0].lower() in RESERVED_NAMES:
+            raise WorkspaceError(f"'{self.rel(path)}' is managed by ResearchOS and cannot be changed here.", 403)
+
     # -------------------------------------------------------------------------------------------
     def list(self) -> list[FileEntry]:
         out: list[FileEntry] = []
@@ -132,6 +142,7 @@ class Workspace:
         path = self.resolve(rel)
         if path == self.root:
             raise WorkspaceError("Cannot write to the workspace root.")
+        self._check_not_reserved(path)
         if path.exists() and not overwrite:
             raise WorkspaceError(f"'{self.rel(path)}' already exists.", 409)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -148,6 +159,7 @@ class Workspace:
         path = self.resolve(rel)
         if path == self.root or (path.parent == self.root and path.name in WORKSPACE_DIRS):
             raise WorkspaceError("Top-level workspace folders cannot be deleted.", 403)
+        self._check_not_reserved(path)
         if not path.exists():
             raise WorkspaceError("File not found.", 404)
         if path.is_dir():

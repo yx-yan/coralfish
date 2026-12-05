@@ -10,7 +10,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     # --- server -------------------------------------------------------------------------------
     data_dir: Path = Field(default=REPO_ROOT / "data", alias="RESEARCHOS_DATA_DIR")
+    # Where new projects get their own folder (ADR 0009): <projects_dir>/<slug>/.
+    projects_dir: Path = Field(default=Path.home() / "ResearchOS", alias="RESEARCHOS_PROJECTS_DIR")
     host: str = Field(default="127.0.0.1", alias="RESEARCHOS_HOST")
     port: int = Field(default=8000, alias="RESEARCHOS_PORT")
     allowed_hosts: str = Field(default="localhost,127.0.0.1,testserver", alias="RESEARCHOS_ALLOWED_HOSTS")
@@ -64,12 +66,18 @@ class Settings(BaseSettings):
     # Arbitrary shell execution is not implemented. The flag exists so the policy is explicit.
     enable_shell: bool = Field(default=False, alias="RESEARCHOS_ENABLE_SHELL")
 
+    @field_validator("projects_dir", mode="after")
+    @classmethod
+    def _expand_projects_dir(cls, v: Path) -> Path:
+        return v.expanduser()
+
     @cached_property
     def db_path(self) -> Path:
         return self.data_dir / "researchos.db"
 
     @cached_property
     def workspaces_dir(self) -> Path:
+        """Folders of projects created before ADR 0009 (legacy, until the human moves them)."""
         return self.data_dir / "workspaces"
 
     def allowed_host_list(self) -> list[str]:
