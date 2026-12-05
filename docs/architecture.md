@@ -193,6 +193,11 @@ Each project is a readable folder ([ADR 0009](decisions/0009-local-project-folde
 
 The database stays in the data folder and holds the history (chat, tasks, approvals, usage).
 
+For the v2 Projects home, `GET /projects/overview` returns per project what needs the human (pending
+approvals and Manual prompts), the latest workflow and the root canvas outline (positions and kinds
+only), and `GET /projects/folder-preview` says where `POST /projects` would create a folder, or why it
+would refuse, without creating anything.
+
 ## Attached repository (read-only)
 
 A project may attach one local git repository ([ADR 0008](decisions/0008-repository-access-coding-and-experiments.md),
