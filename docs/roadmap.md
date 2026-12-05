@@ -62,7 +62,8 @@ under a permission ceiling set by the human; the manager may only grant permissi
 
 - Parallel execution of independent tasks (2026-12-05): tasks whose dependencies are done run at the
   same time on different agents, up to `max_parallel_tasks`; a task waiting for a human or for its
-  runs no longer holds back the others; calls in flight count against the call limit.
+  runs no longer holds back the others; calls in flight count against the call limit. Verified live
+  with the three-vendor team: T1 on Antigravity and T2 on Codex overlapped for 15.8 s.
 - Workflow export (2026-12-05): one Markdown file per workflow, built from stored records only
   (plan, task outputs with verification status, code and tests, experiment runs, reviews, decision,
   report, every model call, timeline, diffs), with machine paths hidden; download or save to Files.

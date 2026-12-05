@@ -7,6 +7,8 @@
         --manager-model "" --model "" --confirm-extra-usage                # Codex on the plan's default model
     backend/.venv/bin/python scripts/verify_subscription.py --workflow --cli team \
         --confirm-extra-usage                                              # default cross-vendor team
+    ... --workflow --cli team --confirm-extra-usage --goal "..."           # another goal, e.g. to check
+                                                                           # that independent tasks run in parallel
 
 Each probe and every workflow call runs the vendor's own CLI under the login you created with it,
 so it uses a little of your plan's limits. The workflow uses a throwaway data directory, puts every
@@ -33,7 +35,7 @@ from sqlalchemy import select  # noqa: E402
 
 from app.agents import DEMO_GOAL, effective_cli  # noqa: E402
 from app.config import Settings  # noqa: E402
-from app.models import Agent, Approval, Message, ModelCall, Project, Task, Workflow  # noqa: E402
+from app.models import ActivityEvent, Agent, Approval, Message, ModelCall, Project, Task, Workflow  # noqa: E402
 
 
 def show(adapters: list[dict]) -> None:
@@ -113,7 +115,7 @@ async def run(args: argparse.Namespace) -> bool:
                 for a in s.scalars(select(Agent).where(Agent.project_id == pid))
             )
         print(f"\n== Demo workflow in Subscription mode: {lineup}")
-        wid = ctx.engine.post_message(pid, DEMO_GOAL, "goal")["workflow"]["id"]
+        wid = ctx.engine.post_message(pid, args.goal or DEMO_GOAL, "goal")["workflow"]["id"]
         t0 = time.monotonic()
         for _ in range(6):
             await ctx.engine.idle(timeout=1800)
@@ -152,6 +154,26 @@ async def run(args: argparse.Namespace) -> bool:
                     f"in={c.tokens_in} out={c.tokens_out} {c.duration_ms / 1000:.1f}s session={c.session_id}{err}"
                 )
             print(f"calls: {len(calls)}, failed: {sum(not c.ok for c in calls)}, report: {wf.report_path}")
+            # Parallel tasks: the batches the engine logged, and task calls whose run times overlapped.
+            # A call's row is written when it ends, so it started duration_ms earlier.
+            batches = s.scalars(
+                select(ActivityEvent).where(ActivityEvent.workflow_id == wid, ActivityEvent.type == "tasks.parallel")
+            ).all()
+            for b in batches:
+                print(f"parallel batch: {b.summary}")
+            keys = {t.id: t.key for t in tasks}
+            spans = [
+                (c.created_at.timestamp() - c.duration_ms / 1000, c.created_at.timestamp(), keys.get(c.task_id, "?"))
+                for c in calls
+                if c.purpose in ("execute_task", "code_task")
+            ]
+            for i, (s1, e1, k1) in enumerate(spans):
+                for s2, e2, k2 in spans[i + 1 :]:
+                    overlap = min(e1, e2) - max(s1, s2)
+                    if overlap > 0 and k1 != k2:
+                        print(f"overlap: {k1} and {k2} ran at the same time for {overlap:.1f}s")
+            if not batches:
+                print("parallel batch: none (the plan had no independent tasks on different agents)")
             msgs = s.scalars(select(Message).where(Message.workflow_id == wid, Message.kind == "review")).all()
             for m in msgs:
                 print(f"\nreview excerpt: {m.content[:400]!r}")
@@ -166,6 +188,7 @@ async def run(args: argparse.Namespace) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--workflow", action="store_true")
+    ap.add_argument("--goal", default="", help="goal for --workflow instead of the demo goal")
     ap.add_argument(
         "--cli", default="claude_code", choices=["claude_code", "codex_cli", "gemini_cli", "antigravity_cli", "team"]
     )
