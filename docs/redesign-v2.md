@@ -386,7 +386,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 
 | # | Status | PR | Notes |
 | --- | --- | --- | --- |
-| 0 | in progress | | handoff doc |
+| 0 | done | #30 | handoff doc |
 | 1 | not started | | |
 | 2 | not started | | |
 | 3 | not started | | |
