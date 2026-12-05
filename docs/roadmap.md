@@ -63,6 +63,9 @@ under a permission ceiling set by the human; the manager may only grant permissi
 - Parallel execution of independent tasks (2026-12-05): tasks whose dependencies are done run at the
   same time on different agents, up to `max_parallel_tasks`; a task waiting for a human or for its
   runs no longer holds back the others; calls in flight count against the call limit.
+- Workflow export (2026-12-05): one Markdown file per workflow, built from stored records only
+  (plan, task outputs with verification status, code and tests, experiment runs, reviews, decision,
+  report, every model call, timeline, diffs), with machine paths hidden; download or save to Files.
 
 ## Planned
 
@@ -77,7 +80,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
   someone wants that mode; DeepSeek was verified 2026-12-04.
 - Parallel jobs (experiments run one at a time) and GPU memory limits.
 - User-defined workflow templates (possibly on LangGraph, see ADR 0001).
-- Export a workflow as a single Markdown/PDF bundle.
+- Export a workflow as PDF (Markdown export exists).
 
 ## Under policy review
 

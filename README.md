@@ -70,6 +70,9 @@ approval gate, enforced by the backend, in front of every consequential action.
   settings.
 - **Honest dashboard.** Tasks, approvals, model calls, tokens and estimated cost. Values a provider
   did not report are shown as *unavailable*, never as zero.
+- **Workflow export.** One Markdown file per workflow, built only from stored records: plan, task
+  outputs, the code, tests and experiment runs ResearchOS observed, reviews, your decision, the report and
+  every model call. Machine paths are hidden so it can be shared.
 
 | Approval request | Task board | Dashboard |
 | --- | --- | --- |
