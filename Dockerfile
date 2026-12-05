@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN useradd --create-home --uid 10001 app && mkdir -p /data && chown app:app /data
+RUN useradd --create-home --uid 10001 app && mkdir -p /data /projects && chown app:app /data /projects
 WORKDIR /app/backend
 COPY backend/requirements.lock ./
 RUN pip install -r requirements.lock
@@ -26,7 +26,8 @@ COPY --from=web /web/dist /app/frontend/dist
 ENV RESEARCHOS_HOST=0.0.0.0 \
     RESEARCHOS_PORT=8000 \
     RESEARCHOS_CONTAINER=1 \
-    RESEARCHOS_DATA_DIR=/data
+    RESEARCHOS_DATA_DIR=/data \
+    RESEARCHOS_PROJECTS_DIR=/projects
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s \

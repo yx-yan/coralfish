@@ -11,6 +11,16 @@ export type Limits = {
 export type Mode = "subscription" | "manual" | "mock" | "live" | "local";
 export type CliId = "claude_code" | "codex_cli" | "antigravity_cli" | "gemini_cli" | "manual";
 
+export type ProjectFolder = {
+  path: string;
+  /** "own": <projects dir>/<slug>; "repo": <repo>/research/<slug>. */
+  placement: "own" | "repo";
+  slug: string | null;
+  /** Still in the pre-ADR 0009 workspace under the data folder. */
+  legacy: boolean;
+  exists: boolean;
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -20,6 +30,8 @@ export type Project = {
   limits: Limits;
   /** Absolute path of the local git repository attached read-only, or null. */
   repo_path: string | null;
+  /** Where the project's files live (ADR 0009). */
+  folder: ProjectFolder;
   /** Permission ceiling set by the human (ADR 0008), with defaults filled in. */
   permissions: Record<string, CeilingEntry>;
   /** How coding tasks run code from the repository. */

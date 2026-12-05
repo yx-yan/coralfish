@@ -15,6 +15,8 @@ from app.main import create_app
 def make_settings(data_dir: Path, **extra: str) -> Settings:
     env = {
         "RESEARCHOS_DATA_DIR": str(data_dir),
+        # Never the owner's ~/ResearchOS; a sibling of the data folder (project folders may not be inside it).
+        "RESEARCHOS_PROJECTS_DIR": str(data_dir.parent / f"{data_dir.name}-projects"),
         "RESEARCHOS_MOCK_DELAY_MS": "0",
         "RESEARCHOS_RETRY_BACKOFF_S": "0",
         "RESEARCHOS_FRONTEND_DIST": str(data_dir / "no-frontend"),

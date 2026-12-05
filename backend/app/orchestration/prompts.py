@@ -79,8 +79,9 @@ than two rounds are dropped from later prompts and only your notes remain. The p
 reads and asks you again with the results. In your final answer, reads is empty.
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
-Paths are relative to the project workspace. Use its folders: context/, literature/, data/, code/,
-experiments/, figures/, reports/, decisions/, and documents/ for formal documents (needs approval).""",
+Paths are relative to the project folder. Use its folders: context/, literature/, notes/, data/,
+experiments/, figures/, reports/, decisions/, and documents/ for formal documents (needs approval).
+Code belongs in the repository, not in the project folder.""",
     "review": """{"verdict": "accept"|"revise", "issues": [str],
   "reads": [{"tool": "repo.read_file"|"repo.list", "args": {"path": str, "task": <optional task key>}}
             | {"tool": "repo.search", "args": {"query": str, "path_glob": str, "task": <optional>}}]}

@@ -14,9 +14,13 @@ services:
       RESEARCHOS_PORT: "8000"
       RESEARCHOS_CONTAINER: "1"
       RESEARCHOS_DATA_DIR: /data
+      # Project folders (ADR 0009); they may not live inside the data folder.
+      RESEARCHOS_PROJECTS_DIR: /projects
     volumes:
       - researchos-data:/data
+      - researchos-projects:/projects
     restart: unless-stopped
 
 volumes:
   researchos-data:
+  researchos-projects:

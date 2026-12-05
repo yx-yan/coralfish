@@ -27,6 +27,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       RESEARCHOS_DATA_DIR: dataDir,
+      RESEARCHOS_PROJECTS_DIR: process.env.E2E_PROJECTS_DIR ?? mkdtempSync(join(tmpdir(), "researchos-e2e-projects-")),
       RESEARCHOS_PORT: String(port),
       RESEARCHOS_MOCK_DELAY_MS: process.env.E2E_MOCK_DELAY_MS ?? "2",
       RESEARCHOS_FRONTEND_DIST: join(process.cwd(), "dist"),

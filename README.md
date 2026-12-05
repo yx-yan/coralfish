@@ -61,9 +61,11 @@ approval gate, enforced by the backend, in front of every consequential action.
 - **Execution limits.** Maximum model calls, tokens, estimated cost, active time, retries and
   re-plans per workflow. Reaching a limit pauses the workflow safely; pause, resume, stop and retry
   are one click.
-- **Shared workspace.** One folder per project (`context/`, `literature/`, `documents/`,
-  `reports/`, `decisions/`, ...). Upload, browse, preview Markdown with maths, download. Path
-  traversal and symbolic links are refused.
+- **A real folder per project.** Each project is a readable folder you can open in Finder, VS Code
+  or git: `~/ResearchOS/<name>/` by default, or `research/<name>/` inside one of your repositories
+  ([ADR 0009](docs/decisions/0009-local-project-folders-and-canvas.md)). Agents write plain files into
+  `notes/`, `literature/`, `data/`, `experiments/`, `reports/`, `documents/`, .... Upload, browse,
+  preview Markdown with maths, download. Path traversal and symbolic links are refused.
 - **Shared memory.** Project context, findings, decisions, task results, open questions and lessons,
   each marked as confirmed by a human, agent inference, or unverified.
 - **Provider-agnostic agents.** Role, prompt, provider, model, tools and output budget are per-agent
@@ -233,8 +235,9 @@ to lose.
 
 - Binds to `127.0.0.1`; refuses public interfaces. No authentication yet: do not expose it.
 - Approvals and tool permissions are enforced in the backend; prompts cannot grant permissions.
-- Shell execution is disabled. File access is confined to the project workspace (no `..`, no
-  symlinks). Uploaded files are served as downloads only.
+- Shell execution is disabled. File access is confined to the project folder (no `..`, no
+  symlinks). A project inside a repository writes only below its own `research/<name>/` folder.
+  Uploaded files are served as downloads only.
 - External text (files, uploads) is passed to models as untrusted data.
 - API keys stay on the server, are redacted from logs, and are git-ignored. Subscription CLIs get an
   environment without them; ResearchOS never reads OAuth tokens or cookies.

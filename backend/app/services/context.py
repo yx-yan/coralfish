@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -19,8 +21,9 @@ from app.memory import MemoryStore
 from app.models import ActivityEvent, Agent, Project
 from app.providers.base import ModelProvider
 from app.providers.registry import ProviderRegistry
+from app.services import projects as folders
 from app.services.repo import RepoView
-from app.services.workspace import Workspace
+from app.services.workspace import Workspace, WorkspaceError
 from app.tools import ToolExecutor, ToolPolicy
 
 log = logging.getLogger("researchos")
@@ -70,6 +73,7 @@ class AppContext:
         self.policy = ToolPolicy()
         self.tools = ToolExecutor(self.policy)
         self._repos: dict[str, RepoView] = {}
+        self._folders: dict[str, tuple[Path, Path | None]] = {}  # project id -> (folder, repo root or None)
         self.engine = Engine(self)
 
     # ---- lifecycle ---------------------------------------------------------------------------
@@ -121,10 +125,52 @@ class AppContext:
         self.emit(s, project_id, "activity", {"type": type_})
 
     # ---- workspaces --------------------------------------------------------------------------
+    def project_folder(self, p: Project) -> Path:
+        """Where the project's files are: its folder (ADR 0009), or the old workspace."""
+        if p.folder_path:
+            return Path(p.folder_path)
+        return self.settings.workspaces_dir / p.id
+
+    def folder_info(self, p: Project) -> dict[str, Any]:
+        folder = self.project_folder(p)
+        return {
+            "path": str(folder),
+            "placement": p.placement,
+            "slug": p.slug,
+            "legacy": p.folder_path is None,
+            "exists": folder.is_dir(),
+        }
+
+    def forget_folder(self, project_id: str) -> None:
+        self._folders.pop(project_id, None)
+
     def workspace(self, project_id: str) -> Workspace:
-        ws = Workspace(self.settings.workspaces_dir / project_id)
-        ws.ensure()
-        return ws
+        cached = self._folders.get(project_id)
+        if cached is None:
+            with self.db.session() as s:
+                p = s.get(Project, project_id)
+                if p is None:
+                    raise WorkspaceError("Project not found.", 404)
+                repo = Path(p.repo_path) if p.placement == "repo" and p.repo_path else None
+                cached = (self.project_folder(p), repo)
+                legacy = p.folder_path is None
+            if not legacy:
+                self._folders[project_id] = cached
+        else:
+            legacy = False
+        folder, repo = cached
+        if legacy:
+            ws = Workspace(folder)
+            ws.ensure()  # old workspaces are created on demand, as before
+            return ws
+        try:
+            folders.check_existing(folder, repo_root=repo)
+        except folders.ProjectFolderError as e:
+            raise WorkspaceError(str(e), e.status) from e
+        if not folder.is_dir():
+            # Never recreated silently (ADR 0009): the human may have moved or deleted it.
+            raise WorkspaceError(f"The project folder {folder} is missing. Locate it in the project settings.", 409)
+        return Workspace(folder)
 
     def repo(self, s: Session, project_id: str) -> RepoView | None:
         """The project's attached repository (read-only), or None."""
@@ -137,27 +183,63 @@ class AppContext:
         return view
 
     # ---- projects ----------------------------------------------------------------------------
-    def create_project(self, s: Session, name: str, description: str = "", context: str = "") -> Project:
+    def create_project(
+        self,
+        s: Session,
+        name: str,
+        description: str = "",
+        context: str = "",
+        *,
+        repo_root: Path | None = None,
+        slug: str | None = None,
+    ) -> Project:
+        """Create a project and its folder (ADR 0009): `<projects dir>/<slug>/`, or with `repo_root`
+        (already validated by the caller) `<repo_root>/research/<slug>/`. A given slug must be free or
+        name an empty folder; a derived one gets -2, -3… when taken."""
         mode = self.settings.default_mode
         if mode == "live" and not self.settings.allow_paid_api:
             mode = "mock"  # never start in a paid mode that is turned off
-        p = Project(name=name, description=description, mode=mode, limits=dict(DEFAULT_LIMITS))
+        parent = repo_root / "research" if repo_root is not None else self.settings.projects_dir
+        slug = folders.check_slug(slug) if slug else folders.free_slug(parent, folders.slugify(name))
+        target = folders.check_target(parent / slug, data_dir=self.settings.data_dir, repo_root=repo_root)
+        p = Project(
+            name=name,
+            description=description,
+            mode=mode,
+            limits=dict(DEFAULT_LIMITS),
+            slug=slug,
+            placement="repo" if repo_root is not None else "own",
+            folder_path=str(parent / slug if repo_root is not None else target),
+            repo_path=str(repo_root) if repo_root is not None else None,
+        )
         s.add(p)
         s.flush()
-        for i, spec in enumerate(DEFAULT_AGENTS):
-            s.add(Agent(project_id=p.id, position=i, tools=list(DEFAULT_TOOLS), **spec))
-        if context:
-            self.memory.add(
-                s,
-                p.id,
-                kind="project_context",
-                title="Project context",
-                content=context,
-                status="confirmed",
-                source="human",
-            )
-        self.workspace(p.id)
-        self.activity(s, p.id, "system", "project.created", f"Project '{name}' created")
+        existed = target.exists()
+        try:
+            folders.lay_out(target, project_id=p.id, name=name, description=description)
+            for i, spec in enumerate(DEFAULT_AGENTS):
+                s.add(Agent(project_id=p.id, position=i, tools=list(DEFAULT_TOOLS), **spec))
+            if context:
+                self.memory.add(
+                    s,
+                    p.id,
+                    kind="project_context",
+                    title="Project context",
+                    content=context,
+                    status="confirmed",
+                    source="human",
+                )
+            s.flush()
+        except Exception as e:
+            # The transaction rolls back; do not leave a folder whose marker names no project.
+            if not existed:
+                shutil.rmtree(target, ignore_errors=True)
+            if isinstance(e, OSError):
+                raise folders.ProjectFolderError(f"Could not create {target}: {e}", 500) from e
+            raise
+        # Known before the transaction commits, so workspace() works inside it (e.g. the demo seed).
+        self._folders[p.id] = (Path(p.folder_path), repo_root)
+        self.activity(s, p.id, "system", "project.created", f"Project '{name}' created in {p.folder_path}")
         return p
 
     def seed_if_empty(self) -> None:
