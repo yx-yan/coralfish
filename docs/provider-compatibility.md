@@ -389,6 +389,15 @@ summarised (T4). One decision gate was approved. The review asked for verified l
 rules that keep dispatch feasible over time. Input tokens per call: Claude Code 1.7k-8k, Antigravity
 10.7k, Codex 20k-22k.
 
+**Parallel tasks (2026-12-05, same versions).** The demo goal again passed (9 calls, 0 failures,
+216 s) but its plan was a chain T1 → T2 → T3 → T4, so nothing could run in parallel. A goal with two
+explicitly independent tasks (`--goal`: a method survey for the researcher, environment pseudocode for
+the engineer) then planned T1 (Antigravity) and T2 (Codex) with no dependency. The engine logged
+"Running T1, T2 in parallel"; T2's 15.8 s Codex call ran entirely inside T1's 23.3 s Antigravity call
+(15.8 s of overlap), so the task phase took about 23 s instead of 39 s. Pass: 7 calls, 0 failures,
+75 s in all, every call `billing=subscription`. The script now prints the parallel batches and the
+overlap of task calls.
+
 ## Manual Chat (all vendors)
 
 ResearchOS writes the complete prompt (agent instructions, team, platform rules, JSON schema, task,
