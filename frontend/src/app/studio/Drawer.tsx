@@ -104,21 +104,20 @@ export function Drawer({
 
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
+  // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
+  // it comes back only if sending failed.
   const send = useMutation({
-    mutationFn: () =>
-      api.post(p(pid, "/messages"), {
-        content: text.trim(),
-        mode: goal && !current ? "goal" : "chat",
-        thread,
-      }),
-    onSuccess: () => {
-      setText("");
-      setGoal(false);
-    },
+    mutationFn: (body: { content: string; mode: "goal" | "chat" }) =>
+      api.post(p(pid, "/messages"), { ...body, thread }),
+    onError: (_e, body) => setText((t) => t || body.content),
   });
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    if (text.trim() && !send.isPending) send.mutate();
+    const content = text.trim();
+    if (!content || send.isPending) return;
+    send.mutate({ content, mode: goal && !current ? "goal" : "chat" });
+    setText("");
+    setGoal(false);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
