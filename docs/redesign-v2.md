@@ -1,6 +1,7 @@
 # ResearchOS v2 redesign: plan and handoff
 
-- Status: **Design agreed, implementation not started** (see the progress table at the end)
+- Status: **Steps 0-7 merged. Next: the rename to Coralfish (section 11, steps R1-R3), then step 8.**
+  See the progress table at the end.
 - Date: 2026-12-06
 - Owner decisions were made in a design session with Claude Code on 2026-12-06.
 
@@ -371,16 +372,75 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 - Memory: does it deserve a canvas presence (pinned "Memory" board), or stay in settings?
 - The old "Goal vs Chat" composer toggle: replace it with a "/goal" command or a button on the goal
   card?
-- Default projects root `~/ResearchOS`: OK, or another path?
+- Default projects root: decided with the rename, `~/Coralfish` for new installs (section 11).
 
 ## 10. How to resume in a new session
 
 1. Read `AGENTS.md`, then this file, then the ADRs it names.
 2. `git log --oneline -20` and `gh pr list` to see which steps landed; compare with **Progress** below.
 3. Skim `docs/design/v2-prototype/*.dc.html` for the screen you are building.
-4. Continue with the first unchecked row. Keep PRs small. Ask the owner the open question attached
+4. Continue with the first unchecked row (the rename rows R1-R3 come before step 8). Keep PRs small. Ask the owner the open question attached
    to a step before coding it.
 5. Update **Progress** in the same PR.
+
+## 11. Rename to Coralfish (owner decision, 2026-12-06)
+
+The owner found "ResearchOS" too narrow: the product is a team of AI agents that works on any
+project in a local folder, not only research. Steps 8-10 wait until the rename is done.
+
+### Decision
+
+- **Name: Coralfish.** Project number 010 stays. It joins the owner's fish-named tools (Archerfish,
+  Earfish, Lanternfish, Flyingfish, Focusfish).
+- **Story:** a coral reef is built by many small polyps, a little at a time. The agents are the polyps;
+  the project folder and its canvas are the reef, growing on the owner's own Mac, always in view.
+- **Logo:** `assets/logo.svg` (source of truth) and `assets/logo.png` (1024 px), both committed
+  with this plan. On the brand navy tile `#14213D` (824 × 824 in a `100 100 824 824` viewBox,
+  corner radius 185):
+  - the white 盐鱼鲜 brand fish swims at the top left;
+  - a cream `#F4F1EA` coral grows from the bottom edge;
+  - the coral's branch tips are the agents' shapes from the UI: amber circle `#FFB020`, orange square
+    `#FF7A4D`, blue triangle `#7C93FF`, purple diamond `#D08BF0`.
+
+  The gill and eye cut-outs are painted in navy, not masked (macOS renders SVG masks jaggedly).
+  Rejected alternatives: Pilotfish (fish escorting a bigger fish) and Gobyfish (a goby keeping watch
+  over a burrow).
+- **Name check (2026-12-06):** no notable project uses the name. The GitHub repositories called
+  "coralfish" have at most one star and are unrelated.
+
+### What changes and what stays
+
+Everything a person sees takes the new name. Identifiers that existing data, folders or repositories
+depend on keep working through a fallback, so nothing the owner already has breaks.
+
+| Area | Today | After | Compatibility |
+| --- | --- | --- | --- |
+| Product name in UI, README, docs, AGENTS.md, CLAUDE.md, prompts | YanX ResearchOS, ResearchOS | Coralfish | none needed |
+| Accepted ADRs (0001-0010) and `docs/releases/v0.1.0.md` | ResearchOS | unchanged (history) | add one line to ADR 0009: "Renamed to Coralfish; see redesign-v2.md section 11" |
+| Environment variables | `RESEARCHOS_*` (23 names, see `.env.example`, `config.py`) | `CORALFISH_*` | `RESEARCHOS_*` still read when the new name is unset (pydantic `AliasChoices`, new name first); log one warning that lists the old names in use |
+| Default projects root | `~/ResearchOS` | `~/Coralfish` | existing projects store absolute `folder_path`: nothing moves |
+| Database file | `data/researchos.db` (+ `-wal`, `-shm`) | `data/coralfish.db` | at startup, if only the old file exists, rename it (with `-wal`/`-shm`) before opening; backups keep using the database's stem |
+| Project folder marker | `.researchos/project.json`, `.researchos/canvas.last.json` | `.coralfish/…` | read both; `RESERVED_NAMES` holds both; a folder with only `.researchos/` is renamed to `.coralfish/` on first use (`os.rename`, logged) |
+| Coding branches | `researchos/<wf>-<task>` | `coralfish/<wf>-<task>` | `worktree.remove` accepts both prefixes; existing branches keep their names |
+| Git identity of agent commits | `ResearchOS <researchos@localhost>` | `Coralfish <coralfish@localhost>` | none (only new commits) |
+| Codex permission profile (`codex_cli.PROFILE`) | `researchos` | `coralfish` | none: passed inline with `-c`, not in the owner's Codex config (checked) |
+| Manual Chat prompt header | `[ResearchOS manual request …]` | `[Coralfish manual request …]` | none: importing a reply does not parse the header (checked) |
+| Workflow export file | `researchos-<wf>-r<n>.md` | `coralfish-<wf>-r<n>.md` | none |
+| Logger names, temp-dir prefixes | `researchos.*`, `researchos-*` | `coralfish.*`, `coralfish-*` | none |
+| Browser storage | `researchos.notify`, notification tag `researchos-attention` | `coralfish.*` | read the old key once and move it |
+| Packages | `research-os` (`backend/pyproject.toml`), `research-os-frontend` (`frontend/package.json`) | `coralfish`, `coralfish-frontend` | refresh `package-lock.json` with `npm install` |
+| macOS app | `ResearchOS.app`, bundle id `com.yx-yan.researchos`, Info keys `ResearchOSRoot`/`ResearchOSPort`, `RESEARCHOS_APP_ROOT`, logs `~/Library/Logs/ResearchOS/` | `Coralfish.app`, `com.yx-yan.coralfish`, `CoralfishRoot`/`CoralfishPort`, `CORALFISH_APP_ROOT`, `~/Library/Logs/Coralfish/` | a new app; tell the owner to move the old `ResearchOS.app` to the Trash |
+| App icon and favicon | `frontend/public/favicon.svg` (old mark), no AppIcon | `assets/logo.svg` as favicon; `desktop/macos` builds `AppIcon.icns` from it (other repos use `macos/make_icon.swift`; rebuild that approach) | none |
+| Docker | image `research-os:local`, volumes `researchos-data`, `researchos-projects` | image `coralfish:local` | keep the volume names (renaming them loses data); add a comment |
+| v2 brand mark (`src/ui/BrandMark.tsx`) | four agent pieces | open question for the owner: keep it, or use the coral logo at small size | — |
+
+### Steps
+
+| # | Step | Done when |
+| --- | --- | --- |
+| R1 | One PR in this repository, before the GitHub rename: every row of the table above, with tests for each fallback (old env vars, database rename, marker read and rename, both branch prefixes, storage key move). Update README (logo at the top), `docs/architecture.md`, `docs/security.md`, `docs/provider-compatibility.md`, `docs/roadmap.md`, AGENTS.md, CLAUDE.md, `.env.example`, Dockerfile, docker-compose, `scripts/*.sh`, `frontend/playwright.config.ts`, `backend/tests/conftest.py`, `desktop/macos/*`. Regenerate `docs/screenshots` only if the visible name changed in them. | `scripts/check.sh --e2e` green; `git grep -i researchos` only finds the fallbacks (each with a comment), ADR history, the v0.1.0 release notes, migration code and the fallback tests |
+| R2 | With the owner: `gh repo rename coralfish` (GitHub redirects the old URLs); set the description and topics; add a social preview (1280 × 640, built from the logo); `git remote set-url origin` to the new URL; stop any running server or app; rename `~/Documents/GitHub/research-os` to `~/Documents/GitHub/coralfish`; run `scripts/setup.sh` again (the `.venv` holds absolute paths); `make -C desktop/macos install` for the new app. The owner's project folders stay where they are. Moving `~/ResearchOS` to `~/Coralfish` is optional; if they move it, relink each project (`POST /projects/{pid}/folder/relink`). | the app starts from the new folder and the owner's projects open |
+| R3 | Other places: `~/Documents/GitHub/PROJECTS.md` row 010; `~/Documents/GitHub/CLAUDE.md` table row; yanx-website `src/lib/content/seed-data.ts`, `supabase/projects.sql`, `supabase/seed.sql` and the production row for project 010 (name, repository link, logo), through that site's usual PR flow; the coding agent's own memory notes, if it keeps any | every reference to project 010 says Coralfish and links to `yx-yan/coralfish` |
 
 ## Progress
 
@@ -388,12 +448,15 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | --- | --- | --- | --- |
 | 0 | done | #30 | handoff doc |
 | 1 | done | #31 | ADR 0009, ADR 0010 accepted 2026-12-06 |
-| 2 | in review | #32 | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
-| 3 | in review | #33 | tokens + self-hosted fonts (Geist, Geist Mono, Newsreader), `src/ui` primitives, `/next` routes (Projects list, Studio frame with the real agent sidebar, `/next/kit`), "v2 preview" link in the old sidebar. New screens stay under `/next` until step 10 moves them to `/`. |
-| 4 | in review | #34 | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
-| 5 | in review | #35 | sidebar with three status levels (`GET /agents/status`: needs / working / idle, now, task segments, last), drawer with the team thread and a direct thread per agent (`Message.thread`, migration 0004), Goal chip in the team composer. Approvals still open in the classic view until the canvas (step 6). |
-| 6 | in review | #36 | `services/canvas.py` (validate, versioned replace, last-good copy, auto-placement after relevant transactions, ref views), `GET/PUT /canvas`, agent `focus`; frontend canvas: pan/zoom/fit, edges, card bodies (goal, task, file, approval with Approve/Ask/Reject, run, board), drag, keyboard nudge, remove (hidden), boards with breadcrumb and drop-to-move, honest cursors, "N waiting" jumps to the card |
-| 7 | in review | #37 | `/next/p/:pid/a/:aid`: agent rail, header with progress, work log from `GET /agents/{aid}/worklog` (expand: Markdown, files read, file preview, diff, tests, job log; waiting step expanded with Approve/Reject), workflow picker, thread on the right; "Open work →" from the studio drawer |
-| 8 | not started | | |
+| 2 | done | #32 | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
+| 3 | done | #33 | tokens + self-hosted fonts (Geist, Geist Mono, Newsreader), `src/ui` primitives, `/next` routes (Projects list, Studio frame with the real agent sidebar, `/next/kit`), "v2 preview" link in the old sidebar. New screens stay under `/next` until step 10 moves them to `/`. |
+| 4 | done | #34 | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
+| 5 | done | #35 | sidebar with three status levels (`GET /agents/status`: needs / working / idle, now, task segments, last), drawer with the team thread and a direct thread per agent (`Message.thread`, migration 0004), Goal chip in the team composer. Approvals still open in the classic view until the canvas (step 6). |
+| 6 | done | #36 | `services/canvas.py` (validate, versioned replace, last-good copy, auto-placement after relevant transactions, ref views), `GET/PUT /canvas`, agent `focus`; frontend canvas: pan/zoom/fit, edges, card bodies (goal, task, file, approval with Approve/Ask/Reject, run, board), drag, keyboard nudge, remove (hidden), boards with breadcrumb and drop-to-move, honest cursors, "N waiting" jumps to the card |
+| 7 | done | #37 | `/next/p/:pid/a/:aid`: agent rail, header with progress, work log from `GET /agents/{aid}/worklog` (expand: Markdown, files read, file preview, diff, tests, job log; waiting step expanded with Approve/Reject), workflow picker, thread on the right; "Open work →" from the studio drawer |
+| R1 | not started | | rename in the repository (section 11) |
+| R2 | not started | | GitHub rename, local folder, app reinstall, with the owner |
+| R3 | not started | | PROJECTS.md, CLAUDE.md, yuxuanyan.com |
+| 8 | not started | | after the rename |
 | 9 | not started | | |
 | 10 | not started | | |

@@ -12,9 +12,10 @@ as the fallback; paid APIs are an optional extension that is off by default. Rea
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
 `docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, and ADR 0010, Manager self-staffing, are accepted and being implemented).
 
-**Work in progress: the v2 redesign.** Before touching the frontend, the project model or agent
-management, read [`docs/redesign-v2.md`](docs/redesign-v2.md): the owner's decisions, the target
-design, the PR plan and its progress table.
+**Work in progress: the v2 redesign and the rename to Coralfish.** Before touching the frontend, the
+project model, agent management or the product name, read [`docs/redesign-v2.md`](docs/redesign-v2.md):
+the owner's decisions, the target design, the PR plan and its progress table. The rename (section 11,
+steps R1-R3) comes next, before step 8.
 
 ## Layout
 
