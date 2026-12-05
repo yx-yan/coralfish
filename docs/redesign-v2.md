@@ -1,6 +1,6 @@
 # ResearchOS v2 redesign: plan and handoff
 
-- Status: **Steps 0-7 merged. Next: the rename to Coralfish (section 11, steps R1-R3), then step 8.**
+- Status: **Steps 0-7 and rename R1-R3 done. Next: step 8 (Agent management).**
   See the progress table at the end.
 - Date: 2026-12-06
 - Owner decisions were made in a design session with Claude Code on 2026-12-06.
@@ -455,8 +455,8 @@ depend on keep working through a fallback, so nothing the owner already has brea
 | 6 | done | #36 | `services/canvas.py` (validate, versioned replace, last-good copy, auto-placement after relevant transactions, ref views), `GET/PUT /canvas`, agent `focus`; frontend canvas: pan/zoom/fit, edges, card bodies (goal, task, file, approval with Approve/Ask/Reject, run, board), drag, keyboard nudge, remove (hidden), boards with breadcrumb and drop-to-move, honest cursors, "N waiting" jumps to the card |
 | 7 | done | #37 | `/next/p/:pid/a/:aid`: agent rail, header with progress, work log from `GET /agents/{aid}/worklog` (expand: Markdown, files read, file preview, diff, tests, job log; waiting step expanded with Approve/Reject), workflow picker, thread on the right; "Open work →" from the studio drawer |
 | R1 | done | #39 | rename in the repository (section 11): env vars, DB rename, `.coralfish/` marker, `coralfish/` branches, `coralfish.notify` storage key, `Coralfish.app` + `AppIcon.icns`, favicon, packages, docs and fallback tests |
-| R2 | not started | | GitHub rename, local folder, app reinstall, with the owner |
-| R3 | not started | | PROJECTS.md, CLAUDE.md, yuxuanyan.com |
+| R2 | done | | GitHub renamed to `yx-yan/coralfish` (description + topics updated), remote and local folder renamed to `coralfish`, `setup.sh` re-run, `Coralfish.app` installed, real DB auto-renamed to `data/coralfish.db` with all 6 projects intact |
+| R3 | done | yanx-website#29 | `PROJECTS.md`, `CLAUDE.md`, and `yanx-website` PR #29 for project 010 |
 | 8 | not started | | after the rename |
 | 9 | not started | | |
 | 10 | not started | | |
