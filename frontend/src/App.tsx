@@ -1,4 +1,8 @@
 import { Navigate, Route, Routes } from "react-router";
+import { NextLayout } from "./app/NextLayout";
+import { ProjectsHome } from "./app/ProjectsHome";
+import { StudioShell } from "./app/StudioShell";
+import { UiKit } from "./app/UiKit";
 import { Layout } from "./components/Layout";
 import { useProjects } from "./lib/queries";
 import { ActivityPage } from "./pages/Activity";
@@ -38,6 +42,12 @@ export default function App() {
         <Route path="memory" element={<MemoryPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
+      </Route>
+      {/* v2 screens (docs/redesign-v2.md), beside the old ones until step 10. */}
+      <Route path="/next" element={<NextLayout />}>
+        <Route index element={<ProjectsHome />} />
+        <Route path="kit" element={<UiKit />} />
+        <Route path="p/:pid" element={<StudioShell />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

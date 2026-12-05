@@ -77,6 +77,8 @@ def test_refused_targets(tmp_path: Path, repo: Path):
 async def test_own_folder_layout(h: Harness):
     p = await create(h, description="How fast batteries wear.")
     folder = projects_dir(h) / "battery-wear-study"
+    shown = p["folder"].pop("display")
+    assert shown.endswith("/battery-wear-study")
     assert p["folder"] == {
         "path": str(folder.resolve()),
         "placement": "own",
