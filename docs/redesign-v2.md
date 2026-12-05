@@ -390,7 +390,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | 1 | done | #31 | ADR 0009, ADR 0010 accepted 2026-12-06 |
 | 2 | in review | #32 | project folders, both placements, legacy copy/cleanup, reveal; frontend still uses the old Settings form |
 | 3 | in review | #33 | tokens + self-hosted fonts (Geist, Geist Mono, Newsreader), `src/ui` primitives, `/next` routes (Projects list, Studio frame with the real agent sidebar, `/next/kit`), "v2 preview" link in the old sidebar. New screens stay under `/next` until step 10 moves them to `/`. |
-| 4 | in review | | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
+| 4 | in review | #34 | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
 | 5 | not started | | |
 | 6 | not started | | |
 | 7 | not started | | |
