@@ -162,6 +162,35 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def display_path(path: Path) -> str:
+    """The path with the home folder written as ~."""
+    home = Path.home()
+    return f"~/{path.relative_to(home).as_posix()}" if path.is_relative_to(home) else str(path)
+
+
+def canvas_outline(folder: Path, limit: int = 60) -> list[dict[str, Any]]:
+    """Positions and kinds of the root board's cards, for a thumbnail. Layout only: no content. An
+    unreadable or invalid canvas.json gives an empty outline."""
+    path = folder / CANVAS
+    if path.is_symlink() or not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cards = data.get("cards", {}) if isinstance(data, dict) else {}
+        out = []
+        for c in cards.values() if isinstance(cards, dict) else []:
+            if not isinstance(c, dict) or c.get("board", "root") != "root":
+                continue
+            box = {k: c.get(k) for k in ("x", "y", "w", "h")}
+            if all(isinstance(v, int | float) for v in box.values()):
+                out.append({**box, "kind": str(c.get("kind", ""))[:20]})
+            if len(out) >= limit:
+                break
+        return out
+    except (OSError, ValueError):
+        return []
+
+
 def empty_canvas(title: str) -> dict[str, Any]:
     return {"v": 1, "boards": {"root": {"title": title}}, "cards": {}, "edges": []}
 

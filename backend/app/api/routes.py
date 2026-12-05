@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app import permissions
-from app.agents import CLI_CHOICES
+from app.agents import CLI_CHOICES, DEFAULT_AGENTS
 from app.memory import KINDS, STATUSES
 from app.models import (
     ActivityEvent,
@@ -99,6 +99,8 @@ def settings(ctx: Ctx) -> dict[str, Any]:
         "default_limits": DEFAULT_LIMITS,
         "memory_kinds": KINDS,
         "memory_statuses": STATUSES,
+        "projects_dir": folders.display_path(ctx.settings.projects_dir),
+        "default_team": [{"name": a["name"], "role": a["role"]} for a in DEFAULT_AGENTS],
     }
 
 
@@ -139,6 +141,74 @@ class ProjectPatch(BaseModel):
 def list_projects(ctx: Ctx) -> list[dict[str, Any]]:
     with ctx.tx() as s:
         return [_project_out(ctx, p) for p in s.scalars(select(Project).order_by(Project.created_at))]
+
+
+@router.get("/projects/overview")
+def projects_overview(ctx: Ctx) -> list[dict[str, Any]]:
+    """One line per project for the Projects home: what needs the human, the latest workflow, and the
+    canvas outline for a thumbnail."""
+    out = []
+    with ctx.tx() as s:
+        positions = {a.id: a.position for a in s.scalars(select(Agent))}
+        for p in s.scalars(select(Project).order_by(Project.created_at)):
+            waiting = [
+                *s.scalars(select(Approval.agent_id).where(Approval.project_id == p.id, Approval.status == "pending")),
+                *s.scalars(
+                    select(ManualRequest.agent_id).where(
+                        ManualRequest.project_id == p.id, ManualRequest.status == "pending"
+                    )
+                ),
+            ]
+            wf = s.scalars(
+                select(Workflow).where(Workflow.project_id == p.id).order_by(Workflow.created_at.desc()).limit(1)
+            ).first()
+            folder = ctx.project_folder(p)
+            first = next((a for a in waiting if a in positions), None)
+            out.append(
+                {
+                    "id": p.id,
+                    "needs_you": len(waiting),
+                    "needs_agent_position": positions[first] if first else None,
+                    "workflow": None
+                    if wf is None
+                    else {
+                        "status": wf.status,
+                        "at": iso(wf.completed_at or wf.updated_at),
+                        "has_report": bool(wf.report_path),
+                    },
+                    "canvas": folders.canvas_outline(folder) if folder.is_dir() else [],
+                }
+            )
+    return out
+
+
+@router.get("/projects/folder-preview")
+def project_folder_preview(
+    ctx: Ctx,
+    name: str = Query(default="", max_length=120),
+    placement: Literal["own", "repo"] = "own",
+    repo_path: str = Query(default="", max_length=1000),
+    slug: str = Query(default="", max_length=60),
+) -> dict[str, Any]:
+    """Where POST /projects would put a project with these values, or why it would refuse. Nothing is
+    created."""
+    try:
+        if placement == "repo":
+            if not repo_path.strip():
+                return {"ok": False, "error": "Choose a repository."}
+            try:
+                repo_root: Path | None = validate_repo_path(repo_path)
+            except RepoError as e:
+                return {"ok": False, "error": str(e)}
+            parent = repo_root / "research"
+        else:
+            repo_root, parent = None, ctx.settings.projects_dir
+        chosen = folders.check_slug(slug) if slug else folders.free_slug(parent, folders.slugify(name or "project"))
+        target = parent / chosen
+        folders.check_target(target, data_dir=ctx.settings.data_dir, repo_root=repo_root)
+    except folders.ProjectFolderError as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True, "slug": chosen, "path": str(target), "display": folders.display_path(target)}
 
 
 def _project_out(ctx: AppContext, p: Project) -> dict[str, Any]:

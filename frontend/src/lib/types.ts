@@ -356,7 +356,23 @@ export type AppSettings = {
   default_limits: Limits;
   memory_kinds: string[];
   memory_statuses: string[];
+  /** Where new projects get their own folder, with the home folder as ~. */
+  projects_dir: string;
+  default_team: { name: string; role: Agent["role"] }[];
 };
+
+/** GET /api/projects/overview: one line per project for the Projects home. */
+export type ProjectOverview = {
+  id: string;
+  needs_you: number;
+  needs_agent_position: number | null;
+  workflow: { status: WorkflowStatus; at: string; has_report: boolean } | null;
+  /** Root-board cards of canvas.json: layout only. */
+  canvas: { x: number; y: number; w: number; h: number; kind: string }[];
+};
+
+export type FolderPreview =
+  { ok: true; slug: string; path: string; display: string } | { ok: false; error: string };
 
 export type Branch = {
   task_id: string;

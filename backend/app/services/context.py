@@ -133,11 +133,9 @@ class AppContext:
 
     def folder_info(self, p: Project) -> dict[str, Any]:
         folder = self.project_folder(p)
-        home = Path.home()
-        shown = f"~/{folder.relative_to(home).as_posix()}" if folder.is_relative_to(home) else str(folder)
         return {
             "path": str(folder),
-            "display": shown,
+            "display": folders.display_path(folder),
             "placement": p.placement,
             "slug": p.slug,
             "legacy": p.folder_path is None,

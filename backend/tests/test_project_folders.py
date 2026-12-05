@@ -262,3 +262,53 @@ async def test_reveal_uses_the_stored_path(h: Harness, monkeypatch: pytest.Monke
     assert r.status_code == 409 and "VS Code" in r.json()["detail"]
     assert calls[1] == ["open", "-a", "Visual Studio Code", p["folder"]["path"]]
     await h.post(f"/api/projects/{p['id']}/folder/reveal", {"target": "terminal"}, 422)
+
+
+# ---- Projects home ------------------------------------------------------------------------------
+async def test_overview_reports_what_needs_the_human_and_the_canvas_outline(h: Harness):
+    demo = await h.project_id()
+    await start_goal(h, demo)  # stops at the plan approval
+    p = await create(h)
+    folder = Path(p["folder"]["path"])
+    canvas = folders.empty_canvas("x") | {
+        "cards": {
+            "c1": {"board": "root", "kind": "goal", "x": 10, "y": 20, "w": 300, "h": 100, "ref": "secret"},
+            "c2": {"board": "b_sub", "kind": "note", "x": 0, "y": 0, "w": 10, "h": 10},
+            "c3": {"kind": "note", "x": "bad", "y": 0, "w": 10, "h": 10},
+        }
+    }
+    (folder / "canvas.json").write_text(json.dumps(canvas))
+    rows = {r["id"]: r for r in await h.get("/api/projects/overview")}
+    assert rows[demo]["needs_you"] >= 1
+    assert isinstance(rows[demo]["needs_agent_position"], int)
+    assert rows[demo]["workflow"]["status"] == "waiting_approval"
+    assert rows[p["id"]]["needs_you"] == 0 and rows[p["id"]]["workflow"] is None
+    # Layout only: positions and kinds of root cards, never refs or content.
+    assert rows[p["id"]]["canvas"] == [{"x": 10, "y": 20, "w": 300, "h": 100, "kind": "goal"}]
+    (folder / "canvas.json").write_text("{ not json")
+    assert {r["id"]: r for r in await h.get("/api/projects/overview")}[p["id"]]["canvas"] == []
+
+
+async def test_folder_preview_matches_creation_and_creates_nothing(h: Harness, repo: Path):
+    first = await h.get("/api/projects/folder-preview?name=Battery%20wear%20study")
+    assert first["ok"] and first["slug"] == "battery-wear-study"
+    assert first["path"] == str(projects_dir(h) / "battery-wear-study")
+    assert not (projects_dir(h) / "battery-wear-study").exists()
+    created = await create(h)
+    assert created["folder"]["slug"] == first["slug"]
+    assert (await h.get("/api/projects/folder-preview?name=Battery%20wear%20study"))["slug"] == "battery-wear-study-2"
+    taken = await h.get("/api/projects/folder-preview?slug=battery-wear-study")
+    assert not taken["ok"] and "not empty" in taken["error"]
+    assert not (await h.get("/api/projects/folder-preview?slug=Bad%20Name"))["ok"]
+
+    in_repo = await h.get(f"/api/projects/folder-preview?name=EV&placement=repo&repo_path={repo}")
+    assert in_repo["ok"] and in_repo["path"] == str(repo / "research" / "ev")
+    assert not (repo / "research").exists()
+    assert not (await h.get("/api/projects/folder-preview?name=EV&placement=repo"))["ok"]
+    assert not (await h.get("/api/projects/folder-preview?name=EV&placement=repo&repo_path=/nope"))["ok"]
+
+
+async def test_settings_tell_where_projects_go_and_the_default_team(h: Harness):
+    s = await h.get("/api/settings")
+    assert s["projects_dir"] == folders.display_path(projects_dir(h))
+    assert [a["role"] for a in s["default_team"]] == ["manager", "researcher", "reviewer"]

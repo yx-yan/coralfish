@@ -14,6 +14,7 @@ import type {
   MemoryItem,
   Message,
   Project,
+  ProjectOverview,
   Task,
   Workflow,
 } from "./types";
@@ -26,6 +27,13 @@ export const keys = {
 
 export const useProjects = () =>
   useQuery({ queryKey: keys.projects, queryFn: () => api.get<Project[]>("/api/projects") });
+// No project-scoped SSE stream covers every project, so the Projects home polls.
+export const useOverview = () =>
+  useQuery({
+    queryKey: ["projects-overview"],
+    queryFn: () => api.get<ProjectOverview[]>("/api/projects/overview"),
+    refetchInterval: 5000,
+  });
 export const useSettings = () =>
   useQuery({ queryKey: keys.settings, queryFn: () => api.get<AppSettings>("/api/settings") });
 
