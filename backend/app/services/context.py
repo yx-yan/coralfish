@@ -32,9 +32,10 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "timeout_s": 1800,  # active execution time, excluding time spent waiting for a human
     "retry_limit": 2,  # retries per model call for retryable errors
     "max_revisions": 3,  # re-plans after "request changes"
+    "max_parallel_tasks": 3,  # independent tasks on different agents that run at the same time
 }
 
-_INT_LIMITS = {"max_iterations", "max_tokens", "retry_limit", "max_revisions"}
+_INT_LIMITS = {"max_iterations", "max_tokens", "retry_limit", "max_revisions", "max_parallel_tasks"}
 
 
 def normalize_limits(limits: dict[str, Any]) -> dict[str, Any]:

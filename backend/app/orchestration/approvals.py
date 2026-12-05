@@ -60,7 +60,7 @@ class ApprovalsMixin:
                 kick_jobs = self._decide_job(s, a, decision, note)  # type: ignore[attr-defined]
             else:
                 self._decide_direction(s, a, wf, decision, note)
-            if wf.status == "waiting_approval":
+            if wf.status in ("waiting_approval", "waiting_job"):  # the runner re-decides what to wait for
                 wf.status = "running"
                 start = True
             elif a.kind == "job" and wf.status == "running":

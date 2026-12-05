@@ -58,9 +58,14 @@ under a permission ceiling set by the human; the manager may only grant permissi
 - Per-agent reasoning effort; idle and total timeouts for streaming calls.
 - Docker image and Compose file; CI for lint, tests, E2E and Docker build.
 
+## Done after v0.1
+
+- Parallel execution of independent tasks (2026-12-05): tasks whose dependencies are done run at the
+  same time on different agents, up to `max_parallel_tasks`; a task waiting for a human or for its
+  runs no longer holds back the others; calls in flight count against the call limit.
+
 ## Planned
 
-- Parallel execution of independent tasks.
 - Multi-turn tool calling beyond repository reads (read rounds exist for an attached repository; ADR 0008).
 - Per-agent spending caps and per-provider rate limiting.
 - Semantic memory search (embeddings, `sqlite-vec`), memory summarisation.

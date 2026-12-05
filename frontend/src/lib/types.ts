@@ -5,6 +5,7 @@ export type Limits = {
   timeout_s: number;
   retry_limit: number;
   max_revisions: number;
+  max_parallel_tasks: number;
 };
 
 export type Mode = "subscription" | "manual" | "mock" | "live" | "local";

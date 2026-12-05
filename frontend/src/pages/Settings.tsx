@@ -21,6 +21,7 @@ const LIMIT_LABELS: Record<keyof Limits, string> = {
   timeout_s: "Execution timeout (seconds)",
   retry_limit: "Retries per failed call",
   max_revisions: "Max re-plans",
+  max_parallel_tasks: "Tasks in parallel (different agents)",
 };
 
 const MODE_TEXT: Record<Mode, string> = {

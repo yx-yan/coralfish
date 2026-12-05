@@ -18,6 +18,9 @@ from app.orchestration import prompts
 from app.orchestration.common import (
     AgentCallFailed,
     BudgetExceeded,
+    Interrupted,
+    ManualReplyRequired,
+    WorkflowBlocked,
 )
 from app.orchestration.text import (
     READ_ROUNDS,
@@ -40,6 +43,19 @@ if TYPE_CHECKING:
 
 
 MAX_TEST_COMMANDS = 3
+# The order in which parallel tasks' failures decide the workflow's fate: a pause or cancel by the
+# human first, then a failed task, then limits, then a wait for a manual reply.
+SEVERITY = (Interrupted, AgentCallFailed, BudgetExceeded, WorkflowBlocked, ManualReplyRequired)
+
+
+def most_serious(errors: list[BaseException]) -> BaseException:
+    for kind in SEVERITY:
+        for e in errors:
+            if isinstance(e, kind):
+                return e
+    return errors[0]
+
+
 REVIEW_READ_ROUNDS = 3
 
 
@@ -164,31 +180,68 @@ class PhasesMixin:
                     elif all(st == "completed" for st in dep_states):
                         t.status = "pending" if t.status == "backlog" else t.status
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": t.id})
-            if any(t.status == "waiting_job" for t in tasks):
-                wf.status = "waiting_job"
-                self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
-                return False
-            if any(t.status == "waiting_approval" for t in tasks):
-                wf.status = "waiting_approval"
-                self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
-                return False
             failure: str | None = None
             failed = [t for t in tasks if t.status == "failed"]
-            nxt = next((t for t in tasks if t.status == "in_progress"), None) or next(
-                (t for t in tasks if t.status == "pending"), None
-            )
+            # Resumed tasks first, then new ones. A task waiting for a human or for its runs does not
+            # hold back the others: the workflow waits only when nothing else can run.
+            runnable = [t for t in tasks if t.status == "in_progress"] + [t for t in tasks if t.status == "pending"]
             if failed:
                 failure = f"Task {failed[0].key} failed: {failed[0].error or 'unknown error'}"
-            elif nxt is None:
+            elif not runnable:
                 if tasks and all(t.status == "completed" for t in tasks):
                     wf.phase = "reviewing"
                     self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
                     return True
+                for waiting in ("waiting_approval", "waiting_job"):  # a human first, then runs
+                    if any(t.status == waiting for t in tasks):
+                        wf.status = waiting
+                        self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf_id})
+                        return False
                 failure = "No task can make progress (blocked dependencies)."
-            task_id = nxt.id if nxt else None
-        if failure or task_id is None:
+            batch = [] if failure else self._batch(s, wf, runnable)
+        if failure or not batch:
             raise AgentCallFailed(failure or "No runnable task.")
-        return await self._run_task(wf_id, task_id)
+        if len(batch) == 1:
+            await self._run_task(wf_id, batch[0])
+            return True  # the next pass decides whether the workflow waits
+        with self.ctx.tx() as s:
+            keys = ", ".join(s.get(Task, t).key for t in batch)
+            wf = s.get(Workflow, wf_id)
+            self.ctx.activity(
+                s, wf.project_id, "system", "tasks.parallel", f"Running {keys} in parallel", workflow_id=wf_id
+            )
+        # Siblings finish (and save their results) even when one fails; then the most serious
+        # outcome decides what happens to the workflow.
+        results = await asyncio.gather(*(self._run_task(wf_id, t) for t in batch), return_exceptions=True)
+        errors = [r for r in results if isinstance(r, BaseException)]
+        if errors:
+            raise most_serious(errors)
+        return True
+
+    def _batch(self, s: Session, wf: Workflow, runnable: list[Task]) -> list[str]:
+        """Task ids to run now: independent tasks (the runnable list holds only tasks whose
+        dependencies are done) on different agents, up to the workflow's `max_parallel_tasks`. A task
+        relayed by hand (Manual Chat) always runs alone: only one manual reply is awaited at a time."""
+        project = s.get(Project, wf.project_id)
+        limit = max(1, int(self._limits(s, project, wf.id).get("max_parallel_tasks", 1)))
+        chosen: list[str] = []
+        agents: set[str | None] = set()
+        for t in runnable:
+            agent = s.get(Agent, t.assignee_id) if t.assignee_id else None
+            manual = project.mode == "manual" or (
+                agent is not None and effective_cli(agent.cli, agent.role) == "manual"
+            )
+            if manual:
+                if not chosen:
+                    return [t.id]
+                continue
+            if t.assignee_id in agents:
+                continue
+            chosen.append(t.id)
+            agents.add(t.assignee_id)
+            if len(chosen) >= limit:
+                break
+        return chosen
 
     async def _run_task(self, wf_id: str, task_id: str) -> bool:
         # Whether the coding CLI may run is decided live, like routing does; the gateway's cached flag is
@@ -812,8 +865,7 @@ class PhasesMixin:
                 s.flush()
                 call["state"] = "awaiting_approval"
                 call["approval_id"] = a.id
-                task.status = "waiting_approval"
-                wf.status = "waiting_approval"
+                task.status = "waiting_approval"  # the workflow waits once nothing else can run
                 self._system_message(
                     s,
                     wf.project_id,
