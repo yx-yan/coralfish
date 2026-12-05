@@ -187,10 +187,8 @@ class ExperimentsMixin:
                 queued = True
             for j in created:
                 self.ctx.emit(s, wf.project_id, "job.updated", {"id": j.id})
-            task.status = "waiting_job"
-            wf.status = "waiting_job"
+            task.status = "waiting_job"  # the workflow waits once nothing else can run
             self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
-            self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf.id})
         if queued:
             self._kick_jobs()
         return "waiting", None
@@ -364,7 +362,7 @@ class ExperimentsMixin:
         task.status = "in_progress"
         self.ctx.emit(s, task.project_id, "task.updated", {"id": task.id})
         wf = s.get(Workflow, task.workflow_id)
-        if wf is not None and wf.status == "waiting_job":
+        if wf is not None and wf.status in ("waiting_job", "waiting_approval"):
             wf.status = "running"
             self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf.id})
             return wf.id

@@ -55,7 +55,7 @@ flowchart LR
 stateDiagram-v2
   [*] --> planning: human submits a goal
   planning --> executing: manager's plan becomes task rows
-  executing --> executing: next runnable task (dependency order)
+  executing --> executing: next runnable tasks (dependency order, in parallel on different agents)
   executing --> waiting_tool: task proposes a gated tool call
   waiting_tool --> executing: approve (file written) / reject (not written)
   waiting_tool --> executing: request changes (task re-runs with feedback)
@@ -77,6 +77,16 @@ stateDiagram-v2
 `waiting_tool` and `awaiting_decision` are both stored as `workflow.status = "waiting_approval"`
 with an `approvals` row in `pending`. Nothing runs while a workflow waits, so there is nothing to
 lose on restart.
+
+**Parallel tasks.** Each pass of `executing` takes every task whose dependencies are completed
+(resumed ones first) and runs a batch of them at once: one per agent, at most `max_parallel_tasks`
+(a workflow limit, default 3). A task on a Manual Chat agent, or any task in Manual Chat mode, runs
+alone, since only one manual reply is awaited at a time. A task that waits (a gated tool call, a
+permission, its experiment runs) only changes its own status; the workflow becomes
+`waiting_approval` or `waiting_job` when no task can run, and an approval or a finished run sets it
+running again. In a batch, siblings finish and save their results even when one fails; then the most
+serious outcome decides (a pause or cancel, a failed task, a limit, a manual reply). A model call
+reserves its place in the call limit when it starts, so parallel calls cannot overrun it.
 
 ## Request flow for a goal
 

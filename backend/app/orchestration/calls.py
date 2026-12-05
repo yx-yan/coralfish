@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 class CallsMixin:
     ctx: AppContext
+    _inflight: dict[str, int]
 
     # =========================================================================================
     # The single place where models are called.
@@ -73,7 +74,8 @@ class CallsMixin:
             agent = s.get(Agent, agent_id)
             limits = self._limits(s, project, workflow_id)
             if workflow_id:
-                self._check_budget(s.get(Workflow, workflow_id), limits)
+                # Calls already running in parallel tasks count against the call limit too.
+                self._check_budget(s.get(Workflow, workflow_id), limits, pending=self._inflight.get(workflow_id, 0))
             roster = self._agents(s, project_id)
             roster_text = "\n".join(f"- @{a.handle}: {a.name} ({a.role}) - {a.description}" for a in roster)
             system = prompts.system_prompt(agent.system_prompt, purpose, roster_text)
@@ -115,6 +117,8 @@ class CallsMixin:
         retry_limit = int(limits.get("retry_limit", 2))
         attempt = 0
         text = ""
+        if workflow_id:  # no await since the budget check: checking and reserving are one step
+            self._inflight[workflow_id] = self._inflight.get(workflow_id, 0) + 1
         try:
             while True:
                 attempt += 1
@@ -247,6 +251,11 @@ class CallsMixin:
                     self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
                     self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
             raise
+        finally:
+            if workflow_id:
+                self._inflight[workflow_id] -= 1
+                if not self._inflight[workflow_id]:
+                    del self._inflight[workflow_id]
         self._record_call(
             project_id,
             workflow_id,
@@ -334,8 +343,8 @@ class CallsMixin:
                 self.ctx.emit(s, project_id, "workflow.updated", {"id": workflow_id})
             self.ctx.emit(s, project_id, "usage.updated", {})
 
-    def _check_budget(self, wf: Workflow, limits: dict[str, Any]) -> None:
-        if wf.iterations >= int(limits["max_iterations"]):
+    def _check_budget(self, wf: Workflow, limits: dict[str, Any], pending: int = 0) -> None:
+        if wf.iterations + pending >= int(limits["max_iterations"]):
             raise BudgetExceeded(f"Reached the limit of {limits['max_iterations']} model calls for this workflow.")
         if wf.tokens_in + wf.tokens_out >= int(limits["max_tokens"]):
             raise BudgetExceeded(f"Reached the token budget ({limits['max_tokens']} tokens).")

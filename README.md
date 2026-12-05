@@ -248,7 +248,8 @@ follows the output contract; that needs the live verification listed in the road
   disabled by policy. Antigravity runs as a subagent with all its tools denied.
 - Plan limits are shared with your other use of the same subscription; the Codex CLI does not report
   remaining usage, so it shows as Unknown.
-- Tasks run one at a time; independent tasks are not yet parallel.
+- Independent tasks on different agents run in parallel (up to `max_parallel_tasks`, default 3);
+  a task on a Manual Chat agent runs alone.
 - Agents can read an attached repository over several rounds. Coding tasks (Codex CLI or Claude Code) write code
   on their own branch in a git worktree. Tests and experiments run only as commands the human named,
   in a macOS sandbox (`sandbox-exec`), one at a time; on Linux they do not run (ADR 0008 step 4).

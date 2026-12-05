@@ -83,6 +83,7 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
         self._background: set[asyncio.Task[Any]] = set()
         self._job_loop_task: asyncio.Task[None] | None = None
         self._job_cancels: dict[str, threading.Event] = {}
+        self._inflight: dict[str, int] = {}  # model calls running now, per workflow
         self._handlers: dict[str, Callable[[str], Awaitable[bool]]] = {
             "planning": self._plan,
             "executing": self._execute,
