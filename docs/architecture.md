@@ -247,6 +247,16 @@ describes the change instead.
 4. **Review and report.** Peer review receives the diff (up to 20,000 characters). The report gets a
    "Code changes" section written by the platform: branches, files, and the commands to inspect and
    remove them. Merging is always done by the human.
+5. **Tests (step 4).** If the task also has a `tests.run` grant (its scope is command names), after the
+   commit ResearchOS runs each granted command the human named in Settings (at most three) on the
+   worktree, through `services/jobs.py`: `sandbox-exec` with no network, reads only of the worktree,
+   the interpreter's prefixes and the data folders the human listed, writes only in
+   `data/jobs/<project>/<workflow>/<task>-r<revision>-<command>/`, a clean environment, and limits
+   (10 min wall clock, CPU time, 4 GB of memory watched across the job's processes, file size, open
+   files). The exit code and the end of the log are stored on the task as `code.tests` and given to the
+   reviewer as results observed by the platform, next to what the agent says it ran. Failing tests do
+   not fail the task; the reviewer judges them. Without the sandbox (Linux) the result is
+   `unavailable`.
 
 ## Chat routing
 

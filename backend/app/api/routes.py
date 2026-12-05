@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import shlex
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -27,9 +28,17 @@ from app.models import (
     Task,
     Workflow,
 )
-from app.services import serialize
+from app.services import jobs, serialize
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
-from app.services.repo import RepoError, RepoView, validate_python, validate_pythonpath, validate_repo_path
+from app.services.repo import (
+    RepoError,
+    RepoView,
+    validate_data_dirs,
+    validate_python,
+    validate_pythonpath,
+    validate_repo_path,
+    validate_test_commands,
+)
 from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
 from app.tools import REPO_READ_TOOLS, TOOLS
 
@@ -80,6 +89,7 @@ def settings(ctx: Ctx) -> dict[str, Any]:
         "providers": ctx.providers.status(),
         "tools": [{"name": t.name, "description": t.description, "risk": t.risk} for t in TOOLS.values()],
         "capabilities": permissions.catalogue(),
+        "jobs": dict(zip(("available", "reason"), jobs.available(), strict=True)),
         "shell_enabled": False,
         "default_limits": DEFAULT_LIMITS,
         "memory_kinds": KINDS,
@@ -107,6 +117,9 @@ class ProjectPatch(BaseModel):
     # Coding tasks: the repository's interpreter ("" clears it) and PYTHONPATH folders in the repo.
     repo_python: str | None = Field(default=None, max_length=1000)
     repo_pythonpath: list[str] | None = Field(default=None, max_length=10)
+    # Jobs (ADR 0008 step 4): named test commands {name: command line} and data folders jobs may read.
+    repo_test_commands: dict[str, str] | None = None
+    repo_data_dirs: list[str] | None = Field(default=None, max_length=5)
 
 
 @router.get("/projects")
@@ -159,8 +172,11 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
             p.limits = {**DEFAULT_LIMITS, **(p.limits or {}), **normalize_limits(body.limits)}
         if body.repo_path is not None:
             _attach_repo(ctx, s, p, body.repo_path)
-        if body.repo_python is not None or body.repo_pythonpath is not None:
-            _set_repo_settings(ctx, s, p, body.repo_python, body.repo_pythonpath)
+        if any(
+            x is not None
+            for x in (body.repo_python, body.repo_pythonpath, body.repo_test_commands, body.repo_data_dirs)
+        ):
+            _set_repo_settings(ctx, s, p, body)
         if body.permissions is not None:
             try:
                 changed = permissions.validate_ceiling(body.permissions)
@@ -194,28 +210,35 @@ def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
     ctx.activity(s, p.id, "human", "repo.attached", f"Attached repository {root} (read-only)")
 
 
-def _set_repo_settings(ctx: AppContext, s: Any, p: Project, python: str | None, pythonpath: list[str] | None) -> None:
+def _set_repo_settings(ctx: AppContext, s: Any, p: Project, body: ProjectPatch) -> None:
     rs = dict(p.repo_settings or {})
     try:
-        if python is not None:
-            if python.strip():
-                rs.update(validate_python(python))
+        if body.repo_python is not None:
+            if body.repo_python.strip():
+                rs.update(validate_python(body.repo_python))
             else:
                 for k in ("python", "prefixes", "version"):
                     rs.pop(k, None)
-        if pythonpath is not None:
-            if not p.repo_path:
-                raise RepoError("Attach a repository first.")
-            rs["pythonpath"] = validate_pythonpath(pythonpath, Path(p.repo_path))
+        if (body.repo_pythonpath is not None or body.repo_test_commands is not None) and not p.repo_path:
+            raise RepoError("Attach a repository first.")
+        if body.repo_pythonpath is not None:
+            rs["pythonpath"] = validate_pythonpath(body.repo_pythonpath, Path(p.repo_path))
+        if body.repo_test_commands is not None:
+            rs["test_commands"] = validate_test_commands(body.repo_test_commands)
+        if body.repo_data_dirs is not None:
+            forbidden = [ctx.settings.data_dir] + ([Path(p.repo_path)] if p.repo_path else [])
+            rs["data_dirs"] = validate_data_dirs(body.repo_data_dirs, forbidden)
     except RepoError as e:
         raise HTTPException(e.status, str(e)) from e
     p.repo_settings = rs
+    commands = ", ".join(f"{k}: {shlex.join(v)}" for k, v in (rs.get("test_commands") or {}).items()) or "none"
     ctx.activity(
         s,
         p.id,
         "human",
         "repo.settings",
-        f"Coding settings: python={rs.get('python')}, pythonpath={rs.get('pythonpath')}",
+        f"Coding settings: python={rs.get('python')}, pythonpath={rs.get('pythonpath')}, "
+        f"test commands: {commands}, data folders: {rs.get('data_dirs') or 'none'}",
     )
 
 

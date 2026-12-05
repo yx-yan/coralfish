@@ -12,8 +12,9 @@ At use time a grant is checked again. A delegated or default grant must still li
 *current* ceiling, so lowering the ceiling takes effect at once. A grant the human approved may go
 beyond the ceiling's scope (the human decided that case), but never past a capability set to `off`.
 
-`repo.read` and `repo.write` (step 3: Codex in a worktree) are usable. The other capabilities are
-listed so the ceiling can be prepared, and requests for them are refused as "not available yet".
+`repo.read`, `repo.write` (step 3: Codex in a worktree) and `tests.run` (step 4: named test commands
+in a sandbox; its scope is command names) are usable. The other capabilities are listed so the
+ceiling can be prepared, and requests for them are refused as "not available yet".
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ CAPABILITIES: dict[str, Capability] = {
     for c in (
         Capability("repo.read", "Read the attached repository", True, "delegate", ("**",)),
         Capability("repo.write", "Write code in an isolated worktree (Codex)", True, "ask", ()),
-        Capability("tests.run", "Run allowlisted test commands", False, "delegate", ()),
+        Capability("tests.run", "Run the named test commands in a sandbox", True, "delegate", ("*",)),
         Capability("experiment.run", "Run allowlisted experiments", False, "ask", ()),
         Capability("network", "Network access for commands", False, "off", (), max_level="off"),
     )

@@ -51,6 +51,12 @@ installation, network calls from tools, sending email or messages, access to rem
   key files and other secrets patterns are always hidden, symbolic links are not followed, and
   binary files are not read. The ResearchOS data folder cannot be attached. `RepoView` runs `git`
   with an argv list and a minimal environment.
+- Test jobs (ADR 0008 step 4) run only commands the human named, as argv lists, under `sandbox-exec`:
+  no network (loopback included), no reads under `/Users`, `/Volumes` or the temp folders except the
+  worktree, the interpreter and data folders the human listed (never the home folder, a hidden folder
+  in it, the repository's working copy or the ResearchOS data folder), and writes only in the job's
+  output folder. Their output reaches the reviewer marked as untrusted. Real tests:
+  `docs/provider-compatibility.md`, "Jobs".
 
 ## Untrusted content and prompt injection
 
@@ -102,5 +108,8 @@ providers, which bill per token.
 - The SQLite database and workspace files are stored unencrypted on disk.
 - `data/` holds your conversation history, memory and files. Review it before sharing or backing it up anywhere.
 - Rate limiting is not implemented.
+- A job's memory limit is enforced by sampling, so a fast allocation can overshoot it briefly; GPU
+  memory is not limited. Tracked files in a coding task's worktree are readable by its jobs and its
+  coding agent, including files that `RepoView` hides from text tasks.
 
 See also [SECURITY.md](../SECURITY.md) for reporting a vulnerability.

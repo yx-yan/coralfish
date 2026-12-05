@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +28,7 @@ from app.orchestration.text import (
     resolve_output_ref,
 )
 from app.providers.base import CodingRun
-from app.services import serialize, worktree
+from app.services import jobs, serialize, worktree
 from app.services.repo import RepoError
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
@@ -34,6 +36,10 @@ from app.tools import ToolDenied, run_repo_read
 
 if TYPE_CHECKING:
     from app.services.context import AppContext
+
+
+MAX_TEST_COMMANDS = 3
+TEST_LOG_REVIEW_CHARS = 2000
 
 
 class PhasesMixin:
@@ -220,6 +226,7 @@ class PhasesMixin:
                     assert isinstance(result, prompts.TaskResult)
                     if coding is not None:
                         self._commit_code(wf_id, task_id)  # raises AgentCallFailed on a rejected change
+                        await self._run_tests(wf_id, task_id)
                         break
                     next_prompt = self._run_reads(wf_id, task_id, agent_id, result, visible, msg_id)
                     if next_prompt is None:
@@ -422,9 +429,18 @@ class PhasesMixin:
             f"\nPermission ceiling for repo.read: {read['level']} ({rule}).\nrepo.write (change code): "
             f"{write['level']} ({write_rule}). A task that must change code requests repo.write with exact "
             "path patterns, and must be assigned to a teammate on Codex CLI; the code is written in an isolated "
-            "branch that the human reviews and merges. Running experiments and network access are not available "
-            "yet.\n"
+            "branch that the human reviews and merges.\n"
         )
+        commands = sorted((s.get(Project, project_id).repo_settings or {}).get("test_commands") or {})
+        tests = ceil["tests.run"]
+        if commands and tests["level"] != "off":
+            out += (
+                f"tests.run: {tests['level']} (scope {tests['scope']}). A coding task may request tests.run with "
+                f"command names from: {', '.join(commands)}. After its code is committed, ResearchOS runs them in "
+                "a sandbox and the reviewer sees the real result.\n"
+            )
+        out += "Running experiments and network access are not available yet.\n"
+
         out += (
             f"\nAttached repository '{repo.name}' (read-only). Each task's agent can read its files, so "
             f"name the files a task should start from.\nEvery readable file, with its size:\n"
@@ -507,7 +523,93 @@ class PhasesMixin:
             "platform commits your changes after checking them. When you are done, describe what you changed and "
             "end with the JSON block of this reply."
         )
+        names = self._test_commands(project, task)
+        if names:
+            note += (
+                f" After you finish, ResearchOS runs these test commands on your branch and shows the reviewer "
+                f"the real result: {', '.join(names)}."
+            )
         return run, note
+
+    @staticmethod
+    def _test_commands(project: Project, task: Task) -> list[str]:
+        """Names of the configured test commands this task may run now (tests.run grant, checked
+        against the current ceiling)."""
+        configured = (project.repo_settings or {}).get("test_commands") or {}
+        allow = permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "tests.run")
+        if allow is None:
+            return []
+        return [n for n in sorted(configured) if allow(n)][:MAX_TEST_COMMANDS]
+
+    async def _run_tests(self, wf_id: str, task_id: str) -> None:
+        """Run the task's granted test commands on its committed worktree, in the job sandbox. The
+        results are observed by the platform, not reported by the agent. Failing tests do not fail the
+        task: the reviewer judges them."""
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
+            project = s.get(Project, wf.project_id)
+            names = self._test_commands(project, task)
+            if not names:
+                return
+            rs = project.repo_settings or {}
+            code = dict((task.output_data or {}).get("code") or {})
+            wt = Path(code["worktree"])
+            prefixes = list(rs.get("prefixes") or [])
+            base = jobs.JobSpec(
+                argv=[],
+                cwd=wt,
+                out_dir=wt,
+                readable=prefixes + list(rs.get("data_dirs") or []),
+                pythonpath=[str(wt / x) for x in rs.get("pythonpath") or []],
+                path=[f"{p}/bin" for p in prefixes],
+            )
+            commands = {n: list(rs["test_commands"][n]) for n in names}
+            python = rs.get("python")
+            out_root = self.ctx.settings.data_dir / "jobs" / project.id / wf_id
+            label = f"{task.key}-r{wf.revision}"
+            project_id = project.id
+        ok, why = jobs.available()
+        results = []
+        for name, argv in commands.items():
+            entry: dict[str, Any] = {"command": name, "argv": argv}
+            if argv[0] == "{python}":
+                if not python:
+                    results.append({**entry, "status": "error", "log_tail": "No interpreter is configured."})
+                    continue
+                argv = [python, *argv[1:]]
+            if not ok:
+                results.append({**entry, "status": "unavailable", "log_tail": why})
+                continue
+            spec = copy.copy(base)
+            spec.argv, spec.out_dir = argv, out_root / f"{label}-{name}"
+            cancel = threading.Event()
+            try:
+                result = await asyncio.to_thread(jobs.run, spec, cancel)
+            except asyncio.CancelledError:
+                cancel.set()  # the worker thread kills the job within a poll interval
+                raise
+            except jobs.JobError as e:
+                results.append({**entry, "status": "error", "log_tail": str(e)})
+                continue
+            results.append({**entry, **result.as_dict()})
+        with self.ctx.tx() as s:
+            task = s.get(Task, task_id)
+            data = dict(task.output_data or {})
+            data["code"] = {**(data.get("code") or {}), "tests": results}
+            task.output_data = data
+            summary = ", ".join(f"{r['command']}: {r['status']}" for r in results)
+            self.ctx.activity(
+                s,
+                project_id,
+                "system",
+                "tests.run",
+                f"{task.key} tests on its branch: {summary}",
+                workflow_id=wf_id,
+                task_id=task_id,
+                data={"tests": [{k: v for k, v in r.items() if k != "log_tail"} for r in results]},
+            )
+            self.ctx.emit(s, project_id, "task.updated", {"id": task_id})
 
     def _commit_code(self, wf_id: str, task_id: str) -> None:
         """Check the worktree from outside the sandbox and commit what the task was allowed to change."""
@@ -520,6 +622,12 @@ class PhasesMixin:
             wt = Path(code["worktree"])
             result = worktree.check_and_commit(wt, allow, f"ResearchOS {wf_id} {task.key}: {task.title}"[:200])
             stat, _ = worktree.diff(wt, code["base"])
+            # A task resumed after its code was committed (a restart during its tests) changes nothing
+            # new; the commits already on its branch still count.
+            head = worktree.git(wt, "rev-parse", "HEAD").strip()
+            committed = worktree.git(wt, "diff", "--name-only", f"{code['base']}..HEAD").split()
+            result = {**result, "commit": result["commit"] or (head if head != code["base"] else None)}
+            result["files"] = list(dict.fromkeys([*result["files"], *committed]))
             code.update(result, diffstat=stat)
             task.output_data = {**(task.output_data or {}), "code": code}
             summary = f"{task.key}: {len(result['files'])} file(s) committed on {code['branch']}"
@@ -745,6 +853,12 @@ class PhasesMixin:
                 rows.append(
                     f"- **{t.key}** on branch `{code['branch']}` (from `{code['base'][:10]}`): {files}"
                     + (f"; discarded: {len(code['rejected'])}" if code.get("rejected") else "")
+                    + (
+                        "; tests run by ResearchOS: "
+                        + ", ".join(f"`{x['command']}` {x['status']}" for x in code["tests"])
+                        if code.get("tests")
+                        else ""
+                    )
                 )
         if not rows:
             return ""
@@ -765,7 +879,24 @@ class PhasesMixin:
             stat, text = worktree.diff(code["worktree"], code["base"])
         except WorktreeError as e:
             return f"\n\n[Code on branch {code.get('branch')} could not be read: {e}]"
-        return f"\n\nCode committed on branch `{code['branch']}`:\n{stat}\n\n```diff\n{text}\n```"
+        out = f"\n\nCode committed on branch `{code['branch']}`:\n{stat}\n\n```diff\n{text}\n```"
+        return out + PhasesMixin._tests_for_review(code.get("tests"))
+
+    @staticmethod
+    def _tests_for_review(tests: list[dict[str, Any]] | None) -> str:
+        """Test results observed by ResearchOS, so the reviewer can check the agent's own claims."""
+        if not tests:
+            return ""
+        parts = ["\n\nTests run by ResearchOS on this branch (observed, not reported by the agent):"]
+        for t in tests:
+            head = f"- `{t['command']}`: {t['status']}"
+            if t.get("exit_code") is not None:
+                head += f" (exit code {t['exit_code']}, {t.get('duration_s', 0)} s)"
+            parts.append(head)
+            tail = (t.get("log_tail") or "")[-TEST_LOG_REVIEW_CHARS:]
+            if tail.strip():
+                parts.append(prompts.untrusted(f"output of {t['command']} (last lines)", tail))
+        return "\n".join(parts)
 
     @staticmethod
     def _reviews(s: Session, wf_id: str, revision: int) -> list[Message]:
