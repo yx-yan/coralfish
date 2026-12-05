@@ -77,8 +77,8 @@ export function PermissionsPanel({
                   onChange={(e) => setScopeText({ ...scopeText, [c.name]: e.target.value })}
                   aria-label={`${c.name} scope`}
                   placeholder={
-                    c.name === "tests.run"
-                      ? "One test command name per line (from Coding settings), or * for all"
+                    c.name === "tests.run" || c.name === "experiment.run"
+                      ? "One command name per line (from Coding settings), or * for all"
                       : "One path pattern per line, e.g.\nsrc/**\nreports/**"
                   }
                 />

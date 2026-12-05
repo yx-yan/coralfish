@@ -197,7 +197,7 @@ is passed entirely with `-c` (ResearchOS ignores the user's `config.toml`):
 - Cost: a two-file edit with one test run used 52,483 input tokens (48,256 cached) and 353 output
   tokens.
 
-## Jobs: sandboxed test commands (ADR 0008, step 4)
+## Jobs: sandboxed tests and experiments (ADR 0008, step 4)
 
 Not a vendor CLI: ResearchOS itself runs the test commands the human names in Settings, on a coding
 task's branch. Real tests on this machine, macOS 27.2.1 (`/usr/bin/sandbox-exec`), 2026-12-05, on a
@@ -235,6 +235,13 @@ a pipe). Such a child **stays inside the sandbox** (its writes and network were 
 CPU limit, which ended it) and ResearchOS kills it because it records every descendant by parent pid
 and start time while the job runs. A marker in the environment was rejected as the mechanism: a child
 can clear its environment.
+
+**A real experiment.** On the same clone, 2026-12-05, through `jobs.run` with no model call:
+`SG_RUNS_ROOT={out} {python} -m sg_ev_rl.rl.train_ppo --config configs/rl/ppo_il.yaml --seed 0
+--timesteps 2048` (Stable-Baselines3 PPO, real market data from the listed data folder) succeeded in
+14 s with 1.8 GB peak memory and wrote its models and validation log to the job's folder. Without the
+`SG_RUNS_ROOT` assignment it failed with `PermissionError` creating `runs/` in the read-only worktree,
+which is why commands may start with environment assignments.
 
 **Not covered:** Linux has no `sandbox-exec`, so jobs do not run there (CI included) and the task
 records `unavailable`; there is no unsandboxed fallback. GPU memory is not limited.

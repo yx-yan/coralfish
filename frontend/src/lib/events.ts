@@ -16,6 +16,7 @@ const INVALIDATE: Record<string, string[]> = {
   activity: ["activity"],
   "usage.updated": ["dashboard"],
   "manual.updated": ["manual", "dashboard"],
+  "job.updated": ["jobs"],
 };
 
 export function upsertMessage(list: Message[] | undefined, m: Message): Message[] {

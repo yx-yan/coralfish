@@ -36,7 +36,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 | 1. Attach a repository read-only: `RepoView`, `repo.*` read tools, bounded read loop, attach and browse UI | **Done** 2026-12-04: tests, E2E, and real runs on a thesis repository (12 calls, 271k tokens after the read-efficiency changes) |
 | 2. Permission ceiling and task grants: data model, Settings UI, validation at plan time, approvals for `ask` grants | **Done** (tests and E2E) |
 | 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | **Done** (sandbox tested for real; engine with a stand-in Codex in tests); first real coding run on a thesis repository 2026-12-04 (Codex wrote 3 passing tests on its branch, ~126k tokens) |
-| 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | **Partly done** 2026-12-05: sandbox and limits tested for real; `tests.run` runs named test commands on a coding task's branch and the reviewer sees the observed result. `experiment.run` (background jobs stored in the database, cancel, `interrupted` after a restart) is planned |
+| 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | **Done** 2026-12-05: sandbox and limits tested for real; `tests.run` runs named test commands on a coding task's branch and the reviewer sees the observed result; `experiment.run` runs typed command templates as background jobs in the database (approval per run at `ask`, cancel, `interrupted` after a restart). Real run: a short PPO training of the thesis repository in the sandbox (14 s, 1.8 GB). A full workflow with real agents requesting runs is not yet verified |
 | 5. Claude Code as a second coding CLI; UI for diffs, branches and jobs | Planned |
 
 ## Done in v0.1 (before the subscription-first change)
@@ -70,7 +70,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 - Ollama preset and a local-model setup guide (Local Model Mode).
 - Paid API adapters (optional extension): verify OpenAI, Anthropic and Gemini APIs live only if
   someone wants that mode; DeepSeek was verified 2026-12-04.
-- Long experiments as background jobs (`experiment.run`, ADR 0008 step 4, second part).
+- Parallel jobs (experiments run one at a time) and GPU memory limits.
 - User-defined workflow templates (possibly on LangGraph, see ADR 0001).
 - Export a workflow as a single Markdown/PDF bundle.
 

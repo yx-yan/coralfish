@@ -72,6 +72,20 @@ def create(repo_root: Path, base_dir: Path, branch: str) -> dict[str, str]:
     return {"worktree": str(path), "branch": branch, "base": base}
 
 
+def create_detached(repo_root: Path, base_dir: Path, name: str) -> dict[str, Any]:
+    """A worktree at HEAD without a branch, for experiments on the committed code. Reused when it
+    exists. Jobs only read it, so it never needs a commit."""
+    path = base_dir / re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-")
+    if (path / ".git").exists():
+        return {"worktree": str(path), "branch": None, "base": git(path, "rev-parse", "HEAD").strip()}
+    if path.exists():
+        shutil.rmtree(path)
+    base_dir.mkdir(parents=True, exist_ok=True)
+    base = git(repo_root, "rev-parse", "HEAD").strip()
+    git(repo_root, "worktree", "add", "--quiet", "--detach", str(path), base)
+    return {"worktree": str(path), "branch": None, "base": base}
+
+
 def _status(wt: Path) -> list[tuple[str, str]]:
     """(status, path) for every change, including untracked files; a rename yields both paths."""
     raw = git(wt, "status", "--porcelain=v1", "-z", "--untracked-files=all")

@@ -30,6 +30,7 @@ class ApprovalsMixin:
         if decision == "request_changes" and not note:
             raise EngineError("Describe the changes you want.")
         start = False
+        kick_jobs = False
         with self.ctx.tx() as s:
             a = s.get(Approval, approval_id)
             if a is None or a.project_id != project_id:
@@ -55,17 +56,23 @@ class ApprovalsMixin:
                 self._decide_tool(s, a, decision, note)
             elif a.kind == "grant":
                 self._decide_grant(s, a, decision, note)
+            elif a.kind == "job":
+                kick_jobs = self._decide_job(s, a, decision, note)  # type: ignore[attr-defined]
             else:
                 self._decide_direction(s, a, wf, decision, note)
             if wf.status == "waiting_approval":
                 wf.status = "running"
                 start = True
+            elif a.kind == "job" and wf.status == "running":
+                start = True  # every run was rejected: the task continues without them
             self.ctx.emit(s, project_id, "approval.updated", {"id": a.id})
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf.id})
             out = serialize.approval(a)
             wf_id = wf.id
         if start:
             self.start(wf_id)
+        if kick_jobs:
+            self._kick_jobs()  # type: ignore[attr-defined]
         return out
 
     def _decide_grant(self, s: Session, a: Approval, decision: str, note: str) -> None:

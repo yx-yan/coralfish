@@ -47,7 +47,12 @@ def test_requests_are_granted_sent_to_the_human_or_refused():
     assert P.evaluate_request(ceil, "repo.read", ["**"])[0] == "ask"  # wider than src/**
     assert P.evaluate_request(ceil, "repo.write", ["src/**"])[0] == "ask"  # default ceiling: ask
     assert P.evaluate_request(ceil, "repo.write", [])[0] == "refuse"  # writes need explicit paths
-    assert P.evaluate_request(ceil, "experiment.run", ["train"])[0] == "refuse"  # not available yet
+    # experiment.run at `ask` is decided per run, so the plan grants the command names without asking.
+    assert P.evaluate_request(ceil, "experiment.run", ["train"])[0] == "grant"
+    off = P.ceiling({"experiment.run": {"level": "off", "scope": ["*"]}})
+    assert P.evaluate_request(off, "experiment.run", ["train"])[0] == "refuse"
+    narrow = P.ceiling({"experiment.run": {"level": "ask", "scope": ["smoke"]}})
+    assert P.evaluate_request(narrow, "experiment.run", ["train"])[0] == "ask"  # beyond the ceiling's names
     assert P.evaluate_request(ceil, "network", [])[0] == "refuse"
     assert P.evaluate_request(ceil, "sudo", [])[0] == "refuse"
     assert P.evaluate_request(ceil, "repo.read", ["../x"])[0] == "refuse"
@@ -164,7 +169,7 @@ async def test_grants_beyond_the_ceiling_wait_for_the_human_and_scope_the_reads(
                 assignee="researcher",
                 permissions=[
                     PermissionRequest(capability="repo.read", scope=["reports/**"], reason="results live there"),
-                    PermissionRequest(capability="experiment.run", scope=["train"], reason="rerun it"),
+                    PermissionRequest(capability="network", scope=[], reason="download it"),
                 ],
             ),
             PlannedTask(key="T2", title="Read the code", assignee="engineer"),
@@ -190,7 +195,7 @@ async def test_grants_beyond_the_ceiling_wait_for_the_human_and_scope_the_reads(
     with h.ctx.tx() as s:
         t1 = s.scalars(select(Task).where(Task.workflow_id == wid, Task.key == "T1")).one()
         assert t1.status == "waiting_approval"
-        assert [g["status"] for g in t1.grants] == ["pending", "refused"]  # experiment.run is not available
+        assert [g["status"] for g in t1.grants] == ["pending", "refused"]  # network is always off
 
     await h.post(f"/api/projects/{pid}/approvals/{grant['id']}/decision", {"decision": "approve"}, 200)
     await h.idle()

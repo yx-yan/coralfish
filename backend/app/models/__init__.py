@@ -258,3 +258,42 @@ class ManualRequest(Timestamped, Base):
     reply: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class Job(Timestamped, Base):
+    """A command from the human's allowlist, run in the job sandbox (ADR 0008 step 4).
+
+    awaiting_approval -> queued -> running -> succeeded | failed | timeout | memory | cancelled | error
+    awaiting_approval -> rejected; queued -> cancelled; running -> interrupted (server restart).
+    A job is never restarted silently: `interrupted` is final.
+    """
+
+    __tablename__ = "jobs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("job"))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="experiment")
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    command: Mapped[str] = mapped_column(String(40))
+    args: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    argv: Mapped[list[str]] = mapped_column(JSON, default=list)  # resolved, without the sandbox wrapper
+    reason: Mapped[str] = mapped_column(Text, default="")
+    cwd: Mapped[str] = mapped_column(Text)
+    branch: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    out_dir: Mapped[str] = mapped_column(Text)
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    approval_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    peak_mem_mb: Mapped[float | None] = mapped_column(Float, nullable=True)
+    log_tail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+JOB_FINAL = ("succeeded", "failed", "timeout", "memory", "cancelled", "error", "rejected", "interrupted")

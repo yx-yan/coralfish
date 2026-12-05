@@ -12,6 +12,7 @@ const KIND_LABEL: Record<string, string> = {
   plan: "Plan",
   task_output: "Task output",
   read_request: "Read request",
+  experiment_request: "Experiment request",
   review: "Peer review",
   proposal: "Proposal",
   report: "Report",

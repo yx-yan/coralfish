@@ -12,8 +12,10 @@ At use time a grant is checked again. A delegated or default grant must still li
 *current* ceiling, so lowering the ceiling takes effect at once. A grant the human approved may go
 beyond the ceiling's scope (the human decided that case), but never past a capability set to `off`.
 
-`repo.read`, `repo.write` (step 3: Codex in a worktree) and `tests.run` (step 4: named test commands
-in a sandbox; its scope is command names) are usable. The other capabilities are listed so the
+`repo.read`, `repo.write` (step 3: Codex in a worktree), `tests.run` and `experiment.run` (step 4:
+named commands in a sandbox; their scope is command names) are usable. `experiment.run` at `ask` is
+decided per run, not per task: the plan grants the command names and every job the agent requests
+then waits for the human, with its exact arguments. The other capabilities are listed so the
 ceiling can be prepared, and requests for them are refused as "not available yet".
 """
 
@@ -28,6 +30,8 @@ from typing import Any, Literal
 Level = Literal["off", "ask", "delegate"]
 LEVELS: tuple[Level, ...] = ("off", "ask", "delegate")
 MAX_SCOPE_ITEMS = 20
+# Capabilities whose `ask` level is decided per use (each job), so the plan does not ask a second time.
+PER_RUN = ("experiment.run",)
 
 
 class PermissionConfigError(ValueError):
@@ -50,7 +54,7 @@ CAPABILITIES: dict[str, Capability] = {
         Capability("repo.read", "Read the attached repository", True, "delegate", ("**",)),
         Capability("repo.write", "Write code in an isolated worktree (Codex)", True, "ask", ()),
         Capability("tests.run", "Run the named test commands in a sandbox", True, "delegate", ("*",)),
-        Capability("experiment.run", "Run allowlisted experiments", False, "ask", ()),
+        Capability("experiment.run", "Run the named experiments in a sandbox", True, "ask", ("*",)),
         Capability("network", "Network access for commands", False, "off", (), max_level="off"),
     )
 }
@@ -138,6 +142,8 @@ def evaluate_request(ceil: dict[str, dict[str, Any]], capability: str, scope: li
     except PermissionConfigError as e:
         return "refuse", str(e)
     if entry["level"] == "ask":
+        if capability in PER_RUN and covered(scope, entry["scope"]):
+            return "grant", "Inside the ceiling; each run waits for your approval."
         return "ask", f"'{capability}' needs your approval for each task."
     if covered(scope, entry["scope"]):
         return "grant", "Inside the delegated scope."

@@ -61,6 +61,35 @@ class JobLimits:
     open_files: int = 1024
 
 
+EXPERIMENT_DEFAULTS = {"wall_min": 120, "mem_gb": 8}
+EXPERIMENT_BOUNDS = {"wall_min": (1, 24 * 60), "mem_gb": (1, 256)}
+
+
+def experiment_limits(raw: dict[str, Any]) -> dict[str, int]:
+    """Validate the experiment limits the human sets: wall-clock minutes and memory in GB."""
+    out = dict(EXPERIMENT_DEFAULTS)
+    for key, value in (raw or {}).items():
+        if key not in EXPERIMENT_BOUNDS:
+            raise JobError(f"Unknown experiment limit '{key}': use wall_min or mem_gb.")
+        lo, hi = EXPERIMENT_BOUNDS[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+            raise JobError(f"{key} must be a whole number from {lo} to {hi}.")
+        out[key] = value
+    return out
+
+
+def limits_for_experiment(stored: dict[str, Any] | None) -> JobLimits:
+    lim = {**EXPERIMENT_DEFAULTS, **(stored or {})}
+    wall = lim["wall_min"] * 60
+    return JobLimits(
+        wall_s=float(wall),
+        cpu_s=int(wall * max(1, os.cpu_count() or 1)),  # per process; the wall clock is the real cap
+        mem_mb=lim["mem_gb"] * 1024,
+        file_mb=4096,
+        open_files=4096,
+    )
+
+
 @dataclass
 class JobSpec:
     argv: list[str]
@@ -70,6 +99,7 @@ class JobSpec:
     pythonpath: list[str] = field(default_factory=list)
     path: list[str] = field(default_factory=list)
     limits: JobLimits = field(default_factory=JobLimits)
+    env: dict[str, str] = field(default_factory=dict)  # human-set variables from the command line
 
 
 @dataclass
@@ -213,7 +243,7 @@ def _env(spec: JobSpec, tmp: Path) -> dict[str, str]:
     }
     if spec.pythonpath:
         env["PYTHONPATH"] = ":".join(spec.pythonpath)
-    return env
+    return {**spec.env, **env}  # the sandbox's own variables always win
 
 
 def _limit(kind: int, value: int) -> None:
@@ -223,7 +253,7 @@ def _limit(kind: int, value: int) -> None:
     resource.setrlimit(kind, (value, value if hard == resource.RLIM_INFINITY else hard))
 
 
-def _tail(path: Path, chars: int = LOG_TAIL_CHARS) -> str:
+def tail(path: Path, chars: int = LOG_TAIL_CHARS) -> str:
     try:
         with path.open("rb") as f:
             f.seek(0, os.SEEK_END)
@@ -293,12 +323,14 @@ def run(spec: JobSpec, cancel: threading.Event | None = None) -> JobResult:
     stray = tree.kill()  # anything left running in the background, e.g. after setsid
     if status is None:
         status = "succeeded" if code == 0 else "failed"
-    tail = _tail(log_path)
+    text = tail(log_path)
     if status == "memory":
-        tail += f"\n[ResearchOS: stopped, memory above {lim.mem_mb} MB]"
+        text += f"\n[ResearchOS: stopped, memory above {lim.mem_mb} MB]"
     elif status == "timeout":
-        tail += f"\n[ResearchOS: stopped after the {lim.wall_s:.0f} s wall-clock limit]"
+        text += f"\n[ResearchOS: stopped after the {lim.wall_s:.0f} s wall-clock limit]"
+    elif status == "cancelled":
+        text += "\n[ResearchOS: cancelled by the human]"
     elif code is not None and code < 0 and -code == signal.SIGXCPU:
-        tail += f"\n[ResearchOS: a process used more than {lim.cpu_s} s of CPU time]"
+        text += f"\n[ResearchOS: a process used more than {lim.cpu_s} s of CPU time]"
     shutil.rmtree(tmp, ignore_errors=True)
-    return JobResult(status, code, time.monotonic() - start, peak, tail, str(log_path), stray)
+    return JobResult(status, code, time.monotonic() - start, peak, text, str(log_path), stray)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-OPEN_TASK = ("backlog", "pending", "in_progress", "waiting_approval", "blocked")
+OPEN_TASK = ("backlog", "pending", "in_progress", "waiting_approval", "waiting_job", "blocked")
 MENTION = re.compile(r"@([A-Za-z0-9_-]{2,40})")
 
 

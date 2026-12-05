@@ -7,6 +7,7 @@ export const TASK_COLUMNS: { status: TaskStatus; label: string; tone: Tone }[] =
   { status: "pending", label: "Pending", tone: "sky" },
   { status: "in_progress", label: "In Progress", tone: "indigo" },
   { status: "waiting_approval", label: "Waiting for Approval", tone: "amber" },
+  { status: "waiting_job", label: "Waiting for Runs", tone: "sky" },
   { status: "blocked", label: "Blocked", tone: "red" },
   { status: "completed", label: "Completed", tone: "emerald" },
   { status: "failed", label: "Failed", tone: "red" },
@@ -21,6 +22,7 @@ export function TaskStatusBadge({ status }: { status: TaskStatus }) {
 const WF_TONE: Record<WorkflowStatus, Tone> = {
   running: "indigo",
   waiting_approval: "amber",
+  waiting_job: "sky",
   waiting_input: "amber",
   paused: "zinc",
   completed: "emerald",
@@ -32,9 +34,11 @@ export function WorkflowStatusBadge({ status }: { status: WorkflowStatus }) {
     <Badge tone={WF_TONE[status]}>
       {status === "waiting_approval"
         ? "Waiting for approval"
-        : status === "waiting_input"
-          ? "Waiting for your manual reply"
-          : humanize(status)}
+        : status === "waiting_job"
+          ? "Waiting for experiment runs"
+          : status === "waiting_input"
+            ? "Waiting for your manual reply"
+            : humanize(status)}
     </Badge>
   );
 }

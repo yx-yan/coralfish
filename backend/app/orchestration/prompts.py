@@ -67,7 +67,11 @@ worktree, with a short excerpt of their output; leave it empty if you ran none."
   "tool_calls": [{"tool": "workspace.write_note"|"workspace.write_file", "args": {"path": str,
     "content": str}, "reason": str}],
   "reads": [{"tool": "repo.list"|"repo.read_file", "args": {"path": str}}
-            | {"tool": "repo.search", "args": {"query": str, "path_glob": str}}]}
+            | {"tool": "repo.search", "args": {"query": str, "path_glob": str}}],
+  "experiments": [{"command": <name>, "args": {<placeholder>: value}, "reason": str}]}
+experiments is only for a task whose prompt lists experiment commands: up to 4 runs at a time. The
+platform runs them in a sandbox (it may first ask the human) and asks you again with their logs and
+output files. Cite the job id for every number taken from a run. In your final answer, it is empty.
 reads is only for an attached repository (the task says when there is one): to read files before
 answering, list up to 10 reads and stop. Use the markdown for working notes: what you learned so far
 that you will need later (exact numbers, file and function names), under 200 words. Results older
@@ -230,12 +234,19 @@ class ReadRequest(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
+class ExperimentRequest(BaseModel):
+    command: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    reason: str = ""
+
+
 class TaskResult(BaseModel):
     summary: str = ""
     findings: list[Finding] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     tool_calls: list[ToolCall] = Field(default_factory=list, max_length=5)
     reads: list[ReadRequest] = Field(default_factory=list, max_length=10)
+    experiments: list[ExperimentRequest] = Field(default_factory=list, max_length=4)
 
 
 class TestRun(BaseModel):

@@ -11,6 +11,7 @@ const BAR: Record<string, string> = {
   pending: "bg-sky-400",
   in_progress: "bg-indigo-500",
   waiting_approval: "bg-amber-400",
+  waiting_job: "bg-sky-400",
   blocked: "bg-red-400",
   completed: "bg-emerald-500",
   failed: "bg-red-600",
