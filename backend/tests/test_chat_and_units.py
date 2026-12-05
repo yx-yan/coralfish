@@ -314,11 +314,12 @@ def test_old_database_gets_new_nullable_columns(tmp_path):
     from app.db import Database
 
     db_path = tmp_path / "old.db"
-    Database(db_path).create_all()
-    con = sqlite3.connect(db_path)
+    Database(db_path).migrate(db_path)
+    con = sqlite3.connect(db_path)  # a database from before migrations: no version table, a column missing
+    con.execute("DROP TABLE alembic_version")
     con.execute("ALTER TABLE agents DROP COLUMN reasoning_effort")
     con.commit()
     con.close()
-    Database(db_path).create_all()
+    assert Database(db_path).migrate(db_path)["action"] == "adopted"
     cols = [r[1] for r in sqlite3.connect(db_path).execute("PRAGMA table_info(agents)")]
     assert "reasoning_effort" in cols

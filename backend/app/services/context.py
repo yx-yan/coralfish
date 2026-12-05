@@ -62,7 +62,7 @@ class AppContext:
         self.settings = settings
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = Database(settings.db_path)
-        self.db.create_all()
+        self.db.migrate(settings.db_path)
         self.bus = EventBus()
         self.providers = ProviderRegistry(settings, provider_overrides, gateway)
         self.gateway = self.providers.gateway

@@ -64,6 +64,11 @@ under a permission ceiling set by the human; the manager may only grant permissi
   same time on different agents, up to `max_parallel_tasks`; a task waiting for a human or for its
   runs no longer holds back the others; calls in flight count against the call limit. Verified live
   with the three-vendor team: T1 on Antigravity and T2 on Codex overlapped for 15.8 s.
+- Alembic migrations (2026-12-05): `app/migrations`, run at startup. Databases from before are
+  adopted (brought to the baseline the old way, then stamped), a backup is made before any migration
+  of an existing database, and migrations run with foreign keys off so rebuilding a table cannot
+  cascade-delete its children. Checked on a copy of a real database (635 rows unchanged, no
+  difference from the models).
 - Workflow export (2026-12-05): one Markdown file per workflow, built from stored records only
   (plan, task outputs with verification status, code and tests, experiment runs, reviews, decision,
   report, every model call, timeline, diffs), with machine paths hidden; download or save to Files.
@@ -75,7 +80,6 @@ under a permission ceiling set by the human; the manager may only grant permissi
 - Semantic memory search (embeddings, `sqlite-vec`), memory summarisation.
 - Text extraction from PDF uploads for agent context.
 - Authentication and multi-user access control before any non-local deployment.
-- Alembic migrations.
 - Ollama preset and a local-model setup guide (Local Model Mode).
 - Paid API adapters (optional extension): verify OpenAI, Anthropic and Gemini APIs live only if
   someone wants that mode; DeepSeek was verified 2026-12-04.

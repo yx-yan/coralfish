@@ -272,7 +272,6 @@ follows the output contract; that needs the live verification listed in the road
   Other referenced files are included up front.
 - Memory search is keyword based. PDF text extraction is not implemented.
 - Token budgets are enforced only when the provider reports usage (Mock mode reports none).
-- No database migrations yet.
 
 ## Roadmap
 
