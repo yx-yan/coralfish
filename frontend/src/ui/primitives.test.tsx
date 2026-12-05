@@ -1,0 +1,141 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { agentLook } from "@/lib/agentLook";
+import { AgentMark } from "./AgentMark";
+import { Peek } from "./Peek";
+import { Sheet } from "./Sheet";
+import { ThemeToggle } from "./ThemeToggle";
+
+afterEach(cleanup);
+
+describe("agentLook", () => {
+  it("assigns shapes and tones by position and cycles", () => {
+    expect(agentLook(0)).toEqual({ shape: "circle", tone: 1 });
+    expect(agentLook(1)).toEqual({ shape: "triangle", tone: 2 });
+    expect(agentLook(2)).toEqual({ shape: "half", tone: 3 });
+    expect(agentLook(3)).toEqual({ shape: "square", tone: 4 });
+    expect(agentLook(4)).toEqual({ shape: "diamond", tone: 5 });
+    expect(agentLook(5)).toEqual({ shape: "circle", tone: 6 });
+    expect(agentLook(6)).toEqual({ shape: "triangle", tone: 1 });
+    expect(agentLook(-3)).toEqual(agentLook(0));
+  });
+});
+
+describe("AgentMark", () => {
+  it("names the agent and its status, and draws the status", () => {
+    const { rerender } = render(<AgentMark {...agentLook(3)} status="working" label="Engineer" />);
+    expect(screen.getByRole("img", { name: "Engineer, working" })).toHaveAttribute("data-shape", "square");
+    expect(screen.getByTestId("working-ring")).toBeInTheDocument();
+    expect(screen.queryByTestId("needs-dot")).toBeNull();
+
+    rerender(<AgentMark {...agentLook(3)} status="needs" label="Engineer" />);
+    expect(screen.getByRole("img", { name: "Engineer, needs you" })).toBeInTheDocument();
+    expect(screen.getByTestId("needs-dot")).toBeInTheDocument();
+    expect(screen.queryByTestId("working-ring")).toBeNull();
+
+    rerender(<AgentMark {...agentLook(3)} label="Engineer" />);
+    expect(screen.getByRole("img", { name: "Engineer" })).toBeInTheDocument();
+    expect(screen.queryByTestId("needs-dot")).toBeNull();
+  });
+
+  it("is decorative without a label", () => {
+    const { container } = render(<AgentMark {...agentLook(0)} />);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(container.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("ThemeToggle", () => {
+  afterEach(() => {
+    document.documentElement.classList.remove("dark");
+    localStorage.clear();
+  });
+
+  it("switches the shared theme and remembers it", () => {
+    render(<ThemeToggle />);
+    fireEvent.click(screen.getByRole("button", { name: "Dark theme" }));
+    expect(document.documentElement).toHaveClass("dark");
+    expect(localStorage.getItem("theme")).toBe("dark");
+    fireEvent.click(screen.getByRole("button", { name: "Light theme" }));
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(localStorage.getItem("theme")).toBe("light");
+  });
+});
+
+describe("Peek", () => {
+  it("shows on hover and focus, hides on leave and Escape", () => {
+    render(
+      <Peek content="Step 4 of 5">
+        <button type="button">Engineer</button>
+      </Peek>,
+    );
+    const trigger = screen.getByRole("button", { name: "Engineer" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.mouseEnter(trigger.parentElement!);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Step 4 of 5");
+    fireEvent.mouseLeave(trigger.parentElement!);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => trigger.focus());
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});
+
+function SheetHarness({ onClose }: { onClose: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <MemoryRouter>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      <Sheet
+        open={open}
+        label="New project"
+        onClose={() => {
+          onClose();
+          setOpen(false);
+        }}
+      >
+        <input aria-label="Name" />
+        <button type="button">Create</button>
+      </Sheet>
+    </MemoryRouter>
+  );
+}
+
+describe("Sheet", () => {
+  it("is a modal dialog: focus moves in, Tab stays inside, Escape closes and focus returns", () => {
+    const onClose = vi.fn();
+    render(<SheetHarness onClose={onClose} />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    act(() => opener.focus());
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "New project" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    const name = screen.getByRole("textbox", { name: "Name" });
+    expect(name).toHaveFocus();
+
+    const create = screen.getByRole("button", { name: "Create" });
+    act(() => create.focus());
+    fireEvent.keyDown(create, { key: "Tab" });
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(name, { key: "Tab", shiftKey: true });
+    expect(create).toHaveFocus();
+
+    fireEvent.keyDown(create, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("closes from the scrim", () => {
+    const onClose = vi.fn();
+    render(<SheetHarness onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    fireEvent.click(screen.getByTestId("sheet-scrim"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,0 +1,118 @@
+/* v2 design tokens (docs/redesign-v2.md, section 5). Light "warm paper" by default; `.dark` on <html>
+   switches every token, so old and new screens share one theme preference. */
+:root {
+  --ros-bg: #f3f0e8;
+  --ros-side: #ece8de;
+  --ros-card: #fffdf8;
+  --ros-ink: #1f1c17;
+  --ros-muted: #6b655a;
+  --ros-line: #ddd7ca;
+  --ros-line2: #c9c1b1;
+  --ros-soft: #efebe2;
+  --ros-grid: #d8d1c2;
+  --ros-code: #f5f2ea;
+  --ros-sticky: #f6ecf7;
+  --ros-mine: #e2ddd1;
+  --ros-hover: #e2ddd1;
+  --ros-on-agent: #ffffff;
+  --ros-scrim: rgb(40 32 20 / 0.28);
+  --ros-shadow: 0 1px 2px rgb(60 45 20 / 0.07), 0 10px 28px rgb(60 45 20 / 0.08);
+  --ros-shadow-sm: 0 1px 2px rgb(60 45 20 / 0.12);
+  --ros-display: "Newsreader Variable", Georgia, serif;
+  --ros-read-size: 16.5px;
+  /* Agent colours by position: white text on each is at least 4.5:1. */
+  --ros-agent-1: #2d4bd8;
+  --ros-agent-2: #2e7d4f;
+  --ros-agent-3: #8f6200;
+  --ros-agent-4: #c23e17;
+  --ros-agent-5: #8a3fa0;
+  --ros-agent-6: #1f7a8c;
+}
+
+.dark {
+  --ros-bg: #0c0c0d;
+  --ros-side: #111113;
+  --ros-card: #18181b;
+  --ros-ink: #f2f1ed;
+  --ros-muted: #9c9aa3;
+  --ros-line: #26262b;
+  --ros-line2: #3a3a41;
+  --ros-soft: #232327;
+  --ros-grid: #202024;
+  --ros-code: #101012;
+  --ros-sticky: #1f1a24;
+  --ros-mine: #202024;
+  --ros-hover: #1c1c20;
+  --ros-on-agent: #0c0c0d;
+  --ros-scrim: rgb(0 0 0 / 0.6);
+  --ros-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px rgb(0 0 0 / 0.35);
+  --ros-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --ros-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ros-read-size: 15px;
+  /* Dark text (#0c0c0d) on each is at least 4.5:1. */
+  --ros-agent-1: #7c93ff;
+  --ros-agent-2: #5fd39a;
+  --ros-agent-3: #f0b94a;
+  --ros-agent-4: #ff7a4d;
+  --ros-agent-5: #d08bf0;
+  --ros-agent-6: #5cc8db;
+}
+
+@keyframes ros-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ros-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.5);
+    opacity: 0.55;
+  }
+}
+@keyframes ros-fadeup {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ros-spin {
+  animation: ros-spin 1.4s linear infinite;
+  transform-origin: 50% 50%;
+}
+.ros-pulse {
+  animation: ros-pulse 1.8s ease-in-out infinite;
+}
+.ros-in {
+  animation: ros-fadeup 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ros-grid {
+  background-color: var(--ros-bg);
+  background-image: radial-gradient(var(--ros-grid) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+.ros-theme-fade {
+  transition:
+    background-color 0.4s,
+    color 0.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ros-spin,
+  .ros-pulse,
+  .ros-in {
+    animation: none;
+  }
+  .ros-theme-fade {
+    transition: none;
+  }
+}

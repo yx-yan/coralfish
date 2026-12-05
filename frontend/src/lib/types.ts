@@ -13,6 +13,8 @@ export type CliId = "claude_code" | "codex_cli" | "antigravity_cli" | "gemini_cl
 
 export type ProjectFolder = {
   path: string;
+  /** The path with the home folder shown as ~. */
+  display: string;
   /** "own": <projects dir>/<slug>; "repo": <repo>/research/<slug>. */
   placement: "own" | "repo";
   slug: string | null;

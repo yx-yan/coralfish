@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useTheme } from "@/theme/useTheme";
 import { type DesktopAlerts, useAttention, useDesktopAlerts } from "@/lib/attention";
 import { useProjectEvents } from "@/lib/events";
 import { usePid, useProject } from "@/lib/project";
@@ -40,17 +41,6 @@ const NAV = [
   { to: "activity", label: "Activity", icon: Activity },
   { to: "settings", label: "Settings", icon: Settings },
 ];
-
-function useTheme() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
-  const toggle = () => {
-    const next = !dark;
-    document.documentElement.classList.toggle("dark", next);
-    localStorage.setItem("theme", next ? "dark" : "light");
-    setDark(next);
-  };
-  return { dark, toggle };
-}
 
 function Sidebar({ onNavigate, alerts }: { onNavigate?: () => void; alerts: DesktopAlerts }) {
   const pid = usePid();
@@ -134,6 +124,13 @@ function Sidebar({ onNavigate, alerts }: { onNavigate?: () => void; alerts: Desk
         >
           v0.1.0 · MIT
         </a>
+        <NavLink
+          to={`/next/p/${pid}`}
+          onClick={onNavigate}
+          className="ml-2 text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+        >
+          v2 preview
+        </NavLink>
         {alerts.supported && (
           <button
             type="button"

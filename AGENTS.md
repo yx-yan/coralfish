@@ -44,7 +44,8 @@ backend/app/
   migrate.py, migrations/   Alembic migrations, run at startup (backup first; foreign keys off while migrating)
 backend/tests/              Pytest (in-process app via httpx ASGITransport; Mock provider, no network)
 backend/tests/fakes/        fake_claude.py (stand-in CLI with recorded event shapes), canned replies
-frontend/src/               React app (pages/, components/, lib/)
+frontend/src/               React app: old screens in pages/ and components/; v2 screens (under /next until
+                            redesign step 10) in app/, primitives in ui/, design tokens in theme/; shared lib/
 frontend/e2e/               Playwright tests (start the backend serving frontend/dist)
 desktop/macos/              ResearchOS.app: Swift window (WKWebView) that starts or reuses the local server
 config/pricing.json         USD per million tokens, for cost estimates only
