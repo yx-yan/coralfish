@@ -419,6 +419,9 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
             parts.append(
                 fit_sections([(f"### {d.key} {d.title}", d.output or "") for d in deps], DEPENDENCY_CONTEXT_CHARS)
             )
+            observed = self._observed(s, deps)
+            if observed:
+                parts.append(observed)
         parts.append("\nProject memory:\n" + self.ctx.memory.context_for(s, wf.project_id, f"{task.title} {wf.goal}"))
         files = self._files_context(wf.project_id, wf.input_files)
         if files:

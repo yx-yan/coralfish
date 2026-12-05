@@ -284,6 +284,20 @@ ADR 0008 step 4, `orchestration/experiments.py`, `services/commands.py`.
 5. **Restart.** A job that was running is marked `interrupted` and never restarted; its task
    continues with that result. Queued jobs run.
 
+## What reviewers and the manager see
+
+Every review prompt, the proposal prompt, the report prompt and the prompt of a task whose
+dependencies wrote code or ran experiments end with "Observed by ResearchOS": platform records, not
+agent claims, of each task's branch and commit, the tests ResearchOS ran on it (status, exit code,
+pytest's summary line) and each experiment run (job id, command, arguments, branch, outcome). The
+proposal prompt asks the manager to check any "not run" or "not verified" in a review against them.
+
+A reviewer may also check claims against the code: up to three rounds of `reads` (`repo.read_file`,
+`repo.search`, `repo.list`) on the attached repository's HEAD, or with `"task": "T1"` on that coding
+task's branch, under the project's default `repo.read` permission and `RepoView`'s rules (secrets
+patterns hidden on branches too). Rounds live in memory: a restart repeats that review from its first
+round.
+
 ## Chat routing
 
 Messages in Chat mode are answered by the agents they @mention (up to three). Without a mention,

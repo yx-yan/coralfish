@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import permissions
 from app.agents import effective_cli
-from app.models import Agent, Approval, Message, Project, Task, Workflow, utcnow
+from app.models import Agent, Approval, Job, Message, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
 from app.orchestration.common import (
     AgentCallFailed,
@@ -21,6 +21,7 @@ from app.orchestration.common import (
 )
 from app.orchestration.text import (
     READ_ROUNDS,
+    REPO_READS_CONTEXT_CHARS,
     REVIEW_CONTEXT_CHARS,
     SYNTHESIS_REVIEW_CHARS,
     TRUNCATION_NOTE,
@@ -29,7 +30,7 @@ from app.orchestration.text import (
 )
 from app.providers.base import CodingRun
 from app.services import commands, jobs, serialize, worktree
-from app.services.repo import RepoError
+from app.services.repo import RepoError, RepoView
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
 from app.tools import ToolDenied, run_repo_read
@@ -39,6 +40,17 @@ if TYPE_CHECKING:
 
 
 MAX_TEST_COMMANDS = 3
+REVIEW_READ_ROUNDS = 3
+
+
+def _pytest_summary(log: str) -> str:
+    """The final pytest line ('92 passed in 4.12s'), if the log has one."""
+    for line in reversed(log.strip().splitlines()):
+        if " passed" in line or " failed" in line or " error" in line:
+            return line.strip(" =")
+    return ""
+
+
 TEST_LOG_REVIEW_CHARS = 2000
 
 
@@ -856,20 +868,30 @@ class PhasesMixin:
                 prompt = (
                     f"Goal: {wf.goal}\n\nReview your teammates' task outputs below. Check correctness, "
                     f"unsupported claims and gaps against each task's acceptance criteria.{note}{TRUNCATION_NOTE}"
-                    f"\n\n{fit_sections(sections, REVIEW_CONTEXT_CHARS)}"
+                    f"\n\n{fit_sections(sections, REVIEW_CONTEXT_CHARS)}{self._observed(s, tasks)}"
+                    f"{self._review_read_offer(s, wf, tasks)}"
                 )
                 meta = {"task_titles": [t.title for t in group], "goal": wf.goal}
                 calls.append((reviewer.id, keys, prompt, meta))
         for reviewer_id, keys, prompt, meta in calls:
-            _, _, msg_id = await self._call(
-                project_id=project_id,
-                agent_id=reviewer_id,
-                purpose="review",
-                prompt=prompt,
-                kind="review",
-                workflow_id=wf_id,
-                meta=meta,
-            )
+            rounds: list[dict[str, Any]] = []
+            current = prompt
+            while True:
+                visible, review, msg_id = await self._call(
+                    project_id=project_id,
+                    agent_id=reviewer_id,
+                    purpose="review",
+                    prompt=current,
+                    kind="review",
+                    workflow_id=wf_id,
+                    meta=meta,
+                )
+                # A reviewer may check claims against the code, for a few rounds (kept in memory: a
+                # restart repeats this review from its first round).
+                if not getattr(review, "reads", None) or len(rounds) >= REVIEW_READ_ROUNDS:
+                    break
+                rounds.append(self._review_read_round(wf_id, reviewer_id, review, visible, msg_id, len(rounds) + 1))
+                current = prompt + self._review_read_results(rounds)
             with self.ctx.tx() as s:
                 msg = s.get(Message, msg_id)
                 msg.data = {**(msg.data or {}), "review_of": {"revision": revision, "task_keys": list(keys)}}
@@ -878,6 +900,134 @@ class PhasesMixin:
             wf.phase = "synthesizing"
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return True
+
+    def _observed(self, s: Session, tasks: list[Task]) -> str:
+        """What ResearchOS itself saw happen for these tasks: committed code, the tests it ran and the
+        experiment runs, with their real outcomes. Written by the platform, so a reviewer or the manager
+        can tell what was observed from what an agent says it did."""
+        lines = []
+        for t in tasks:
+            code = (t.output_data or {}).get("code") or {}
+            if code.get("branch"):
+                commit = f"commit {code['commit'][:10]}" if code.get("commit") else "no commit"
+                files = ", ".join(code.get("files") or []) or "no files"
+                lines.append(f"- {t.key}: code on branch {code['branch']} ({commit}): {files}")
+                if code.get("rejected"):
+                    lines.append(f"  - discarded by the code check: {', '.join(r['path'] for r in code['rejected'])}")
+                for x in code.get("tests") or []:
+                    detail = (
+                        f"exit code {x['exit_code']}" if x.get("exit_code") is not None else x.get("log_tail", "")[:200]
+                    )
+                    summary = _pytest_summary(x.get("log_tail") or "")
+                    lines.append(
+                        f"  - tests `{x['command']}` run by ResearchOS on that branch: {x['status']} ({detail})"
+                        + (f", {summary}" if summary else "")
+                    )
+            for j in s.scalars(select(Job).where(Job.task_id == t.id).order_by(Job.created_at)):
+                args = ", ".join(f"{k}={v}" for k, v in (j.args or {}).items())
+                outcome = j.status + (f", exit code {j.exit_code}" if j.exit_code is not None else "")
+                if j.duration_s is not None:
+                    outcome += f", {j.duration_s:.0f} s"
+                lines.append(f"- {t.key}: run {j.id} `{j.command}` ({args}) on {j.branch or 'HEAD'}: {outcome}")
+        if not lines:
+            return ""
+        return (
+            "\n\nObserved by ResearchOS (platform records, not agent claims; trust these over any agent's "
+            "statement about what was or was not run):\n" + "\n".join(lines)
+        )
+
+    def _review_sources(self, s: Session, wf: Workflow) -> tuple[dict[str, RepoView], Any]:
+        """What a reviewer may read: the attached repository ('' key) and each coding task's branch (by
+        task key), with the project's default repo.read permission. ({}, None) when reading is off."""
+        project = s.get(Project, wf.project_id)
+        allow = permissions.path_checker(None, permissions.ceiling(project.permissions), "repo.read")
+        repo = self.ctx.repo(s, wf.project_id)
+        if allow is None or repo is None:
+            return {}, None
+        sources: dict[str, RepoView] = {"": repo}
+        for t in self._current_tasks(s, wf):
+            code = (t.output_data or {}).get("code") or {}
+            if code.get("commit") and Path(code["worktree"]).is_dir():
+                sources[t.key] = RepoView(code["worktree"])
+        return sources, allow
+
+    def _review_read_offer(self, s: Session, wf: Workflow, tasks: list[Task]) -> str:
+        sources, allow = self._review_sources(s, wf)
+        if not sources:
+            return ""
+        branches = [k for k in sources if k]
+        where = (
+            f' Add "task": "<key>" to the args to read a coding task\'s branch ({", ".join(branches)}) instead '
+            "of the repository's committed HEAD."
+            if branches
+            else ""
+        )
+        repo = sources[""]
+        return (
+            f"\n\nYou may check claims against the code before your verdict: request up to {REVIEW_READ_ROUNDS} "
+            "round(s) of 'reads' (repo.read_file, repo.search, repo.list), up to 10 per round."
+            + where
+            + f" Folders of '{repo.name}':\n"
+            + prompts.untrusted(f"{repo.name}/", repo.folders(allow=allow))
+        )
+
+    def _review_read_round(
+        self, wf_id: str, reviewer_id: str, review: Any, visible: str, msg_id: str, n: int
+    ) -> dict[str, Any]:
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            agent = s.get(Agent, reviewer_id)
+            sources, allow = self._review_sources(s, wf)
+            calls = []
+            for r in review.reads[:10]:
+                args = dict(r.args or {})
+                key = str(args.pop("task", "") or "")
+                call: dict[str, Any] = {"tool": r.tool, "args": {**args, **({"task": key} if key else {})}}
+                try:
+                    if not sources:
+                        raise ToolDenied("Reviewers may not read the repository in this project.")
+                    if key not in sources:
+                        raise ToolDenied(f"No branch to read for task '{key}'.")
+                    call["result"] = run_repo_read(r.tool, args, agent.tools or [], sources[key], allow)
+                except ToolDenied as e:
+                    call["error"] = str(e)
+                calls.append(call)
+            msg = s.get(Message, msg_id)
+            if msg is not None:
+                msg.kind = "read_request"
+                msg.content = visible.strip() or "Checking the code."
+                self.ctx.emit(s, wf.project_id, "message.updated", serialize.message(msg))
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                agent.handle,
+                "repo.read",
+                f"Review read round {n}: {len(calls)} request(s)",
+                workflow_id=wf_id,
+            )
+            return {"round": n, "calls": calls, "notes": visible.strip()[:2000]}
+
+    @staticmethod
+    def _review_read_results(rounds: list[dict[str, Any]]) -> str:
+        sections = []
+        for r in rounds:
+            if r.get("notes"):
+                sections.append((f"### Round {r['round']}: your notes", r["notes"]))
+            for c in r["calls"]:
+                target = c["args"].get("path") or c["args"].get("query") or ""
+                where = f" on {c['args']['task']}'s branch" if c["args"].get("task") else ""
+                label = f"{c['tool']} {target}{where}"
+                body = c.get("result") if "result" in c else f"[refused: {c.get('error')}]"
+                sections.append((f"### Round {r['round']}: {label}", prompts.untrusted(label, body or "")))
+        left = REVIEW_READ_ROUNDS - len(rounds)
+        tail = (
+            f"\n\nYou may request {left} more read round(s), or give your verdict now."
+            if left > 0
+            else "\n\nNo read rounds left: give your verdict now and leave 'reads' empty."
+        )
+        return (
+            f"\n\nResults of your reads:{TRUNCATION_NOTE}\n" + fit_sections(sections, REPO_READS_CONTEXT_CHARS) + tail
+        )
 
     def _code_section(self, s: Session, wf: Workflow) -> str:
         """Written by the platform, not the model: where each task's code is and how to inspect it."""
@@ -967,9 +1117,10 @@ class PhasesMixin:
                 reviews = [("", legacy.content)] if legacy else []
             summaries = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in tasks)
             prompt = (
-                f"Goal: {wf.goal}\n\nTask results:\n{summaries}\n\nPeer review:\n"
+                f"Goal: {wf.goal}\n\nTask results:\n{summaries}{self._observed(s, tasks)}\n\nPeer review:\n"
                 f"{fit_sections(reviews or [('', '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
-                "Synthesise one recommendation for the human to approve."
+                "Synthesise one recommendation for the human to approve. Where a review says something was not "
+                "run or not verified, check it against the platform records above."
             )
             project_id, manager_id = wf.project_id, manager.id
             meta = {"goal": wf.goal}
@@ -1034,6 +1185,7 @@ class PhasesMixin:
                 f"Goal: {wf.goal}\n\nDecision approved by the human:\n{wf.decision_summary}\n\n"
                 "Task results:\n"
                 + "\n".join(f"- {o['title']} ({o['agent']}): {o['summary']}" for o in outputs)
+                + self._observed(s, tasks)
                 + "\n\nWrite the final structured research report in markdown."
             )
             meta = {"goal": wf.goal, "task_outputs": outputs, "decision": wf.decision_summary}

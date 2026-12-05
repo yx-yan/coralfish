@@ -81,7 +81,11 @@ tool_calls is optional. write_note creates a new draft file; write_file is for f
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
 Paths are relative to the project workspace. Use its folders: context/, literature/, data/, code/,
 experiments/, figures/, reports/, decisions/, and documents/ for formal documents (needs approval).""",
-    "review": """{"verdict": "accept"|"revise", "issues": [str]}""",
+    "review": """{"verdict": "accept"|"revise", "issues": [str],
+  "reads": [{"tool": "repo.read_file"|"repo.list", "args": {"path": str, "task": <optional task key>}}
+            | {"tool": "repo.search", "args": {"query": str, "path_glob": str, "task": <optional>}}]}
+reads is only for checking claims against the code when the prompt offers it: list what to read and
+stop; the platform runs the reads and asks you again. In your verdict, reads is empty.""",
     "synthesize": """{"title": str, "proposed_action": str, "reason": str, "alternatives": [str],
   "expected_outcome": str, "risk": str, "risk_level": "low"|"medium"|"high", "estimated_cost": str}""",
     "report": """{"summary": str}  (the report itself is the markdown above the JSON block)""",
@@ -262,6 +266,7 @@ class CodeTaskResult(TaskResult):
 class Review(BaseModel):
     verdict: str = "accept"
     issues: list[str] = Field(default_factory=list)
+    reads: list[ReadRequest] = Field(default_factory=list, max_length=10)
 
 
 class Proposal(BaseModel):

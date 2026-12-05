@@ -115,6 +115,20 @@ The canary token never appeared in any output. Every run reported `apiKeySource:
 `overageStatus: rejected` and `isUsingOverage: false`; together the seven runs used about 100k
 cached input tokens and 5k output tokens.
 
+**Full workflow, 2026-12-05** (`wf_bf1196564408`, thesis repository, every agent on Claude Code
+`sonnet`, `repo.write` delegated for `src/sg_ev_rl/rl/**` and `tests/**`, `tests.run` and the
+`ppo_smoke` experiment delegated): plan (2 tasks) → T1 coding: Claude Code added `build_summary()` to
+`train_ppo.py` and two unit tests, committed on `researchos/wf_bf1196564408-t1` → ResearchOS ran the
+test suite in the job sandbox: 92 passed → T2 asked for two runs (seeds 0 and 1, 4,096 timesteps) on
+T1's branch, which ran in about 15 s each → T2 reported the best validation cost per seed, matching
+each run's `summary.json` to the last digit and citing the job ids, and noticed that the "best" was
+the evaluation before training and that PPO ran a whole rollout (16,384 steps) → two reviews →
+proposal → approved → report. 8 calls, 70k input and 11k output tokens, 98 s of active time, no
+approval needed inside the ceiling. Two gaps it showed are fixed: reviewers and the manager now get the
+platform's own records of tests and runs ("Observed by ResearchOS"), because T2's reviewer said the
+tests were never run, and reviewers may read the repository and the coding branches, because T1's
+reviewer could not check code outside the diff.
+
 **What this means for ResearchOS:** Claude Code codes with file tools only and cannot run anything,
 so ResearchOS runs the task's test commands afterwards (`tests.run`, the job sandbox) and the reviewer
 sees the result. Its process is not wrapped in an OS sandbox: confinement comes from `--restricted`,
