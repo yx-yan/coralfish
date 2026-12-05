@@ -12,8 +12,21 @@ export function titleFor(count: number, base: string): string {
   return count > 0 ? `(${count}) ${base}` : base;
 }
 
-const KEY = "researchos.notify";
+const KEY = "coralfish.notify";
+// Legacy localStorage key before the rename to Coralfish; read once and moved.
+const LEGACY_KEY = "researchos.notify";
 const supported = () => typeof window !== "undefined" && "Notification" in window;
+
+export function readNotifyPref(storage: Storage = localStorage): string | null {
+  const current = storage.getItem(KEY);
+  if (current !== null) return current;
+  const legacy = storage.getItem(LEGACY_KEY);
+  if (legacy !== null) {
+    storage.setItem(KEY, legacy);
+    storage.removeItem(LEGACY_KEY);
+  }
+  return legacy;
+}
 
 export type DesktopAlerts = {
   supported: boolean;
@@ -25,7 +38,7 @@ export type DesktopAlerts = {
 /** Desktop alerts are opt-in: the browser's permission and the user's own switch. */
 export function useDesktopAlerts(): DesktopAlerts {
   const [on, setOn] = useState(
-    () => supported() && Notification.permission === "granted" && localStorage.getItem(KEY) === "on",
+    () => supported() && Notification.permission === "granted" && readNotifyPref() === "on",
   );
   const blocked = supported() && Notification.permission === "denied";
   const toggle = async () => {
@@ -49,7 +62,7 @@ export function useDesktopAlerts(): DesktopAlerts {
 /** Puts the count in the tab title, and raises a desktop alert when it grows while the tab is hidden. */
 export function useAttention(approvals: number, manual: number, alerts: boolean) {
   const base = useRef(
-    typeof document !== "undefined" ? document.title.replace(/^\(\d+\) /, "") : "ResearchOS",
+    typeof document !== "undefined" ? document.title.replace(/^\(\d+\) /, "") : "Coralfish",
   );
   const prev = useRef<number | null>(null);
   const count = approvals + manual;
@@ -58,9 +71,9 @@ export function useAttention(approvals: number, manual: number, alerts: boolean)
     const before = prev.current;
     prev.current = count;
     if (before === null || count <= before || !alerts || !supported() || !document.hidden) return;
-    new Notification("ResearchOS", {
+    new Notification("Coralfish", {
       body: attentionSummary(approvals, manual),
-      tag: "researchos-attention",
+      tag: "coralfish-attention",
     });
   }, [count, approvals, manual, alerts]);
 }

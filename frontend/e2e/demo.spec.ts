@@ -60,7 +60,7 @@ test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page, 
   await expect(page.getByTestId("stat-tokens")).toContainText("unavailable");
   await shoot(page, "dashboard");
   await page.getByRole("button", { name: "save to Files" }).first().click();
-  await expect(page.getByRole("link", { name: /saved to exports\/researchos-/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /saved to exports\/coralfish-/ })).toBeVisible();
 
   await page.getByRole("link", { name: "Files" }).click();
   await page.getByRole("button", { name: /problem_formulation\.md/ }).click();

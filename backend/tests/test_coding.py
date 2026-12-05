@@ -44,10 +44,10 @@ def test_coding_argv_confines_reads_writes_and_network():
     joined = " ".join(argv)
     assert "--sandbox" not in argv  # it would replace the permission profile
     assert argv[argv.index("-C") + 1] == "/data/wt/t1"
-    assert 'default_permissions="researchos"' in argv and 'approval_policy="never"' in argv
+    assert 'default_permissions="coralfish"' in argv and 'approval_policy="never"' in argv
     assert '":root"="deny"' in joined and '"/opt/env"="read"' in joined and '"/data/wt/t1.tmp"="write"' in joined
     assert '":tmpdir"="deny"' in joined and '":slash_tmp"="deny"' in joined
-    assert "permissions.researchos.network={enabled=false}" in argv
+    assert "permissions.coralfish.network={enabled=false}" in argv
     assert 'shell_environment_policy.inherit="none"' in argv
     assert 'PYTHONPATH="/data/wt/t1/src"' in joined and 'HOME="/data/wt/t1.tmp"' in joined
     # A text task keeps the read-only sandbox in an empty folder.
@@ -58,7 +58,7 @@ def test_coding_argv_confines_reads_writes_and_network():
 
 
 def test_worktree_check_keeps_allowed_changes_and_discards_the_rest(repo_dir: Path, tmp_path: Path):
-    info = worktree.create(repo_dir, tmp_path / "wts", "researchos/wf-1-t1")
+    info = worktree.create(repo_dir, tmp_path / "wts", "coralfish/wf-1-t1")
     wt = Path(info["worktree"])
     (wt / "src" / "pkg" / "model.py").write_text("def reward(x):\n    return x\n")
     (wt / "src" / "pkg" / "new.py").write_text("NEW = 1\n")
@@ -73,14 +73,14 @@ def test_worktree_check_keeps_allowed_changes_and_discards_the_rest(repo_dir: Pa
     assert (wt / "README.md").read_text() == "# Thesis repo\n\nPPO versus MPC.\n"  # restored
     assert not (wt / "src" / "pkg" / "link.py").exists()
     assert git(wt, "status", "--porcelain") == ""
-    assert git(repo_dir, "log", "--format=%an %s", "-1", "researchos/wf-1-t1") == "ResearchOS test commit\n"
+    assert git(repo_dir, "log", "--format=%an %s", "-1", "coralfish/wf-1-t1") == "Coralfish test commit\n"
     # The owner's working copy and branch are untouched.
     assert (repo_dir / "src" / "pkg" / "model.py").read_text().endswith("# SIGN CHECK\n")
     assert git(repo_dir, "rev-parse", "--abbrev-ref", "HEAD").strip() in ("master", "main")
     stat, text = worktree.diff(wt, info["base"])
     assert "src/pkg/model.py" in stat and "+    return x" in text
     # Reused when the task resumes.
-    assert worktree.create(repo_dir, tmp_path / "wts", "researchos/wf-1-t1")["worktree"] == str(wt)
+    assert worktree.create(repo_dir, tmp_path / "wts", "coralfish/wf-1-t1")["worktree"] == str(wt)
 
 
 def test_commits_never_run_repository_hooks(repo_dir: Path, tmp_path: Path):
@@ -90,7 +90,7 @@ def test_commits_never_run_repository_hooks(repo_dir: Path, tmp_path: Path):
     (hooks / "pre-commit").write_text(f"#!/bin/sh\ntouch {marker}\n")
     (hooks / "pre-commit").chmod(0o755)
     git(repo_dir, "config", "core.hooksPath", ".githooks")
-    info = worktree.create(repo_dir, tmp_path / "wts", "researchos/wf-2-t1")
+    info = worktree.create(repo_dir, tmp_path / "wts", "coralfish/wf-2-t1")
     wt = Path(info["worktree"])
     (wt / "src" / "pkg" / "model.py").write_text("x = 1\n")
     assert worktree.check_and_commit(wt, lambda p: True, "no hooks")["commit"]
@@ -165,7 +165,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
     from app.models import Task
 
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -189,7 +189,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
         coding_runs = [r for r in runs if "-C" in r["argv"]]
         assert len(coding_runs) == 1 and coding_runs[0]["cwd"] == str(wt)
         argv = coding_runs[0]["argv"]
-        assert "--sandbox" not in argv and 'default_permissions="researchos"' in argv
+        assert "--sandbox" not in argv and 'default_permissions="coralfish"' in argv
         assert sys.executable not in " ".join(argv)  # the prefix is granted, not the binary path
         assert "Edit only files matching: src/**" in coding_runs[0]["prompt"]
         # Coding rules, not the text-task rule that only allows proposing tool calls.
@@ -205,7 +205,7 @@ async def test_a_coding_task_commits_its_change_on_a_branch(tmp_path, repo_dir, 
         await h.idle()
         wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
         report = h.ctx.workspace(pid).read_text(wf["report_path"])[0]
-        assert "## Code changes (added by ResearchOS)" in report and code["branch"] in report
+        assert "## Code changes (added by Coralfish)" in report and code["branch"] in report
 
 
 async def test_a_change_outside_the_grant_is_discarded_and_fails_the_task(tmp_path, repo_dir, codex, monkeypatch):
@@ -215,7 +215,7 @@ async def test_a_change_outside_the_grant_is_discarded_and_fails_the_task(tmp_pa
 
     edits = {"src/pkg/model.py": "def reward(x):\n    return x\n", "README.md": "pwned\n"}
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps(edits))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -252,7 +252,7 @@ async def test_coding_needs_codex_otherwise_the_task_only_describes_changes(h: H
 
 async def test_a_coding_task_that_changes_nothing_fails(tmp_path, repo_dir, codex, monkeypatch):
     monkeypatch.setenv("FAKE_CODEX_EDITS", "{}")
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -287,7 +287,7 @@ def test_claude_coding_argv_is_restricted_to_file_tools():
     assert argv[argv.index("--tools") + 1] == "" and "--restricted" not in argv
 
 
-async def test_a_claude_code_coding_task_commits_and_researchos_runs_its_tests(tmp_path, repo_dir, codex, monkeypatch):
+async def test_a_claude_code_coding_task_commits_and_coralfish_runs_its_tests(tmp_path, repo_dir, codex, monkeypatch):
     from sqlalchemy import select
 
     from app.models import Task
@@ -349,7 +349,7 @@ async def test_a_claude_code_coding_task_commits_and_researchos_runs_its_tests(t
 
 async def test_branches_diff_and_removal(tmp_path, repo_dir, codex, monkeypatch):
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -367,7 +367,7 @@ async def test_branches_diff_and_removal(tmp_path, repo_dir, codex, monkeypatch)
         r = await h.post(f"/api/projects/{pid}/tasks/{b['task_id']}/branch/remove", {}, 200)
         assert len(r.json()["removed"]) == 2
         assert git(repo_dir, "branch", "--list", b["branch"]).strip() == ""
-        assert "researchos" not in git(repo_dir, "worktree", "list")
+        assert "coralfish" not in git(repo_dir, "worktree", "list")
         [b] = await h.get(f"/api/projects/{pid}/branches")
         assert b["removed"] and not b["present"]
         assert (repo_dir / "src" / "pkg" / "model.py").read_text().endswith("# SIGN CHECK\n")  # owner's copy intact

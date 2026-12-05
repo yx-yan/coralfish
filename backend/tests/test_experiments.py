@@ -102,7 +102,7 @@ def test_environment_assignments_are_human_set_and_may_use_only_out(tmp_path: Pa
     assert env == {"SG_RUNS_ROOT": str(tmp_path / "o"), "MODE": "fast"}
     assert cmd == ["/env/python", "-m", "train", "--seed", "1"]
     for bad in (
-        "PATH=/tmp {python} x",  # set by ResearchOS
+        "PATH=/tmp {python} x",  # set by Coralfish
         "DYLD_INSERT_LIBRARIES=/x.dylib {python} x",
         "PYTHONPATH={out} {python} x",
         "SEED={seed:int} {python} x",  # agents never set the environment
@@ -416,7 +416,7 @@ async def test_cancelling_a_running_job_stops_it_and_the_task_continues(tmp_path
     def run(spec, cancel=None):
         started.append(spec)
         assert cancel is not None and cancel.wait(10)  # the worker thread waits like a real job
-        return jobs.JobResult("cancelled", -9, 0.5, 10.0, "[ResearchOS: cancelled by the human]", "")
+        return jobs.JobResult("cancelled", -9, 0.5, 10.0, "[Coralfish: cancelled by the human]", "")
 
     monkeypatch.setattr(jobs, "available", lambda: (True, ""))
     monkeypatch.setattr(jobs, "run", run)

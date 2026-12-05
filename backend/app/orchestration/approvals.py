@@ -17,7 +17,7 @@ from app.tools import ToolDenied
 if TYPE_CHECKING:
     from app.services.context import AppContext
 
-log = logging.getLogger("researchos.engine")
+log = logging.getLogger("coralfish.engine")
 
 
 class ApprovalsMixin:

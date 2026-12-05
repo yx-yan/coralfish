@@ -1,19 +1,19 @@
-// ResearchOS for macOS: a window around the local ResearchOS server.
+// Coralfish for macOS: a window around the local Coralfish server.
 //
-// On launch it reuses a ResearchOS server already listening on 127.0.0.1 (for example scripts/dev.sh),
+// On launch it reuses a Coralfish server already listening on 127.0.0.1 (for example scripts/dev.sh),
 // or starts one from the repository it was built from, through a login shell so the vendor CLIs
 // (claude, codex, agy) are on PATH. The server only listens on loopback. Quitting stops the server
-// this app started, never one it found running. Server output: ~/Library/Logs/ResearchOS/server.log.
+// this app started, never one it found running. Server output: ~/Library/Logs/Coralfish/server.log.
 
 import Cocoa
 import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
-    let root: String = Bundle.main.object(forInfoDictionaryKey: "ResearchOSRoot") as? String ?? ""
-    let port: Int = Bundle.main.object(forInfoDictionaryKey: "ResearchOSPort") as? Int ?? 8000
+    let root: String = Bundle.main.object(forInfoDictionaryKey: "CoralfishRoot") as? String ?? ""
+    let port: Int = Bundle.main.object(forInfoDictionaryKey: "CoralfishPort") as? Int ?? 8000
     var base: URL { URL(string: "http://127.0.0.1:\(port)/")! }
     let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/ResearchOS/server.log")
+        .appendingPathComponent("Library/Logs/Coralfish/server.log")
 
     var window: NSWindow!
     var web: WKWebView!
@@ -38,22 +38,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
-        window.title = "ResearchOS"
+        window.title = "Coralfish"
         window.contentView = web
-        window.setFrameAutosaveName("ResearchOSMain")
-        if !window.setFrameUsingName("ResearchOSMain") { window.center() }
+        window.setFrameAutosaveName("CoralfishMain")
+        if !window.setFrameUsingName("CoralfishMain") { window.center() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
         // The page title carries the number of approvals and manual prompts waiting: "(2) ...".
         titleObservation = web.observe(\.title, options: [.new]) { [weak self] view, _ in
             guard let self, let title = view.title, !title.isEmpty else { return }
-            self.window.title = title.replacingOccurrences(of: "YanX ResearchOS", with: "ResearchOS")
+            self.window.title = title
             let count = title.hasPrefix("(") ? String(title.dropFirst().prefix { $0.isNumber }) : ""
             NSApp.dockTile.badgeLabel = count.isEmpty ? nil : count
         }
 
-        status("Starting ResearchOS…", detail: "Looking for a running server on 127.0.0.1:\(port).")
+        status("Starting Coralfish…", detail: "Looking for a running server on 127.0.0.1:\(port).")
         healthy { [weak self] ok in
             guard let self else { return }
             if ok { _ = self.web.load(URLRequest(url: self.base)) } else { self.startServer() }
@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let python = "\(root)/backend/.venv/bin/python"
         guard fm.isExecutableFile(atPath: python) else {
             return fail("The backend is not set up.",
-                        detail: "Expected \(python). Run scripts/setup.sh in \(root), then open ResearchOS again.")
+                        detail: "Expected \(python). Run scripts/setup.sh in \(root), then open Coralfish again.")
         }
         guard fm.fileExists(atPath: "\(root)/frontend/dist/index.html") else {
             return fail("The interface is not built.",
@@ -100,17 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return fail("Cannot write the server log.", detail: logURL.path)
         }
         log.seekToEndOfFile()
-        log.write("\n=== ResearchOS.app started the server at \(Date()) ===\n".data(using: .utf8)!)
+        log.write("\n=== Coralfish.app started the server at \(Date()) ===\n".data(using: .utf8)!)
 
-        status("Starting ResearchOS…", detail: "Starting the local server from \(root).")
+        status("Starting Coralfish…", detail: "Starting the local server from \(root).")
         let p = Process()
         // A login shell gives the server the PATH of a terminal, so the vendor CLIs are found.
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-lc", "cd \"$RESEARCHOS_APP_ROOT/backend\" && exec .venv/bin/python -m app"]
+        p.arguments = ["-lc", "cd \"$CORALFISH_APP_ROOT/backend\" && exec .venv/bin/python -m app"]
         var env = ProcessInfo.processInfo.environment
-        env["RESEARCHOS_APP_ROOT"] = root
-        env["RESEARCHOS_PORT"] = String(port)
-        env["RESEARCHOS_HOST"] = "127.0.0.1"
+        env["CORALFISH_APP_ROOT"] = root
+        env["CORALFISH_PORT"] = String(port)
+        env["CORALFISH_HOST"] = "127.0.0.1"
         p.environment = env
         p.standardOutput = log
         p.standardError = log
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             DispatchQueue.main.async {
                 guard let self, self.server === proc, !self.quitting else { return }
                 self.server = nil
-                self.fail("The ResearchOS server stopped (exit \(proc.terminationStatus)).",
+                self.fail("The Coralfish server stopped (exit \(proc.terminationStatus)).",
                           detail: "Reopen the app to start it again. Details: \(self.logURL.path)")
             }
         }
@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func fail(_ title: String, detail: String) { status(title, detail: detail, error: true) }
 
-    // MARK: navigation: keep the app on ResearchOS, everything else in the default browser
+    // MARK: navigation: keep the app on Coralfish, everything else in the default browser
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -197,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
         if server == nil || server?.isRunning == false {
-            fail("Cannot reach ResearchOS.", detail: "\(error.localizedDescription) Reopen the app to start it again.")
+            fail("Cannot reach Coralfish.", detail: "\(error.localizedDescription) Reopen the app to start it again.")
         }
     }
 
@@ -233,7 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        alert("ResearchOS", message)
+        alert("Coralfish", message)
         completionHandler()
     }
 
@@ -305,13 +305,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             i.keyEquivalentModifierMask = mods
             return i
         }
-        submenu("ResearchOS", [
-            entry("About ResearchOS", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+        submenu("Coralfish", [
+            entry("About Coralfish", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             .separator(),
-            entry("Hide ResearchOS", #selector(NSApplication.hide(_:)), "h"),
+            entry("Hide Coralfish", #selector(NSApplication.hide(_:)), "h"),
             entry("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             .separator(),
-            entry("Quit ResearchOS", #selector(NSApplication.terminate(_:)), "q"),
+            entry("Quit Coralfish", #selector(NSApplication.terminate(_:)), "q"),
         ])
         // Without an Edit menu, Cmd+C / Cmd+V do nothing in a web view.
         submenu("Edit", [

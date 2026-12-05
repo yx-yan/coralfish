@@ -7,11 +7,11 @@ coding agent, and is kept as the single source of truth so the two files cannot 
 
 Claude-specific notes:
 
-- ResearchOS itself drives Claude Code: `backend/app/gateway/claude_code.py` runs
+- Coralfish itself drives Claude Code: `backend/app/gateway/claude_code.py` runs
   `claude -p --output-format stream-json` under the user's own claude.ai login (ADR 0007,
   `docs/provider-compatibility.md`). Keep it on the unmodified binary, never use `--bare` (it bills
   through `ANTHROPIC_API_KEY`), never read or copy Claude credentials, and keep `--tools ""` and
-  `--safe-mode` so ResearchOS's own approval gate stays the only way to write files. The one exception
+  `--safe-mode` so Coralfish's own approval gate stays the only way to write files. The one exception
   is a coding task with a `repo.write` grant (ADR 0008 step 5): `claude_code.coding_args` runs it in the
   task's worktree with `--restricted --tools Read,Edit,Write,Glob,Grep --permission-mode acceptEdits
   --permission-prompts none`, which real tests showed confines it to the worktree. Never add Bash,

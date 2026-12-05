@@ -104,7 +104,7 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
         )}
         {b.tests.length > 0 && (
           <p className="flex flex-wrap items-center gap-2 text-xs">
-            Tests run by ResearchOS:
+            Tests run by Coralfish:
             {b.tests.map((x) => (
               <Badge key={x.command} tone={x.status === "succeeded" ? "emerald" : "red"}>
                 {x.command}: {humanize(x.status)}
@@ -166,7 +166,7 @@ export function CodePage() {
     <div className="flex h-full flex-col overflow-y-auto">
       <PageHeader
         title="Code & runs"
-        description="Branches written by coding agents, and every test or experiment run. ResearchOS never merges: you do, with git."
+        description="Branches written by coding agents, and every test or experiment run. Coralfish never merges: you do, with git."
       />
       <div className="space-y-6 p-4 sm:p-6">
         <Section title="Branches">

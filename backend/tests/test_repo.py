@@ -38,7 +38,7 @@ def make_repo(root: Path, outside: Path) -> Path:
 
 @pytest.fixture
 def repo_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # Outside `tmp_path`, which the test harness uses as the ResearchOS data folder.
+    # Outside `tmp_path`, which the test harness uses as the Coralfish data folder.
     base = tmp_path_factory.mktemp("repos")
     return make_repo(base / "thesis", base / "outside")
 

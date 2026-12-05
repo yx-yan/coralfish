@@ -119,7 +119,7 @@ class ProviderRegistry:
         if mode == "live":
             if not self.settings.allow_paid_api:
                 raise ProviderError(
-                    "Paid API mode is turned off (RESEARCHOS_ALLOW_PAID_API=false). "
+                    "Paid API mode is turned off (CORALFISH_ALLOW_PAID_API=false). "
                     "Use Subscription or Manual Chat mode.",
                     retryable=False,
                 )

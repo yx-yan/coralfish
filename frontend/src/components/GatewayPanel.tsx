@@ -96,7 +96,7 @@ function AdapterRow({ a }: { a: GatewayAdapter }) {
               checked={a.extra_usage_acknowledged}
               onChange={(e) => ack.mutate(e.target.checked)}
             />
-            I checked my plan: extra (paid) usage is off, or I accept that it is on. ResearchOS still stops as
+            I checked my plan: extra (paid) usage is off, or I accept that it is on. Coralfish still stops as
             soon as extra usage is in use.
           </label>
         )}
@@ -134,7 +134,7 @@ export function GatewayPanel() {
           </ul>
           <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
             Sign in with each vendor's own CLI (<code>claude</code>, <code>codex login</code>,{" "}
-            <code>agy</code>). ResearchOS never reads, stores or forwards credentials. Deployment:{" "}
+            <code>agy</code>). Coralfish never reads, stores or forwards credentials. Deployment:{" "}
             {data.deployment}. Running CLI processes: {data.sessions.active.length}.
           </p>
         </>

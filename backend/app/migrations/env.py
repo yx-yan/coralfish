@@ -1,5 +1,5 @@
-"""Alembic environment. ResearchOS runs migrations itself at startup (app/migrate.py), passing its own
-connection; `alembic` on the command line (backend/alembic.ini) uses RESEARCHOS_DATA_DIR's database."""
+"""Alembic environment. Coralfish runs migrations itself at startup (app/migrate.py), passing its own
+connection; `alembic` on the command line (backend/alembic.ini) uses CORALFISH_DATA_DIR's database."""
 
 from __future__ import annotations
 

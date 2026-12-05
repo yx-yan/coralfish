@@ -9,7 +9,7 @@ file; what a card shows always comes from that row or file.
   related card. Cards the human removed are listed in `hidden` and never come back.
 - The human moves cards and boards through `replace` with the version they last read.
 - Agents never write the layout: no tool reaches this module, and `Workspace` refuses `canvas.json`.
-- Writes are atomic. The last valid canvas is kept in `.researchos/canvas.last.json`; while a hand
+- Writes are atomic. The last valid canvas is kept in `.coralfish/canvas.last.json`; while a hand
   edit leaves `canvas.json` invalid, readers get that copy and nothing overwrites the file.
 """
 
@@ -27,16 +27,19 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from app.models import Agent, Approval, Job, Project, Task, Workflow
+from app.services.projects import LEGACY_MARKER_DIR, MARKER_DIR, adopt_marker_dir
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from app.services.context import AppContext
 
-log = logging.getLogger("researchos.canvas")
+log = logging.getLogger("coralfish.canvas")
 
 FILE = "canvas.json"
-LAST_GOOD = ".researchos/canvas.last.json"
+LAST_GOOD = f"{MARKER_DIR}/canvas.last.json"
+# Legacy last-good canvas path before the rename to Coralfish.
+LEGACY_LAST_GOOD = f"{LEGACY_MARKER_DIR}/canvas.last.json"
 KINDS = ("goal", "task", "file", "paper", "note", "code", "run", "approval", "board", "sticky")
 MAX_CARDS = 2000
 MAX_COORD = 1_000_000
@@ -135,24 +138,31 @@ def _atomic(path: Path, text: str) -> None:
 
 
 def load(folder: Path, title: str = "Study") -> Loaded:
+    adopt_marker_dir(folder)
     path = folder / FILE
     if path.is_symlink():
-        raise CanvasError("canvas.json is a symbolic link; ResearchOS will not use it.", 409)
+        raise CanvasError("canvas.json is a symbolic link; Coralfish will not use it.", 409)
     if not path.exists():
         return Loaded(empty(title), "none")
     raw = path.read_bytes()
     try:
         return Loaded(validate(json.loads(raw.decode("utf-8"))), _version(raw))
     except (ValueError, CanvasError) as e:
-        last = folder / LAST_GOOD
-        try:
-            good = validate(json.loads(last.read_text(encoding="utf-8"))) if last.is_file() else empty(title)
-        except (ValueError, CanvasError):
-            good = empty(title)
+        good = empty(title)
+        for rel in (LAST_GOOD, LEGACY_LAST_GOOD):
+            last = folder / rel
+            if not last.is_file():
+                continue
+            try:
+                good = validate(json.loads(last.read_text(encoding="utf-8")))
+                break
+            except (ValueError, CanvasError):
+                continue
         return Loaded(good, _version(raw), error=f"canvas.json is not valid ({e}); showing the last valid canvas.")
 
 
 def save(folder: Path, canvas: dict[str, Any]) -> str:
+    adopt_marker_dir(folder)
     text = json.dumps(canvas, indent=2) + "\n"
     _atomic(folder / FILE, text)
     _atomic(folder / LAST_GOOD, text)

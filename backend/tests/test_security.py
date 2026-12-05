@@ -131,7 +131,7 @@ async def test_projects_are_isolated(h: Harness):
     assert await h.get(f"/api/projects/{pid_b}/approvals") == []
     assert await h.get(f"/api/projects/{pid_b}/memory") == []
     assert not [m for m in await h.get(f"/api/projects/{pid_b}/messages") if m["author_type"] != "system"]
-    # A new project folder holds only what ResearchOS writes at creation (ADR 0009).
+    # A new project folder holds only what Coralfish writes at creation (ADR 0009).
     files = [f["path"] for f in await h.get(f"/api/projects/{pid_b}/files") if f["type"] == "file"]
     assert sorted(files) == ["README.md", "canvas.json"]
     r = await h.client.get(f"/api/projects/{pid_b}/tasks/{req['task_id']}")
@@ -152,8 +152,8 @@ async def test_api_keys_never_leave_the_backend(tmp_path, caplog):
         assert next(p for p in settings.json()["providers"] if p["id"] == "openai")["configured"] is True
         for url in (f"/api/projects/{pid}", f"/api/projects/{pid}/agents", f"/api/projects/{pid}/dashboard"):
             assert secret not in (await h.client.get(url)).text
-        with caplog.at_level(logging.INFO, logger="researchos"):
-            logging.getLogger("researchos").info("calling provider with key %s", secret)
+        with caplog.at_level(logging.INFO, logger="coralfish"):
+            logging.getLogger("coralfish").info("calling provider with key %s", secret)
         assert secret not in caplog.text and "[REDACTED]" in caplog.text
 
 
@@ -180,7 +180,7 @@ async def test_paid_api_mode_is_off_by_default(h: Harness):
 
 
 async def test_paid_api_mode_needs_opt_in_consent_and_fails_safely_without_keys(tmp_path):
-    async with Harness(tmp_path, RESEARCHOS_ALLOW_PAID_API="true") as h:
+    async with Harness(tmp_path, CORALFISH_ALLOW_PAID_API="true") as h:
         pid = await h.project_id()
         r = await h.client.patch(f"/api/projects/{pid}", json={"mode": "live"})
         assert r.status_code == 400 and "cloud" in r.json()["detail"]

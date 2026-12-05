@@ -4,7 +4,7 @@ An adapter is *enabled* only when every check passes:
 
 1. the CLI is installed and answers `--version`;
 2. the vendor's compliance verdict for this deployment is "allowed" (compliance.py);
-3. the deployment is personal (loopback only, RESEARCHOS_DEPLOYMENT=personal);
+3. the deployment is personal (loopback only, CORALFISH_DEPLOYMENT=personal);
 4. the CLI reports a subscription login (an API-key login would bill per token);
 5. a real minimal probe passed on this machine (`probe()`, started by a human);
 6. extra (paid) usage is known to be off, or the human confirmed it may stay on.
@@ -35,7 +35,7 @@ from app.gateway.gemini_cli import GeminiCLIAdapter
 from app.gateway.process import ProcessError, run_capture
 from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderError
 
-log = logging.getLogger("researchos.gateway")
+log = logging.getLogger("coralfish.gateway")
 
 DETECT_TTL_S = 60.0
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -217,7 +217,7 @@ class AgentGateway:
             )
         return (
             f"Extra usage status is {q.get('overageStatus')!r}. Turn extra usage off with the vendor, or confirm "
-            "in Settings that ResearchOS may run while it is on (it still stops when extra usage is used)."
+            "in Settings that Coralfish may run while it is on (it still stops when extra usage is used)."
         )
 
     def extra_usage_acknowledged(self, adapter_id: str) -> bool:

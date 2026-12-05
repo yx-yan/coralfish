@@ -31,7 +31,7 @@ def test_a_restart_changes_nothing_and_makes_no_backup(tmp_path: Path):
 
 
 def legacy_database(path: Path) -> None:
-    """A database as ResearchOS made it before migrations: tables from create_all, no version table,
+    """A database as Coralfish made it before migrations: tables from create_all, no version table,
     and missing what was added later (here the repository columns and the jobs table)."""
     engine = create_engine(f"sqlite:///{path}")
     Base.metadata.create_all(engine)
@@ -51,7 +51,7 @@ def legacy_database(path: Path) -> None:
 async def test_a_database_from_before_migrations_is_adopted_with_a_backup(tmp_path: Path):
     data = tmp_path / "data"
     data.mkdir()
-    legacy_database(data / "researchos.db")
+    legacy_database(data / "coralfish.db")
     async with Harness(data) as h:
         db = h.ctx.settings.db_path
         assert migrate.current(h.ctx.db.engine) == migrate.head()
@@ -63,14 +63,14 @@ async def test_a_database_from_before_migrations_is_adopted_with_a_backup(tmp_pa
         assert projects["prj_old"]["name"] == "Old thesis"  # the data survived
         assert projects["prj_old"]["permissions"]["repo.read"]["level"] == "delegate"
         assert (await h.get("/api/projects/prj_old/jobs")) == []
-    [copy] = list((data / "backups").glob("researchos-*-before-migrations.db"))
+    [copy] = list((data / "backups").glob("coralfish-*-before-migrations.db"))
     old = sqlite3.connect(copy)
     assert old.execute("SELECT name FROM projects WHERE id='prj_old'").fetchone() == ("Old thesis",)
     assert "jobs" not in {r[0] for r in old.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
 def test_only_the_latest_backups_are_kept(tmp_path: Path, monkeypatch):
-    path = tmp_path / "researchos.db"
+    path = tmp_path / "coralfish.db"
     Database(path).migrate(path)
     stamps = iter(f"2026120{i}T000000Z" for i in range(1, 8))
 
@@ -88,7 +88,7 @@ def test_only_the_latest_backups_are_kept(tmp_path: Path, monkeypatch):
     for _ in range(7):
         migrate.backup(path, "0001")
     kept = sorted(p.name for p in (tmp_path / "backups").iterdir())
-    assert len(kept) == migrate.KEEP_BACKUPS and kept[0].startswith("researchos-20261203")
+    assert len(kept) == migrate.KEEP_BACKUPS and kept[0].startswith("coralfish-20261203")
 
 
 async def test_rebuilding_a_parent_table_never_cascades_to_its_children(tmp_path: Path):

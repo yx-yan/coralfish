@@ -14,17 +14,17 @@ from app.main import create_app
 
 def make_settings(data_dir: Path, **extra: str) -> Settings:
     env = {
-        "RESEARCHOS_DATA_DIR": str(data_dir),
-        # Never the owner's ~/ResearchOS; a sibling of the data folder (project folders may not be inside it).
-        "RESEARCHOS_PROJECTS_DIR": str(data_dir.parent / f"{data_dir.name}-projects"),
-        "RESEARCHOS_MOCK_DELAY_MS": "0",
-        "RESEARCHOS_RETRY_BACKOFF_S": "0",
-        "RESEARCHOS_FRONTEND_DIST": str(data_dir / "no-frontend"),
+        "CORALFISH_DATA_DIR": str(data_dir),
+        # Never the owner's ~/Coralfish; a sibling of the data folder (project folders may not be inside it).
+        "CORALFISH_PROJECTS_DIR": str(data_dir.parent / f"{data_dir.name}-projects"),
+        "CORALFISH_MOCK_DELAY_MS": "0",
+        "CORALFISH_RETRY_BACKOFF_S": "0",
+        "CORALFISH_FRONTEND_DIST": str(data_dir / "no-frontend"),
         # Tests never start a real vendor CLI: every CLI path points nowhere unless a test overrides it.
-        "RESEARCHOS_CLAUDE_BIN": str(data_dir / "no-cli" / "claude"),
-        "RESEARCHOS_CODEX_BIN": str(data_dir / "no-cli" / "codex"),
-        "RESEARCHOS_GEMINI_BIN": str(data_dir / "no-cli" / "gemini"),
-        "RESEARCHOS_ANTIGRAVITY_BIN": str(data_dir / "no-cli" / "agy"),
+        "CORALFISH_CLAUDE_BIN": str(data_dir / "no-cli" / "claude"),
+        "CORALFISH_CODEX_BIN": str(data_dir / "no-cli" / "codex"),
+        "CORALFISH_GEMINI_BIN": str(data_dir / "no-cli" / "gemini"),
+        "CORALFISH_ANTIGRAVITY_BIN": str(data_dir / "no-cli" / "agy"),
         **extra,
     }
     return Settings(_env_file=None, **env)

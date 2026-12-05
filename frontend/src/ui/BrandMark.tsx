@@ -1,4 +1,4 @@
-/** The ResearchOS mark: four agent pieces. */
+/** The Coralfish mark: four agent pieces. */
 export function BrandMark({ size = 22 }: { size?: number }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">

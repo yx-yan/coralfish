@@ -28,10 +28,10 @@ WORKSPACE_DIRS = (
 )
 # Formal documents (e.g. thesis chapters). Agent writes here always need human approval.
 PROTECTED_DIRS = frozenset({"documents"})
-# Owned by ResearchOS itself (ADR 0009): the canvas layout and the project marker. Nothing that goes
+# Owned by Coralfish itself (ADR 0009): the canvas layout and the project marker. Nothing that goes
 # through the workspace (agents, uploads) may write or delete them. Compared case-insensitively
-# because macOS file systems usually are.
-RESERVED_NAMES = frozenset({"canvas.json", ".researchos"})
+# because macOS file systems usually are. `.researchos` stays reserved as the legacy marker name.
+RESERVED_NAMES = frozenset({"canvas.json", ".coralfish", ".researchos"})
 TEXT_SUFFIXES = frozenset(
     {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
 )
@@ -98,7 +98,7 @@ class Workspace:
 
     def _check_not_reserved(self, path: Path) -> None:
         if path != self.root and self.rel(path).split("/")[0].lower() in RESERVED_NAMES:
-            raise WorkspaceError(f"'{self.rel(path)}' is managed by ResearchOS and cannot be changed here.", 403)
+            raise WorkspaceError(f"'{self.rel(path)}' is managed by Coralfish and cannot be changed here.", 403)
 
     # -------------------------------------------------------------------------------------------
     def list(self) -> list[FileEntry]:

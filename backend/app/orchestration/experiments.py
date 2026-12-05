@@ -34,7 +34,7 @@ from app.services.worktree import WorktreeError
 if TYPE_CHECKING:
     from app.services.context import AppContext
 
-log = logging.getLogger("researchos.jobs")
+log = logging.getLogger("coralfish.jobs")
 
 EXPERIMENT_ROUNDS = 3
 EXPERIMENT_CONTEXT_CHARS = 30_000

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attentionSummary, titleFor } from "./attention";
+import { attentionSummary, readNotifyPref, titleFor } from "./attention";
 
 describe("attention", () => {
   it("summarises what waits for the human", () => {
@@ -8,7 +8,14 @@ describe("attention", () => {
     expect(attentionSummary(2, 1)).toBe("2 approvals and 1 manual prompt waiting for you");
   });
   it("puts the count in the tab title only when something waits", () => {
-    expect(titleFor(0, "ResearchOS")).toBe("ResearchOS");
-    expect(titleFor(3, "ResearchOS")).toBe("(3) ResearchOS");
+    expect(titleFor(0, "Coralfish")).toBe("Coralfish");
+    expect(titleFor(3, "Coralfish")).toBe("(3) Coralfish");
+  });
+  it("migrates the legacy researchos.notify storage key once", () => {
+    localStorage.clear();
+    localStorage.setItem("researchos.notify", "on");
+    expect(readNotifyPref()).toBe("on");
+    expect(localStorage.getItem("coralfish.notify")).toBe("on");
+    expect(localStorage.getItem("researchos.notify")).toBeNull();
   });
 });

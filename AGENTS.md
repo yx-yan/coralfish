@@ -4,7 +4,7 @@ Guidance for coding agents (Codex, Claude Code and others) working on this repos
 
 ## What this is
 
-YanX ResearchOS: a local-first multi-agent workspace. A FastAPI backend runs a persisted workflow
+Coralfish: a local-first multi-agent workspace. A FastAPI backend runs a persisted workflow
 state machine (plan → tasks → review → proposal → human decision → report); a React app shows chat,
 a task board, approvals, a Manual inbox, files and memory. **Subscription-first**: agents run on the
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
@@ -48,7 +48,7 @@ backend/tests/fakes/        fake_claude.py (stand-in CLI with recorded event sha
 frontend/src/               React app: old screens in pages/ and components/; v2 screens (under /next until
                             redesign step 10) in app/, primitives in ui/, design tokens in theme/; shared lib/
 frontend/e2e/               Playwright tests (start the backend serving frontend/dist)
-desktop/macos/              ResearchOS.app: Swift window (WKWebView) that starts or reuses the local server
+desktop/macos/              Coralfish.app: Swift window (WKWebView) that starts or reuses the local server
 config/pricing.json         USD per million tokens, for cost estimates only
 docs/                       architecture, security, providers, roadmap, ADRs, screenshots
 ```
@@ -88,7 +88,7 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
 - **Secrets** come from `Settings` (`SecretStr`), never reach the API or logs, and are listed in
   `Settings.secret_values()` for redaction. Never commit `.env` or `data/`.
 - **Zero additional billing.** Never add a fallback from Subscription or Manual Chat to a paid API.
-  Paid API mode stays behind `RESEARCHOS_ALLOW_PAID_API` (default false). A CLI call must stop on an
+  Paid API mode stays behind `CORALFISH_ALLOW_PAID_API` (default false). A CLI call must stop on an
   API-key login, on extra (paid) usage, or when billing is unknown and unconfirmed; plan limits pause
   the workflow (`GatewayBlocked`), they are never retried.
 - **Credentials belong to the vendors' tools.** Never read, copy, store or forward OAuth tokens,
@@ -98,7 +98,7 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
 - **Subprocesses:** `CLIProcess` only: argv lists (never `shell=True` or string commands), prompt on
   stdin, `clean_env()`, empty temp working directory, own process group. CLI built-in tools stay off,
   except for a coding task with a `repo.write` grant (ADR 0008): Codex then runs in the task's worktree
-  under the `researchos` permission profile (`codex_cli.coding_profile_args`; never `--sandbox`, which
+  under the `coralfish` permission profile (`codex_cli.coding_profile_args`; never `--sandbox`, which
   would replace it), or Claude Code runs there with `--restricted` and file tools only
   (`claude_code.coding_args`; never `--dangerously-skip-permissions`, `bypassPermissions` or `--add-dir`), and `services/worktree.py` checks and commits the result outside the sandbox. Git
   runs with argv lists, without the user's git config, and with hooks disabled.

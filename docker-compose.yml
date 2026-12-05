@@ -1,8 +1,8 @@
 services:
-  researchos:
+  coralfish:
     build: .
-    image: research-os:local
-    # Published on localhost only. ResearchOS has no authentication yet.
+    image: coralfish:local
+    # Published on localhost only. Coralfish has no authentication yet.
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -10,17 +10,19 @@ services:
         required: false
     environment:
       # Fixed for the container; these override anything in .env.
-      RESEARCHOS_HOST: 0.0.0.0
-      RESEARCHOS_PORT: "8000"
-      RESEARCHOS_CONTAINER: "1"
-      RESEARCHOS_DATA_DIR: /data
+      CORALFISH_HOST: 0.0.0.0
+      CORALFISH_PORT: "8000"
+      CORALFISH_CONTAINER: "1"
+      CORALFISH_DATA_DIR: /data
       # Project folders (ADR 0009); they may not live inside the data folder.
-      RESEARCHOS_PROJECTS_DIR: /projects
+      CORALFISH_PROJECTS_DIR: /projects
     volumes:
+      # Legacy volume names kept so existing Docker installations keep their data.
       - researchos-data:/data
       - researchos-projects:/projects
     restart: unless-stopped
 
 volumes:
+  # Legacy volume names from before the rename to Coralfish; renaming them would drop existing data.
   researchos-data:
   researchos-projects:

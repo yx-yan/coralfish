@@ -1,11 +1,11 @@
-"""What each vendor's own documentation says about driving its CLI from ResearchOS.
+"""What each vendor's own documentation says about driving its CLI from Coralfish.
 
 This table is code on purpose: enabling an adapter for a new use case is a reviewed change with a
 source, not a runtime toggle. Details and quotes are in docs/provider-compatibility.md.
 
-personal_local: the user runs ResearchOS on their own machine, for themselves, and it starts the
+personal_local: the user runs Coralfish on their own machine, for themselves, and it starts the
     vendor's unmodified CLI under the login the user created with that CLI.
-shared: ResearchOS is exposed to anyone else (a team server, a hosted product, a public API).
+shared: Coralfish is exposed to anyone else (a team server, a hosted product, a public API).
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ COMPLIANCE: dict[str, Compliance] = {
         summary=(
             "OpenAI: Codex supports signing in with ChatGPT for subscription access; codex exec reuses the "
             "saved CLI login, and ChatGPT-managed auth is described for trusted scripts and private runners. "
-            "auth.json must be treated like a password (ResearchOS never reads it)."
+            "auth.json must be treated like a password (Coralfish never reads it)."
         ),
         sources=[
             "https://developers.openai.com/codex/auth",
@@ -60,7 +60,7 @@ COMPLIANCE: dict[str, Compliance] = {
             "Google: the Antigravity terms explicitly allow running the unmodified harness through its "
             "supported interfaces, including calling it as a tool or subagent from another harness and "
             "using the CLI in headless mode. They forbid using Antigravity credentials in other software "
-            "and repurposing the harness as a raw model proxy. ResearchOS runs it as a subagent (its own "
+            "and repurposing the harness as a raw model proxy. Coralfish runs it as a subagent (its own "
             "system prompt kept, instructions in the user message) and never touches its credentials."
         ),
         sources=[

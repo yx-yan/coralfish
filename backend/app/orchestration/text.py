@@ -25,7 +25,7 @@ READ_ROUNDS = 8  # read rounds per task before the agent must answer
 DEPENDENCY_CONTEXT_CHARS = 24_000
 SYNTHESIS_REVIEW_CHARS = 12_000
 TRUNCATION_NOTE = (
-    " A line starting with '[truncated by ResearchOS' means the platform shortened that text to fit "
+    " A line starting with '[truncated by Coralfish' means the platform shortened that text to fit "
     "your context; it is not a defect in the work."
 )
 
@@ -44,7 +44,7 @@ def fit_sections(sections: list[tuple[str, str]], budget: int) -> str:
     for (header, body), keep in zip(sections, allowance, strict=True):
         text = body
         if keep < len(body):
-            text = body[:keep].rstrip() + f"\n[truncated by ResearchOS: showing {keep:,} of {len(body):,} characters]"
+            text = body[:keep].rstrip() + f"\n[truncated by Coralfish: showing {keep:,} of {len(body):,} characters]"
         out.append(f"{header}\n{text}" if header else text)
     return "\n\n".join(out)
 

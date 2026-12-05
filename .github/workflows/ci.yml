@@ -84,10 +84,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t research-os:ci .
+      - run: docker build -t coralfish:ci .
       - name: Smoke test
         run: |
-          docker run -d --name ros -p 127.0.0.1:8000:8000 research-os:ci
+          docker run -d --name coralfish -p 127.0.0.1:8000:8000 coralfish:ci
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health && break; sleep 1; done
           curl -sf http://127.0.0.1:8000/api/projects
-          docker rm -f ros
+          docker rm -f coralfish

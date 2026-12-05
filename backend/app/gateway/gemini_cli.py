@@ -98,7 +98,7 @@ def read_selected_auth(settings_path: Path) -> AuthInfo:
         return AuthInfo(None, None, "unknown", "Could not read the Gemini CLI settings file; sign-in state unknown.")
     selected = ((data.get("security") or {}).get("auth") or {}).get("selectedType") or data.get("selectedAuthType")
     if selected in SUBSCRIPTION_AUTH:
-        note = " (an API key is also set in the environment; ResearchOS removes it before starting the CLI)"
+        note = " (an API key is also set in the environment; Coralfish removes it before starting the CLI)"
         return AuthInfo(None, selected, "subscription", "Google account login selected" + (note if env_key else ""))
     if selected in API_AUTH:
         return AuthInfo(True, selected, "api", f"Auth type '{selected}' is billed through the Gemini API or Vertex AI.")

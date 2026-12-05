@@ -33,9 +33,9 @@ the production build and the Playwright tests.
 - Python: edit `backend/pyproject.toml`, then regenerate the pins:
   ```bash
   python3.12 -m venv /tmp/lock && /tmp/lock/bin/pip install ./backend
-  /tmp/lock/bin/pip freeze | grep -v '^research-os' > backend/requirements.lock
+  /tmp/lock/bin/pip freeze | grep -v '^coralfish' > backend/requirements.lock
   backend/.venv/bin/pip install -e 'backend[dev]'
-  backend/.venv/bin/pip freeze --exclude-editable | grep -v '^research-os' > backend/requirements-dev.lock
+  backend/.venv/bin/pip freeze --exclude-editable | grep -v '^coralfish' > backend/requirements-dev.lock
   ```
 - Frontend: `npm install <pkg>` in `frontend/` updates `package-lock.json`.
 

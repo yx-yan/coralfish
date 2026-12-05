@@ -1,5 +1,5 @@
 """Export one workflow as a single Markdown document: goal, plan, every task's output, what
-ResearchOS observed (code, tests, runs), reviews, the decision, the report, every model call and
+Coralfish observed (code, tests, runs), reviews, the decision, the report, every model call and
 the code diffs. Built only from stored records; nothing is summarised or rewritten by a model.
 """
 
@@ -48,7 +48,7 @@ def _num(n: int | float | None) -> str:
 
 
 def filename(wf: Workflow) -> str:
-    return f"researchos-{wf.id}-r{wf.revision}.md"
+    return f"coralfish-{wf.id}-r{wf.revision}.md"
 
 
 def build(ctx: AppContext, s: Session, wf: Workflow) -> str:
@@ -73,9 +73,9 @@ def build(ctx: AppContext, s: Session, wf: Workflow) -> str:
     add(f"# Workflow {wf.id}: {wf.goal.splitlines()[0][:120]}")
     add("")
     add(
-        f"Exported from YanX ResearchOS on {iso(utcnow())}, from stored records only. Project: "
+        f"Exported from Coralfish on {iso(utcnow())}, from stored records only. Project: "
         f"**{project.name}** ({project.mode} mode). Text inside quotes and code blocks was written by "
-        "agents or programs; headings and tables were written by ResearchOS. Paths in the ResearchOS data "
+        "agents or programs; headings and tables were written by Coralfish. Paths in the Coralfish data "
         "folder are shown as `<data>` and your home folder as `~`, so the file can be shared."
     )
     if simulated:
@@ -283,7 +283,7 @@ def _code(add: Any, t: Task, code: dict[str, Any]) -> None:
     if not code.get("branch"):
         return
     add("")
-    add("#### Code (observed by ResearchOS)")
+    add("#### Code (observed by Coralfish)")
     add("")
     commit = f"commit `{code['commit'][:10]}`" if code.get("commit") else "no commit"
     add(
@@ -296,7 +296,7 @@ def _code(add: Any, t: Task, code: dict[str, Any]) -> None:
     for x in code.get("tests") or []:
         add("")
         exit_code = f", exit code {x['exit_code']}" if x.get("exit_code") is not None else ""
-        add(f"Tests `{x['command']}` run by ResearchOS on this branch: **{x['status']}**{exit_code}.")
+        add(f"Tests `{x['command']}` run by Coralfish on this branch: **{x['status']}**{exit_code}.")
         if x.get("log_tail"):
             add("")
             add(_fence(x["log_tail"][-LOG_CHARS:], "text"))
@@ -307,7 +307,7 @@ def _runs(add: Any, s: Session, t: Task) -> None:
     if not jobs:
         return
     add("")
-    add("#### Experiment runs (observed by ResearchOS)")
+    add("#### Experiment runs (observed by Coralfish)")
     for j in jobs:
         add("")
         detail = [j.status]

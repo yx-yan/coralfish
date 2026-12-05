@@ -1,6 +1,6 @@
 """What reviewers and the manager see of the platform's own records, and reviewer reads (found in the
 first full real run on a thesis repository, 2026-12-05: a reviewer said tests were not run although
-ResearchOS had run them, and could not check code outside the diff)."""
+Coralfish had run them, and could not check code outside the diff)."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ async def test_reviews_and_the_proposal_see_runs_the_platform_observed(tmp_path,
             job_id = s.scalars(select(Job).where(Job.workflow_id == wid)).one().id
         for purpose in ("review", "synthesize"):
             text = seen[purpose][0]
-            assert "Observed by ResearchOS (platform records, not agent claims" in text
+            assert "Observed by Coralfish (platform records, not agent claims" in text
             assert f"run {job_id} `exp` (script=scripts/exp.py, seed=2) on HEAD: succeeded, exit code 0" in text
         assert "check it against the platform records" in seen["synthesize"][0]
 
@@ -77,7 +77,7 @@ async def test_a_reviewer_reads_the_coding_branch_and_sees_the_observed_tests(tm
         "run",
         lambda spec, cancel=None: jobs.JobResult("succeeded", 0, 1.0, 5.0, "....\n92 passed in 4.12s\n", ""),
     )
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         r = await h.client.patch(f"/api/projects/{pid}", json={"repo_test_commands": {"unit": "{python} -m pytest -q"}})
@@ -93,7 +93,7 @@ async def test_a_reviewer_reads_the_coding_branch_and_sees_the_observed_tests(tm
                 return None
             if n == 1:
                 assert "request up to 3 round(s) of 'reads'" in prompt and '"task": "<key>"' in prompt
-                assert "tests `unit` run by ResearchOS on that branch: succeeded (exit code 0), 92 passed" in prompt
+                assert "tests `unit` run by Coralfish on that branch: succeeded (exit code 0), 92 passed" in prompt
                 return Review(
                     reads=[
                         ReadRequest(tool="repo.read_file", args={"path": "src/pkg/model.py", "task": "T1"}),
@@ -123,7 +123,7 @@ async def test_review_reads_stop_after_the_last_round(tmp_path, repo_dir, codex,
     from app.orchestration.prompts import ReadRequest, Review
 
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -173,4 +173,4 @@ async def test_a_dependent_task_sees_what_was_observed_for_its_dependencies(tmp_
         await start_goal(h, pid)
         await h.idle()
         t2 = next(x for x in prompts_seen if "Your task (T2)" in x)
-        assert "Observed by ResearchOS" in t2 and "`exp` (script=scripts/exp.py, seed=1) on HEAD: succeeded" in t2
+        assert "Observed by Coralfish" in t2 and "`exp` (script=scripts/exp.py, seed=1) on HEAD: succeeded" in t2

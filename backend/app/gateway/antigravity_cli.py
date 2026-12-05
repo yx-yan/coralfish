@@ -3,8 +3,8 @@
 Antigravity CLI replaced Gemini CLI for Google AI Pro/Ultra (Google One) and free users on
 2026-06-18. Its terms explicitly allow "calling it as a tool or subagent from another harness" and
 "using the Antigravity CLI in headless mode", and forbid using its credentials in other software or
-"repurposing the Antigravity harness to act as a raw model proxy". So ResearchOS runs the unmodified
-harness as a *subagent*: its own system prompt stays, and ResearchOS's instructions travel in the
+"repurposing the Antigravity harness to act as a raw model proxy". So Coralfish runs the unmodified
+harness as a *subagent*: its own system prompt stays, and Coralfish's instructions travel in the
 user message.
 
 Verified with agy 1.5.24 on 2026-12-04 (see docs/provider-compatibility.md). Findings that shape this
@@ -82,7 +82,7 @@ class AntigravityCLIAdapter(CLIAdapter):
             argv += ["--effort", EFFORT[request.reasoning_effort]]
         prompt = "\n\n".join(m.content for m in request.messages)
         content = (
-            "You are working as a subagent for ResearchOS, a research workspace. Answer directly in text; "
+            "You are working as a subagent for Coralfish, a local multi-agent workspace. Answer directly in text; "
             "do not use tools (they are disabled and a tool call ends your turn without an answer).\n\n"
             f"<instructions>\n{request.system}\n</instructions>\n\n{prompt}"
         )
@@ -135,7 +135,7 @@ class AntigravityCLIAdapter(CLIAdapter):
         if not (run.final_text or "").strip():
             tools = ", ".join(t for t in run.text_parts if t.startswith("[tool")) or "a tool"
             raise ProviderError(
-                f"Antigravity tried to use {tools}, which ResearchOS does not allow, and ended without an answer.",
+                f"Antigravity tried to use {tools}, which Coralfish does not allow, and ended without an answer.",
                 retryable=True,
                 usage=run.usage,
             )
@@ -154,7 +154,7 @@ class AntigravityCLIAdapter(CLIAdapter):
 
 def parse_usage(text: str) -> dict[str, Any] | None:
     """Turn `agy usage` (tab-separated: family, window, remaining %, reset time) into the gateway's
-    plan-state shape. Only the Gemini model family counts, since ResearchOS agents use Gemini models."""
+    plan-state shape. Only the Gemini model family counts, since Coralfish agents use Gemini models."""
     windows: dict[str, dict[str, Any]] = {}
     for line in text.splitlines():
         parts = [p.strip() for p in line.split("\t")]
@@ -178,7 +178,7 @@ def parse_usage(text: str) -> dict[str, Any] | None:
         "status": "rejected" if first else "allowed",
         "resetsAt": first[1]["resetsAt"] if first else None,
         "rateLimitType": first[0] if first else None,
-        # Paid AI credits are switched off for every ResearchOS run (useG1Credits=false).
+        # Paid AI credits are switched off for every Coralfish run (useG1Credits=false).
         "overageStatus": "disabled",
         "isUsingOverage": False,
         "unifiedWindows": windows,

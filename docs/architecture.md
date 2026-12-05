@@ -22,8 +22,8 @@ flowchart LR
     MAN["Manual inbox"]
     BUS["Event bus"]
   end
-  DB[("SQLite<br/>data/researchos.db")]
-  WS[("Project folders<br/>~/ResearchOS/&lt;slug&gt;/ or &lt;repo&gt;/research/&lt;slug&gt;/")]
+  DB[("SQLite<br/>data/coralfish.db")]
+  WS[("Project folders<br/>~/Coralfish/&lt;slug&gt;/ or &lt;repo&gt;/research/&lt;slug&gt;/")]
   subgraph CLIs["Official CLIs, user's own login"]
     CC["claude -p"]
     CX["codex exec"]
@@ -165,23 +165,23 @@ Work passed between agents uses a character budget, not a fixed cut per output: 
 for the tasks a task depends on, 60,000 for each reviewer (who also gets each task's acceptance
 criteria) and 12,000 for the reviews in the manager's proposal. Outputs that fit are passed whole;
 over budget, the longest ones are cut to a fair share and end with
-`[truncated by ResearchOS: showing X of Y characters]`, and the prompt tells the reader that such a
+`[truncated by Coralfish: showing X of Y characters]`, and the prompt tells the reader that such a
 cut is not a defect in the work.
 
 ## Project folders
 
 Each project is a readable folder ([ADR 0009](decisions/0009-local-project-folders-and-canvas.md)):
 
-- **Placement.** `own`: `<RESEARCHOS_PROJECTS_DIR>/<slug>/` (default `~/ResearchOS`). `repo`:
+- **Placement.** `own`: `<CORALFISH_PROJECTS_DIR>/<slug>/` (default `~/Coralfish`). `repo`:
   `<repo>/research/<slug>/` inside a repository that becomes the project's attached repository and
   cannot be detached. The slug (lowercase letters, digits, hyphens) is chosen at creation and never
-  changes. A folder may not be inside `.git/`, the ResearchOS checkout or its data folder, or be the
+  changes. A folder may not be inside `.git/`, the Coralfish checkout or its data folder, or be the
   home folder, and an existing folder must be empty. For `repo` placement no symlink may lead out of
   `research/`; this is checked at creation and again before each use.
-- **Layout.** `README.md` (rewritten after a rename only while it is still what ResearchOS wrote),
-  `canvas.json` (canvas layout), `.researchos/project.json` (the project id, used to relink a moved
+- **Layout.** `README.md` (rewritten after a rename only while it is still what Coralfish wrote),
+  `canvas.json` (canvas layout), `.coralfish/project.json` (the project id, used to relink a moved
   folder), and `context/ literature/ notes/ data/ experiments/ figures/ reports/ documents/
-  decisions/`. `Workspace` refuses every write or delete of `canvas.json` and `.researchos/`.
+  decisions/`. `Workspace` refuses every write or delete of `canvas.json` and `.coralfish/`.
 - **Missing folders** are reported (409) and never recreated; `POST /folder/relink` accepts a moved
   folder only when its marker names the project.
 - **Projects from before ADR 0009** keep working from `<data dir>/workspaces/<id>/` (`folder_path`
@@ -220,7 +220,7 @@ card, joined by an edge; then `canvas.updated` is published. `GET /projects/{pid
 layout, its version and what each card's ref shows now (read from the database or the folder, scoped
 to the project; unresolved refs are `missing`). `PUT` replaces the layout only with the current
 version (409 when stale) and only while the file parses; a hand edit that does not parse is never
-overwritten, and readers get the last valid copy from `.researchos/canvas.last.json`.
+overwritten, and readers get the last valid copy from `.coralfish/canvas.last.json`.
 
 ## Attached repository (read-only)
 
@@ -304,12 +304,12 @@ the agent describes the change instead. Claude Code runs in the worktree with `-
 tools only (`claude_code.coding_args`): it cannot run commands, so its prompt says so and the task's
 `tests.run` commands are its only test evidence. The "Code & runs" page lists every branch with its
 files, diffstat, test results and full diff, every experiment run, and deletes a finished task's
-worktree and `researchos/` branch at the human's request.
+worktree and `coralfish/` branch at the human's request.
 
-1. **Worktree.** `services/worktree.py` creates a worktree on branch `researchos/<workflow>-<task>`
+1. **Worktree.** `services/worktree.py` creates a worktree on branch `coralfish/<workflow>-<task>`
    from the repository's `HEAD`, under `data/worktrees/<project>/`, and a private temp folder beside
    it. A resumed task reuses both.
-2. **Sandboxed run.** Codex runs with the worktree as its working folder and the `researchos`
+2. **Sandboxed run.** Codex runs with the worktree as its working folder and the `coralfish`
    permission profile (`codex_cli.coding_profile_args`): reads only of the worktree, `:minimal`
    system paths and the interpreter's prefixes from the project's coding settings; writes only in the
    worktree and the temp folder; no network; `approval_policy="never"`. Commands it runs get only
@@ -319,14 +319,14 @@ worktree and `researchos/` branch at the human's request.
 3. **Check and commit, outside the sandbox.** `check_and_commit` lists every change with
    `git status`. A change outside the task's `repo.write` grant (checked again against the current
    ceiling), a symbolic link, anything under `.git` or a file over 2 MB is discarded and reported;
-   the rest is committed on the task branch as "ResearchOS". Git runs without the user's config and
+   the rest is committed on the task branch as "Coralfish". Git runs without the user's config and
    with hooks disabled, so nothing the agent wrote is executed. A discarded change fails the task;
    allowed changes stay on the branch for inspection.
 4. **Review and report.** Peer review receives the diff (up to 20,000 characters). The report gets a
    "Code changes" section written by the platform: branches, files, and the commands to inspect and
    remove them. Merging is always done by the human.
 5. **Tests (step 4).** If the task also has a `tests.run` grant (its scope is command names), after the
-   commit ResearchOS runs each granted command the human named in Settings (at most three) on the
+   commit Coralfish runs each granted command the human named in Settings (at most three) on the
    worktree, through `services/jobs.py`: `sandbox-exec` with no network, reads only of the worktree,
    the interpreter's prefixes and the data folders the human listed, writes only in
    `data/jobs/<project>/<workflow>/<task>-r<revision>-<command>/`, a clean environment, and limits
@@ -360,8 +360,8 @@ ADR 0008 step 4, `orchestration/experiments.py`, `services/commands.py`.
 ## What reviewers and the manager see
 
 Every review prompt, the proposal prompt, the report prompt and the prompt of a task whose
-dependencies wrote code or ran experiments end with "Observed by ResearchOS": platform records, not
-agent claims, of each task's branch and commit, the tests ResearchOS ran on it (status, exit code,
+dependencies wrote code or ran experiments end with "Observed by Coralfish": platform records, not
+agent claims, of each task's branch and commit, the tests Coralfish ran on it (status, exit code,
 pytest's summary line) and each experiment run (job id, command, arguments, branch, outcome). The
 proposal prompt asks the manager to check any "not run" or "not verified" in a review against them.
 
@@ -385,7 +385,7 @@ workflow and creates no tasks.
 | **Manual Chat** | A prompt in the Manual inbox; the human relays it through the official web app | None |
 | **Mock** | The simulated provider | None |
 | **Local Model** | Planned (Ollama) | None |
-| **Paid API** | The agent's API provider; only with `RESEARCHOS_ALLOW_PAID_API=true` and consent | Per token |
+| **Paid API** | The agent's API provider; only with `CORALFISH_ALLOW_PAID_API=true` and consent | Per token |
 
 Gateway pipeline for one call:
 

@@ -115,8 +115,8 @@ class ManualChatMixin:
     @staticmethod
     def _manual_prompt(request_id: str, target: str, system: str, prompt: str) -> str:
         return (
-            f"[ResearchOS manual request {request_id}. Paste all of this into a new chat in {target}, "
-            "then copy the whole answer back into ResearchOS.]\n\n"
+            f"[Coralfish manual request {request_id}. Paste all of this into a new chat in {target}, "
+            "then copy the whole answer back into Coralfish.]\n\n"
             f"# Your instructions\n\n{system}\n\n# Your input\n\n{prompt}\n\n"
             "Answer in markdown and end with exactly one fenced ```json block that follows the schema above. "
             "When you copy the answer back, the ``` marks may get lost; that is fine as long as the JSON "

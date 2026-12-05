@@ -93,7 +93,7 @@ export function ProjectsHome() {
     <div className="mx-auto max-w-[1180px] px-6 py-7 sm:px-10">
       <header className="flex items-center gap-3">
         <BrandMark size={24} />
-        <span className="font-semibold tracking-tight">ResearchOS</span>
+        <span className="font-semibold tracking-tight">Coralfish</span>
         <ButtonLink to="/" variant="ghost" size="sm" className="ml-auto">
           Classic view
         </ButtonLink>

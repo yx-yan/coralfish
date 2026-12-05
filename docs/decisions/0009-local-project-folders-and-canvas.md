@@ -5,6 +5,7 @@
 - Amends: [ADR 0008](0008-repository-access-coding-and-experiments.md) section 3 (an attached
   repository is never written)
 - Part of: [the v2 redesign](../redesign-v2.md), step 1
+- Note: Renamed to Coralfish; see [redesign-v2.md section 11](../redesign-v2.md#11-rename-to-coralfish-owner-decision-2026-12-06).
 
 ## Context
 

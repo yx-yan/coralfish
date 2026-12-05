@@ -1,6 +1,6 @@
 """Git worktrees for coding tasks (ADR 0008, step 3).
 
-ResearchOS creates one worktree per coding task, on a new branch from the attached repository's
+Coralfish creates one worktree per coding task, on a new branch from the attached repository's
 `HEAD`, under its own data folder. The owner's working copy and branches are never touched; only the
 repository's `.git` gains the worktree entry and the branch, which `git worktree remove` and
 `git branch -D` undo.
@@ -24,7 +24,10 @@ from typing import Any
 
 MAX_FILE_BYTES = 2_000_000
 DIFF_CHARS = 20_000
-IDENTITY = ("ResearchOS", "researchos@localhost")
+IDENTITY = ("Coralfish", "coralfish@localhost")
+BRANCH_PREFIX = "coralfish/"
+# Legacy branch prefix before the rename to Coralfish; `remove` still accepts it.
+LEGACY_BRANCH_PREFIX = "researchos/"
 
 
 class WorktreeError(Exception):
@@ -55,7 +58,7 @@ def git(cwd: Path | str, *args: str, check: bool = True) -> str:
 
 
 def branch_name(workflow_id: str, task_key: str) -> str:
-    return "researchos/" + re.sub(r"[^a-z0-9_-]+", "-", f"{workflow_id}-{task_key}".lower()).strip("-")
+    return BRANCH_PREFIX + re.sub(r"[^a-z0-9_-]+", "-", f"{workflow_id}-{task_key}".lower()).strip("-")
 
 
 def create(repo_root: Path, base_dir: Path, branch: str) -> dict[str, str]:
@@ -145,11 +148,11 @@ def check_and_commit(wt: Path, allow: Callable[[str], bool] | None, message: str
 
 
 def remove(repo_root: Path, wt: Path, branch: str | None) -> list[str]:
-    """Remove a ResearchOS worktree and its `researchos/` branch from the repository. Returns what was
-    removed. Never touches any other branch."""
+    """Remove a Coralfish worktree and its `coralfish/` (or legacy `researchos/`) branch from the
+    repository. Returns what was removed. Never touches any other branch."""
     done = []
-    if branch is not None and not branch.startswith("researchos/"):
-        raise WorktreeError(f"Refusing to delete '{branch}': only researchos/ branches are removed.")
+    if branch is not None and not branch.startswith((BRANCH_PREFIX, LEGACY_BRANCH_PREFIX)):
+        raise WorktreeError(f"Refusing to delete '{branch}': only {BRANCH_PREFIX} branches are removed.")
     if wt.exists():
         git(repo_root, "worktree", "remove", "--force", str(wt))
         done.append(f"worktree {wt}")

@@ -23,7 +23,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
-log = logging.getLogger("researchos.migrate")
+log = logging.getLogger("coralfish.migrate")
 
 BASELINE = "0001"
 KEEP_BACKUPS = 5

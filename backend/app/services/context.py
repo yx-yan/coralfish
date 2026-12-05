@@ -27,7 +27,7 @@ from app.services.repo import RepoView
 from app.services.workspace import Workspace, WorkspaceError
 from app.tools import ToolExecutor, ToolPolicy
 
-log = logging.getLogger("researchos")
+log = logging.getLogger("coralfish")
 
 # Events after which work may need a card on the canvas (ADR 0009 section 4).
 CANVAS_EVENTS = frozenset(
@@ -187,6 +187,7 @@ class AppContext:
         if not folder.is_dir():
             # Never recreated silently (ADR 0009): the human may have moved or deleted it.
             raise WorkspaceError(f"The project folder {folder} is missing. Locate it in the project settings.", 409)
+        folders.adopt_marker_dir(folder)
         return Workspace(folder)
 
     def repo(self, s: Session, project_id: str) -> RepoView | None:

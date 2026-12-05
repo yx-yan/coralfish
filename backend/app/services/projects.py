@@ -4,7 +4,7 @@ A project's files live in a readable folder: `<projects dir>/<slug>/` ("own" pla
 `<repo>/research/<slug>/` inside an attached repository ("repo" placement). Projects created before
 ADR 0009 keep their files in `<data dir>/workspaces/<id>/` until the human copies them to a folder.
 
-Everything here works on paths ResearchOS chose or a human gave through the API; agents never reach
+Everything here works on paths Coralfish chose or a human gave through the API; agents never reach
 this module. File access by agents still goes through `Workspace.resolve`.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -26,12 +27,33 @@ from typing import Any, Literal
 from app.config import REPO_ROOT
 from app.services.workspace import WORKSPACE_DIRS
 
+log = logging.getLogger("coralfish.projects")
+
 SLUG_MAX = 60
 _SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _LEGACY_RE = re.compile(r"prj_[0-9a-f]{6,32}")
-MARKER = ".researchos/project.json"
+MARKER_DIR = ".coralfish"
+# Legacy project marker folder before the rename to Coralfish.
+LEGACY_MARKER_DIR = ".researchos"
+MARKER = f"{MARKER_DIR}/project.json"
+LEGACY_MARKER = f"{LEGACY_MARKER_DIR}/project.json"
 CANVAS = "canvas.json"
 README = "README.md"
+
+
+def adopt_marker_dir(folder: Path) -> bool:
+    """Rename a legacy `.researchos/` marker folder to `.coralfish/` on first use."""
+    old = folder / LEGACY_MARKER_DIR
+    new = folder / MARKER_DIR
+    if not old.is_dir() or old.is_symlink() or new.exists():
+        return False
+    try:
+        os.rename(old, new)
+    except OSError as e:
+        log.warning("Could not rename legacy marker folder %s to %s: %s", old, new, e)
+        return False
+    log.info("Renamed legacy project marker folder %s to %s", old, new)
+    return True
 
 
 class ProjectFolderError(Exception):
@@ -73,7 +95,7 @@ def free_slug(parent: Path, base: str) -> str:
 def check_target(target: Path, *, data_dir: Path, repo_root: Path | None = None) -> Path:
     """Refuse folders a project must not use. Checks run on the path with symlinks resolved.
 
-    - inside a `.git` folder, inside the ResearchOS checkout or its data folder, or the home folder;
+    - inside a `.git` folder, inside the Coralfish checkout or its data folder, or the home folder;
     - an existing folder that is not empty;
     - for "repo" placement: anything that is not below `<repo>/research/`, or a symlink on the way
       there (a repository could contain `research -> /somewhere`).
@@ -91,7 +113,7 @@ def check_target(target: Path, *, data_dir: Path, repo_root: Path | None = None)
         raise ProjectFolderError("A project folder cannot be inside a .git folder.", 403)
     for forbidden in (REPO_ROOT.resolve(), data_dir.resolve()):
         if resolved == forbidden or resolved.is_relative_to(forbidden):
-            raise ProjectFolderError("A project folder cannot be inside the ResearchOS folder or its data.", 403)
+            raise ProjectFolderError("A project folder cannot be inside the Coralfish folder or its data.", 403)
     if resolved == Path.home().resolve() or resolved == Path(resolved.anchor):
         raise ProjectFolderError("A project folder cannot be your home folder.", 403)
     if repo_root is not None:
@@ -116,7 +138,7 @@ def check_existing(folder: Path, *, repo_root: Path | None = None) -> Path:
     for part in parts:
         cur = cur / part
         if cur.is_symlink():
-            raise ProjectFolderError(f"{cur} is a symbolic link; ResearchOS will not use it.", 409)
+            raise ProjectFolderError(f"{cur} is a symbolic link; Coralfish will not use it.", 409)
     if not folder.resolve().is_relative_to((repo_root / "research").resolve()):
         raise ProjectFolderError("The project folder is no longer inside research/.", 409)
     return folder
@@ -132,9 +154,9 @@ def readme_text(name: str, description: str) -> str:
     if description.strip():
         body += description.strip() + "\n\n"
     body += (
-        "This folder is a ResearchOS project. Agents write their notes, data, experiments and reports\n"
-        "here as plain files. `canvas.json` holds the canvas layout and `.researchos/` identifies the\n"
-        "project; ResearchOS manages both.\n"
+        "This folder is a Coralfish project. Agents write their notes, data, experiments and reports\n"
+        "here as plain files. `canvas.json` holds the canvas layout and `.coralfish/` identifies the\n"
+        "project; Coralfish manages both.\n"
     )
     return body
 
@@ -144,15 +166,20 @@ def _sha(text: str) -> str:
 
 
 def read_marker(folder: Path) -> dict[str, Any] | None:
-    try:
-        data = json.loads((folder / MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    adopt_marker_dir(folder)
+    for rel in (MARKER, LEGACY_MARKER):
+        try:
+            data = json.loads((folder / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
 
 
 def _write_marker(folder: Path, data: dict[str, Any]) -> None:
-    (folder / ".researchos").mkdir(exist_ok=True)
+    adopt_marker_dir(folder)
+    (folder / MARKER_DIR).mkdir(exist_ok=True)
     _atomic_write(folder / MARKER, json.dumps(data, indent=2) + "\n")
 
 
@@ -214,7 +241,7 @@ def lay_out(folder: Path, *, project_id: str, name: str, description: str, creat
 
 def sync_readme(folder: Path, name: str, description: str) -> bool:
     """Rewrite README.md after a rename or a new description, but only if it is still exactly what
-    ResearchOS last wrote. A README the human edited is left alone. Returns whether it was written."""
+    Coralfish last wrote. A README the human edited is left alone. Returns whether it was written."""
     marker = read_marker(folder)
     readme = folder / README
     if marker is None or not readme.is_file() or readme.is_symlink():

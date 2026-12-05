@@ -5,8 +5,8 @@
 > as the no-cost fallback. See [provider-compatibility.md](provider-compatibility.md) for each
 > vendor's terms and test results, and [ADR 0007](decisions/0007-subscription-first-cli-gateway.md).
 >
-> This page covers the **optional Paid API mode** (off unless `RESEARCHOS_ALLOW_PAID_API=true`) and
-> the Mock provider. Nothing in ResearchOS needs a paid API.
+> This page covers the **optional Paid API mode** (off unless `CORALFISH_ALLOW_PAID_API=true`) and
+> the Mock provider. Nothing in Coralfish needs a paid API.
 
 ## Paid API providers (optional)
 
