@@ -7,13 +7,13 @@ carries the final text and usage.
 
 The CLI runs as a plain model: `--system-prompt` replaces Claude Code's own prompt, `--tools ""`
 removes every built-in tool, `--safe-mode` skips the user's CLAUDE.md, hooks, plugins and MCP servers,
-and the working directory is an empty temporary folder. ResearchOS keeps its own tool gate.
+and the working directory is an empty temporary folder. Coralfish keeps its own tool gate.
 
 A coding task (ADR 0008 step 5) runs in its worktree with `--restricted` and only the file tools
 (`CODING_TOOLS`): no Bash, no web tools, file tools confined to the worktree (symbolic links that lead
 out included), and writes to settings and git files denied because nobody can approve a prompt. Real
 tests: `docs/provider-compatibility.md`, "Claude Code as a coding agent". It cannot run commands, so
-ResearchOS runs the task's test commands afterwards (`tests.run`).
+Coralfish runs the task's test commands afterwards (`tests.run`).
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ class ClaudeCodeAdapter(CLIAdapter):
 
 def coding_args(system: str) -> list[str]:
     """Flags for a coding run in the task's worktree (the process's working directory). Claude Code's own
-    coding prompt stays; ResearchOS's rules are appended. Never `--dangerously-skip-permissions` or
+    coding prompt stays; Coralfish's rules are appended. Never `--dangerously-skip-permissions` or
     `bypassPermissions`: `acceptEdits` accepts edits inside the working directory only."""
     return [
         "--restricted",
@@ -165,7 +165,7 @@ def check_rate_limit(info: dict[str, Any], *, acknowledged: bool) -> None:
         raise GatewayBlocked(
             "billing",
             f"Claude extra usage status is {overage!r}: once the plan limit is reached, calls could be billed "
-            "as extra usage. Turn extra usage off at claude.ai, or confirm in Settings that ResearchOS may "
+            "as extra usage. Turn extra usage off at claude.ai, or confirm in Settings that Coralfish may "
             "keep running (it still stops as soon as extra usage is actually being used).",
         )
 
@@ -190,7 +190,7 @@ def _usage(u: dict[str, Any] | None) -> Usage | None:
 
 
 def _transcript(request: ModelRequest) -> str:
-    """ResearchOS sends one user turn per call; earlier turns (if any) are inlined as a transcript."""
+    """Coralfish sends one user turn per call; earlier turns (if any) are inlined as a transcript."""
     if len(request.messages) == 1:
         return request.messages[0].content
     return "\n\n".join(f"[{m.role}]\n{m.content}" for m in request.messages)

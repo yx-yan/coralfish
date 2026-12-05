@@ -15,7 +15,7 @@ Coding tasks (ADR 0008 step 3) run in a git worktree under a custom permission p
 the repository's interpreter; writes only in the worktree and a private temp folder; no network;
 `approval_policy="never"` so a refused command is never escalated. `--sandbox` is never passed with
 the profile, because it would replace it. Commands inside the sandbox get only the environment set
-here (`shell_environment_policy`), not ResearchOS's.
+here (`shell_environment_policy`), not Coralfish's.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ class CodexCLIAdapter(CLIAdapter):
             raise classify(f"Codex CLI: {msg}", run.usage, retryable=True)
 
 
-PROFILE = "researchos"
+PROFILE = "coralfish"
 
 
 def toml_str(value: str) -> str:

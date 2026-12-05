@@ -93,7 +93,7 @@ print(open('data.txt').read())
 for path in ({str(secret)!r}, {str(Path.home() / ".zshrc")!r}):
     try: open(path).read(); print('READ', path)
     except OSError as e: print('denied read', e.errno)
-for path in ('new.txt', {str(tmp_path / "escape.txt")!r}, '/tmp/researchos-escape'):
+for path in ('new.txt', {str(tmp_path / "escape.txt")!r}, '/tmp/coralfish-escape'):
     try: open(path, 'w').write('x'); print('WROTE', path)
     except OSError as e: print('denied write', e.errno)
 open(os.path.join(os.environ['TMPDIR'], 'scratch'), 'w').write('ok')
@@ -149,7 +149,7 @@ def test_limits_stop_a_job(tmp_path: Path):
 
 @macos
 def test_a_process_that_leaves_the_group_is_still_killed(tmp_path: Path):
-    marker = "researchos-escapee-" + str(time.time_ns())
+    marker = "coralfish-escapee-" + str(time.time_ns())
     code = f"""
 import subprocess, sys, time
 subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)  # {marker}'],
@@ -192,7 +192,7 @@ async def run_workflow(tmp_path: Path, repo: Path, monkeypatch, commands: dict[s
 
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
     monkeypatch.setenv("FAKE_CLI_LOG", str(tmp_path / "cli-log.jsonl"))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo, ["src/**"])
         r = await h.client.patch(f"/api/projects/{pid}", json={"repo_test_commands": commands})
@@ -227,9 +227,9 @@ async def test_tests_run_after_the_commit_and_the_reviewer_sees_the_result(tmp_p
     assert sys.prefix in spec.readable and spec.pythonpath == [str(Path(code["worktree"]) / "src")]
     assert code["tests"][0]["command"] == "unit" and code["tests"][0]["status"] == "failed"
     coding = next(r for r in runs if "-C" in r["argv"])
-    assert "ResearchOS runs these test commands on your branch" in coding["prompt"] and "unit" in coding["prompt"]
+    assert "Coralfish runs these test commands on your branch" in coding["prompt"] and "unit" in coding["prompt"]
     review = next(r for r in runs if "Review your teammates" in r["prompt"])
-    assert "Tests run by ResearchOS on this branch (observed" in review["prompt"]
+    assert "Tests run by Coralfish on this branch (observed" in review["prompt"]
     assert "`unit`: failed (exit code 1" in review["prompt"] and "1 failed, 2 passed" in review["prompt"]
 
 

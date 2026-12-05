@@ -18,7 +18,7 @@ Placeholders:
 A placeholder may sit inside a word, for example `--seed={seed:int}`.
 
 A command may start with environment assignments, as in a shell: `SG_RUNS_ROOT={out} {python} ...`.
-Their values may use `{out}` but no agent-filled placeholder, and the variables ResearchOS sets for
+Their values may use `{out}` but no agent-filled placeholder, and the variables Coralfish sets for
 the sandbox (PATH, HOME, PYTHONPATH and the like) cannot be replaced.
 """
 
@@ -80,7 +80,7 @@ def parse(line: str) -> list[str]:
     for word in argv[:start]:
         name, value = ENV_WORD.match(word).groups()  # type: ignore[union-attr]
         if RESERVED_ENV.match(name):
-            raise CommandError(f"{name} is set by ResearchOS for the sandbox and cannot be changed.")
+            raise CommandError(f"{name} is set by Coralfish for the sandbox and cannot be changed.")
         if any(m.group(1) != "out" or m.group(2) for m in PLACEHOLDER.finditer(value)):
             raise CommandError(f"{name}: an environment value may only use {{out}}.")
     seen: set[str] = set()

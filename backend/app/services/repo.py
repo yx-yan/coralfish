@@ -1,6 +1,6 @@
 """Read-only view of a local git repository attached to a project (ADR 0008, step 1).
 
-ResearchOS never copies, moves or writes the repository. Agents see only the files that git itself
+Coralfish never copies, moves or writes the repository. Agents see only the files that git itself
 would show: tracked files plus untracked files that are not ignored (`git ls-files --cached --others
 --exclude-standard`). Ignored data and run outputs (for example `runs/`) are therefore invisible.
 On top of that, secrets patterns and `.git/` are always hidden, symbolic links are never followed,
@@ -157,7 +157,7 @@ def validate_test_commands(raw: dict[str, str]) -> dict[str, list[str]]:
 
 def validate_data_dirs(raw: list[str], forbidden: list[Path]) -> list[str]:
     """Folders outside the repository that jobs may read (data sets). Never the home folder or a
-    folder above it, a hidden folder in it (credentials live there), or ResearchOS's own data."""
+    folder above it, a hidden folder in it (credentials live there), or Coralfish's own data."""
     if not isinstance(raw, list) or len(raw) > MAX_DATA_DIRS:
         raise RepoError(f"Give at most {MAX_DATA_DIRS} data folders.")
     home = Path.home().resolve()

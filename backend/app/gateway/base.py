@@ -23,7 +23,7 @@ from app.providers.base import GatewayBlocked, ModelRequest, ProviderError, Stre
 if TYPE_CHECKING:
     from app.gateway.gateway import AgentGateway
 
-log = logging.getLogger("researchos.gateway")
+log = logging.getLogger("coralfish.gateway")
 
 Billing = Literal["subscription", "api", "unknown"]
 
@@ -109,11 +109,11 @@ class CLIAdapter:
 
     async def stream(self, request: ModelRequest) -> AsyncIterator[StreamEvent]:
         if request.coding is not None and not self.supports_coding:
-            raise ProviderError(f"{self.label} cannot run coding tasks in ResearchOS.", retryable=False)
+            raise ProviderError(f"{self.label} cannot run coding tasks in Coralfish.", retryable=False)
         path = await self.gw.require_usable(self.id)
         # A coding run works in its worktree, which the engine owns; every other run gets an empty
         # temporary folder that is removed afterwards.
-        workdir = request.coding.worktree if request.coding else tempfile.mkdtemp(prefix=f"researchos-{self.id}-")
+        workdir = request.coding.worktree if request.coding else tempfile.mkdtemp(prefix=f"coralfish-{self.id}-")
         argv, stdin_text, extra_env = self.build(path, request, workdir)
         proc = CLIProcess(argv, cwd=workdir, env=clean_env(extra_env), stdin_text=stdin_text)
         run = RunState()

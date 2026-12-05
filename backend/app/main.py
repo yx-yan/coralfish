@@ -34,7 +34,7 @@ def create_app(
         yield
         await ctx.shutdown()
 
-    app = FastAPI(title="YanX ResearchOS", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Coralfish", version="0.1.0", lifespan=lifespan)
     app.state.ctx = ctx
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_host_list())
     app.add_middleware(
@@ -78,4 +78,4 @@ def _mount_frontend(app: FastAPI, dist: Path) -> None:
         return FileResponse(index)
 
 
-logging.getLogger("researchos").setLevel(logging.INFO)
+logging.getLogger("coralfish").setLevel(logging.INFO)

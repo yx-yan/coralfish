@@ -1,4 +1,8 @@
-# YanX ResearchOS
+<p align="center">
+  <img src="assets/logo.svg" width="96" alt="Coralfish logo" />
+</p>
+
+# Coralfish
 
 **Multiple Minds. One Mission. Human in Control.**
 
@@ -12,7 +16,7 @@ execute workflows, and request human approval.
 
 ## Overview
 
-ResearchOS is a local web app that looks like a team chat. A **Research Manager** agent turns your
+Coralfish is a local web app that looks like a team chat. A **Research Manager** agent turns your
 goal into structured tasks and assigns them to a **Research Specialist** and an **Engineer &
 Reviewer**. They work, review each other, write notes into a shared project workspace, and stop to
 ask you before anything important happens: writing a formal document, overwriting a file, or
@@ -33,7 +37,7 @@ The first use case is academic research, but nothing in the engine is specific t
 
 Working with several AI assistants today means copying context between browser tabs, re-explaining
 the project to each one, and remembering what was decided where. Fully autonomous agent loops go the
-other way: they act without asking, and it is hard to see or stop what they do. ResearchOS keeps one
+other way: they act without asking, and it is hard to see or stop what they do. Coralfish keeps one
 shared project state (tasks, files, memory, decisions) that every agent works from, and puts a human
 approval gate, enforced by the backend, in front of every consequential action.
 
@@ -62,7 +66,7 @@ approval gate, enforced by the backend, in front of every consequential action.
   re-plans per workflow. Reaching a limit pauses the workflow safely; pause, resume, stop and retry
   are one click.
 - **A real folder per project.** Each project is a readable folder you can open in Finder, VS Code
-  or git: `~/ResearchOS/<name>/` by default, or `research/<name>/` inside one of your repositories
+  or git: `~/Coralfish/<name>/` by default, or `research/<name>/` inside one of your repositories
   ([ADR 0009](docs/decisions/0009-local-project-folders-and-canvas.md)). Agents write plain files into
   `notes/`, `literature/`, `data/`, `experiments/`, `reports/`, `documents/`, .... Upload, browse,
   preview Markdown with maths, download. Path traversal and symbolic links are refused.
@@ -73,7 +77,7 @@ approval gate, enforced by the backend, in front of every consequential action.
 - **Honest dashboard.** Tasks, approvals, model calls, tokens and estimated cost. Values a provider
   did not report are shown as *unavailable*, never as zero.
 - **Workflow export.** One Markdown file per workflow, built only from stored records: plan, task
-  outputs, the code, tests and experiment runs ResearchOS observed, reviews, your decision, the report and
+  outputs, the code, tests and experiment runs Coralfish observed, reviews, your decision, the report and
   every model call. Machine paths are hidden so it can be shared.
 
 | Approval request | Task board | Dashboard |
@@ -130,8 +134,8 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
 With Docker:
 
 ```bash
-git clone https://github.com/yx-yan/research-os.git
-cd research-os
+git clone https://github.com/yx-yan/coralfish.git
+cd coralfish
 cp .env.example .env
 docker compose up --build
 ```
@@ -149,18 +153,18 @@ As a macOS app (Apple silicon, macOS 14+, after `scripts/setup.sh`; needs the Xc
 tools):
 
 ```bash
-make -C desktop/macos install   # builds the interface and ResearchOS.app into ~/Applications
+make -C desktop/macos install   # builds the interface and Coralfish.app into ~/Applications
 ```
 
-ResearchOS.app opens the interface in its own window. It reuses a server already running on
+Coralfish.app opens the interface in its own window. It reuses a server already running on
 127.0.0.1:8000, or starts one from this repository through a login shell, so the vendor CLIs on your
 `PATH` are found; quitting stops only a server it started. The number of approvals and manual prompts
 waiting shows on the Dock icon. Exports go to Downloads. Server output:
-`~/Library/Logs/ResearchOS/server.log`. Run the same command again after pulling changes.
+`~/Library/Logs/Coralfish/server.log`. Run the same command again after pulling changes.
 
 ## Demo mode
 
-New projects start in **Mock mode** (change with `RESEARCHOS_DEFAULT_MODE`): no account, no network
+New projects start in **Mock mode** (change with `CORALFISH_DEFAULT_MODE`): no account, no network
 calls, no cost. The Mock provider
 returns deterministic, clearly labelled synthetic output, so the full flow can be tried:
 
@@ -203,7 +207,7 @@ engineer on Codex) completed the full workflow on all three subscriptions (8 cal
 `--cli team`). Vendor terms, CLI flags and
 results: [docs/provider-compatibility.md](docs/provider-compatibility.md).
 
-ResearchOS is for personal use on your own machine. It never reads or stores your logins, and the
+Coralfish is for personal use on your own machine. It never reads or stores your logins, and the
 subscription adapters switch off in any shared deployment.
 
 ## Manual Chat mode
@@ -216,7 +220,7 @@ back to the inbox.
 
 ## Paid API mode (optional)
 
-Off by default. Set `RESEARCHOS_ALLOW_PAID_API=true` and add keys to `.env` (DeepSeek, OpenAI,
+Off by default. Set `CORALFISH_ALLOW_PAID_API=true` and add keys to `.env` (DeepSeek, OpenAI,
 Anthropic, Gemini or any OpenAI-compatible endpoint) only if you want per-token APIs; switching a
 project to it asks for explicit consent. DeepSeek was verified live on 2026-12-04
 ([docs/providers.md](docs/providers.md#live-verification)).
@@ -240,7 +244,7 @@ to lose.
   Uploaded files are served as downloads only.
 - External text (files, uploads) is passed to models as untrusted data.
 - API keys stay on the server, are redacted from logs, and are git-ignored. Subscription CLIs get an
-  environment without them; ResearchOS never reads OAuth tokens or cookies.
+  environment without them; Coralfish never reads OAuth tokens or cookies.
 
 Full details: [docs/security.md](docs/security.md). Reporting: [SECURITY.md](SECURITY.md).
 

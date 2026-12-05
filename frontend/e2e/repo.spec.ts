@@ -23,7 +23,7 @@ test("attach a repository and browse it read-only", async ({ page, request }) =>
       .getByRole("button", { name: basename(REPO), exact: true })
       .click();
     await files.getByRole("button", { name: /README\.md/ }).click();
-    await expect(page.getByRole("heading", { name: /ResearchOS/ }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Coralfish/ }).first()).toBeVisible();
 
     // The Code page lists branches and runs; none exist yet.
     await page.goto(`/p/${pid}/code`);

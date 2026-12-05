@@ -59,7 +59,7 @@ function Sidebar({ onNavigate, alerts }: { onNavigate?: () => void; alerts: Desk
       <div className="flex items-center gap-2 px-4 pt-4 pb-3">
         <img src="/favicon.svg" alt="" className="h-6 w-6" />
         <div className="leading-tight">
-          <div className="text-sm font-semibold tracking-tight">ResearchOS</div>
+          <div className="text-sm font-semibold tracking-tight">Coralfish</div>
           <div className="text-[10px] text-zinc-500">Human in control</div>
         </div>
       </div>
@@ -117,7 +117,7 @@ function Sidebar({ onNavigate, alerts }: { onNavigate?: () => void; alerts: Desk
       </nav>
       <div className="flex items-center justify-between border-t border-zinc-200 px-3 py-2 dark:border-zinc-800">
         <a
-          href="https://github.com/yx-yan/research-os"
+          href="https://github.com/yx-yan/coralfish"
           target="_blank"
           rel="noreferrer"
           className="text-[11px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
@@ -257,7 +257,7 @@ export function Layout() {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-sm font-semibold">ResearchOS</span>
+          <span className="text-sm font-semibold">Coralfish</span>
         </div>
         <ModeBanner connected={connected} />
         <main className="min-h-0 flex-1 overflow-hidden">

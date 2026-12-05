@@ -1,5 +1,5 @@
-# ResearchOS.app: a native window around the local ResearchOS server (see Sources/main.swift).
-APP_NAME := ResearchOS
+# Coralfish.app: a native window around the local Coralfish server (see Sources/main.swift).
+APP_NAME := Coralfish
 ROOT     := $(abspath ../..)
 BUILD    := build/$(APP_NAME).app
 DEST     := $(HOME)/Applications/$(APP_NAME).app
@@ -10,14 +10,9 @@ DEST     := $(HOME)/Applications/$(APP_NAME).app
 frontend:
 	cd "$(ROOT)/frontend" && npm run build
 
-build/AppIcon.icns: $(ROOT)/frontend/public/favicon.svg
-	mkdir -p build/AppIcon.iconset build/svg
-	qlmanage -t -s 1024 -o build/svg "$<" >/dev/null
-	for s in 16 32 128 256 512; do \
-	  sips -z $$s $$s build/svg/favicon.svg.png --out build/AppIcon.iconset/icon_$${s}x$${s}.png >/dev/null; \
-	  sips -z $$((s*2)) $$((s*2)) build/svg/favicon.svg.png --out build/AppIcon.iconset/icon_$${s}x$${s}@2x.png >/dev/null; \
-	done
-	iconutil -c icns build/AppIcon.iconset -o $@
+build/AppIcon.icns: $(ROOT)/assets/logo.svg Sources/make_icon.swift
+	mkdir -p build
+	swift Sources/make_icon.swift "$<" $@
 
 build: frontend build/AppIcon.icns
 	mkdir -p "$(BUILD)/Contents/MacOS" "$(BUILD)/Contents/Resources"
@@ -37,7 +32,7 @@ install: build
 	@echo "Installed $(DEST)"
 
 uninstall:
-	@echo "Move $(DEST) to the Trash to remove ResearchOS.app (your data stays in $(ROOT)/data)."
+	@echo "Move $(DEST) to the Trash to remove Coralfish.app (your data stays in $(ROOT)/data)."
 
 clean:
 	@echo "Delete desktop/macos/build to clean (it is git-ignored)."

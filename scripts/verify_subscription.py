@@ -59,8 +59,8 @@ def show(adapters: list[dict]) -> None:
 async def run(args: argparse.Namespace) -> bool:
     from app.services.context import AppContext
 
-    data = Path(tempfile.mkdtemp(prefix="researchos-sub-"))
-    settings = Settings(RESEARCHOS_DATA_DIR=str(data), RESEARCHOS_MOCK_DELAY_MS="0")
+    data = Path(tempfile.mkdtemp(prefix="coralfish-sub-"))
+    settings = Settings(CORALFISH_DATA_DIR=str(data), CORALFISH_MOCK_DELAY_MS="0")
     ctx = AppContext(settings)
     await ctx.startup()
     try:

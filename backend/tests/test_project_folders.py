@@ -90,7 +90,7 @@ async def test_own_folder_layout(h: Harness):
         assert (folder / d).is_dir()
     assert not (folder / "code").exists()
     assert "How fast batteries wear." in (folder / "README.md").read_text()
-    assert json.loads((folder / ".researchos" / "project.json").read_text())["id"] == p["id"]
+    assert json.loads((folder / ".coralfish" / "project.json").read_text())["id"] == p["id"]
     assert json.loads((folder / "canvas.json").read_text()) == folders.empty_canvas("Battery wear study")
     again = await create(h)
     assert again["folder"]["slug"] == "battery-wear-study-2"
@@ -119,13 +119,20 @@ async def test_readme_follows_renames_until_the_human_edits_it(h: Harness):
 async def test_reserved_files_cannot_be_written_or_deleted(h: Harness):
     p = await create(h)
     ws = h.ctx.workspace(p["id"])
-    for rel in ("canvas.json", "Canvas.JSON", ".researchos/project.json", ".ResearchOS/x"):
+    for rel in (
+        "canvas.json",
+        "Canvas.JSON",
+        ".coralfish/project.json",
+        ".Coralfish/x",
+        ".researchos/project.json",
+        ".ResearchOS/x",
+    ):
         with pytest.raises(WorkspaceError) as e:
             ws.write_text(rel, "{}", overwrite=True)
         assert e.value.status == 403
     with pytest.raises(WorkspaceError):
         ws.delete("canvas.json")
-    for folder in (".", "./", ".researchos"):  # an empty folder means context/, where any name is fine
+    for folder in (".", "./", ".coralfish", ".researchos"):  # an empty folder means context/, where any name is fine
         r = await h.client.post(
             f"/api/projects/{p['id']}/files",
             files={"file": ("canvas.json", b"{}")},
@@ -224,7 +231,7 @@ async def test_old_workspace_keeps_working_then_is_copied(h: Harness):
     assert moved.status_code == 200, moved.text
     new = projects_dir(h) / "old-study"
     assert (new / "reports" / "r.md").read_text() == "old report\n"
-    assert json.loads((new / ".researchos" / "project.json").read_text())["id"] == p["id"]
+    assert json.loads((new / ".coralfish" / "project.json").read_text())["id"] == p["id"]
     assert old.is_dir()  # copied, not moved
     assert {e["name"]: e["state"] for e in await h.get("/api/legacy-workspaces")}[p["id"]] == "moved"
     await h.post(f"/api/projects/{p['id']}/folder/move", {}, 409)  # already has a folder

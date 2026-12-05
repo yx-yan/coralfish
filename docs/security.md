@@ -1,15 +1,15 @@
 # Security model
 
-ResearchOS is a local, single-user tool. v0.1 has **no authentication** and must not be exposed to a
+Coralfish is a local, single-user tool. v0.1 has **no authentication** and must not be exposed to a
 network. This page describes what is enforced in code and what is not.
 
 ## Network exposure
 
 - The server binds to `127.0.0.1` by default and refuses to start on a non-loopback address unless
-  `RESEARCHOS_CONTAINER=1` is set (the Docker image sets it; `docker-compose.yml` publishes the port
+  `CORALFISH_CONTAINER=1` is set (the Docker image sets it; `docker-compose.yml` publishes the port
   on `127.0.0.1` only).
 - `TrustedHostMiddleware` rejects requests whose `Host` header is not in
-  `RESEARCHOS_ALLOWED_HOSTS` (DNS-rebinding protection). CORS allows only the local dev origins.
+  `CORALFISH_ALLOWED_HOSTS` (DNS-rebinding protection). CORS allows only the local dev origins.
 - Responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and
   `Referrer-Policy: no-referrer`.
 
@@ -49,14 +49,14 @@ installation, network calls from tools, sending email or messages, access to rem
 - An attached repository is only ever read, through `RepoView.resolve` with the same rules. Agents
   see only the files `git ls-files` shows (tracked, or untracked and not ignored); `.git/`, `.env*`,
   key files and other secrets patterns are always hidden, symbolic links are not followed, and
-  binary files are not read. The ResearchOS data folder cannot be attached. `RepoView` runs `git`
+  binary files are not read. The Coralfish data folder cannot be attached. `RepoView` runs `git`
   with an argv list and a minimal environment.
 - Test and experiment jobs (ADR 0008 step 4) run only commands the human named, as argv lists, under `sandbox-exec`.
   Agents choose a command and give typed values (integer, number, word, one of a list, a file under a
   folder); they never write a command line or set the environment. The sandbox:
   no network (loopback included), no reads under `/Users`, `/Volumes` or the temp folders except the
   worktree, the interpreter and data folders the human listed (never the home folder, a hidden folder
-  in it, the repository's working copy or the ResearchOS data folder), and writes only in the job's
+  in it, the repository's working copy or the Coralfish data folder), and writes only in the job's
   output folder. Their output reaches the reviewer marked as untrusted. Real tests:
   `docs/provider-compatibility.md`, "Jobs".
 
@@ -78,7 +78,7 @@ installation, network calls from tools, sending email or messages, access to rem
 
 ## Subscription CLIs (Local Agent Gateway)
 
-- ResearchOS never reads, stores or forwards OAuth tokens, cookies or session files. It runs the
+- Coralfish never reads, stores or forwards OAuth tokens, cookies or session files. It runs the
   vendors' own status commands (`claude auth status`, `codex login status`) and reads only the
   selected auth *type* from the Gemini CLI settings. Sign-in happens only in the vendors' tools.
 - CLIs are started with `asyncio.create_subprocess_exec` and an argv list (never a shell string),
@@ -87,12 +87,12 @@ installation, network calls from tools, sending email or messages, access to rem
   per-token billing.
 - CLI built-in tools are off: Claude Code with `--tools "" --safe-mode --strict-mcp-config
   --permission-prompts none`, Codex with `--sandbox read-only`, Gemini with `--approval-mode plan`.
-  File writes still go only through ResearchOS's own approval gate. The exception is a coding task
+  File writes still go only through Coralfish's own approval gate. The exception is a coding task
   with a `repo.write` grant: Codex runs in its worktree under a custom permission profile, Claude Code
   under `--restricted` with file tools only (no commands, no web). Both were tested for real, and the
   diff check afterwards does not trust either.
-- Subscription adapters are disabled in a shared deployment (`RESEARCHOS_DEPLOYMENT=shared` or a
-  non-loopback host). ResearchOS exposes no general model API, so a subscription cannot be turned
+- Subscription adapters are disabled in a shared deployment (`CORALFISH_DEPLOYMENT=shared` or a
+  non-loopback host). Coralfish exposes no general model API, so a subscription cannot be turned
   into a service for other people.
 - Billing guard: API-key logins are refused, extra (paid) usage stops a call, plan limits pause the
   workflow, and an unknown billing state needs the user's confirmation. Details:
@@ -103,7 +103,7 @@ installation, network calls from tools, sending email or messages, access to rem
 In **Mock mode** nothing leaves the machine. In **Subscription mode** prompts, agent context,
 project memory, referenced files and whatever an agent reads from an attached repository go to the vendor of each agent's CLI under your own account and
 that vendor's terms. In **Manual Chat** nothing is sent automatically; you decide what to paste.
-**Paid API mode** is off unless `RESEARCHOS_ALLOW_PAID_API=true`, and switching to it requires an
+**Paid API mode** is off unless `CORALFISH_ALLOW_PAID_API=true`, and switching to it requires an
 explicit acknowledgement (enforced by the API) that content is sent to the configured cloud
 providers, which bill per token.
 

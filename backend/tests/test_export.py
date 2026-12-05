@@ -26,7 +26,7 @@ async def test_a_simulated_workflow_exports_every_part(h: Harness):
     r = await h.client.get(f"/api/projects/{pid}/workflows/{wid}/export")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/markdown")
-    assert f'filename="researchos-{wid}-r0.md"' in r.headers["content-disposition"]
+    assert f'filename="coralfish-{wid}-r0.md"' in r.headers["content-disposition"]
     text = r.text
     assert text.startswith(f"# Workflow {wid}: ")
     assert "**Simulated.** Every model call in this workflow was answered by the Mock provider" in text
@@ -48,7 +48,7 @@ async def test_a_simulated_workflow_exports_every_part(h: Harness):
 
 async def test_runs_code_and_diffs_are_exported_with_paths_hidden(tmp_path, repo_dir, codex, monkeypatch):  # noqa: F811
     monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
-    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    env = {**gateway_env(tmp_path), "CORALFISH_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
     async with Harness(tmp_path / "data", **env) as h:
         pid = await coding_project(h, repo_dir, ["src/**"])
         scripted_plan(h, coding_plan())
@@ -56,7 +56,7 @@ async def test_runs_code_and_diffs_are_exported_with_paths_hidden(tmp_path, repo
         await h.idle()
         wid = r.json()["workflow"]["id"]
         text = (await h.client.get(f"/api/projects/{pid}/workflows/{wid}/export")).text
-        assert "#### Code (observed by ResearchOS)" in text and "`src/pkg/model.py`" in text
+        assert "#### Code (observed by Coralfish)" in text and "`src/pkg/model.py`" in text
         assert "## Appendix: code diffs" in text and "+    return x" in text
         assert str(h.data_dir) not in text
 
@@ -70,7 +70,7 @@ async def test_experiment_runs_are_listed_with_their_outputs(tmp_path, exp_repo_
         await h.idle()
         [job] = await h.get(f"/api/projects/{pid}/jobs")
         text = (await h.client.get(f"/api/projects/{pid}/workflows/{wid}/export")).text
-        assert "#### Experiment runs (observed by ResearchOS)" in text
+        assert "#### Experiment runs (observed by Coralfish)" in text
         assert f"**{job['id']}** `exp` on HEAD: succeeded, exit code 0" in text
         assert "Output files: `metrics.json`" in text and "training with seed 5" in text
         assert f"<data>/jobs/{pid}/{wid}/{job['id']}" in text  # the data folder is hidden
@@ -81,7 +81,7 @@ async def test_save_to_the_workspace_and_ownership(h: Harness):
     wid = await start_goal(h, pid)
     for _ in range(2):  # saving again replaces the earlier export
         r = await h.post(f"/api/projects/{pid}/workflows/{wid}/export/save", {}, 201)
-        assert r.json()["path"] == f"exports/researchos-{wid}-r0.md"
+        assert r.json()["path"] == f"exports/coralfish-{wid}-r0.md"
     text, _ = h.ctx.workspace(pid).read_text(r.json()["path"])
     assert text.startswith(f"# Workflow {wid}")
     other = (await h.post("/api/projects", {"name": "Other", "description": "", "context": ""}, 201)).json()["id"]

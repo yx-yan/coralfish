@@ -271,7 +271,7 @@ function SettingsForm() {
                 label="Test commands"
                 hint={
                   settings.jobs.available
-                    ? "One per line, name: command. After a coding task with a tests.run grant, ResearchOS runs them on its branch in a sandbox (no network, reads only the worktree, the interpreter and the data folders below). {python} is the interpreter above."
+                    ? "One per line, name: command. After a coding task with a tests.run grant, Coralfish runs them on its branch in a sandbox (no network, reads only the worktree, the interpreter and the data folders below). {python} is the interpreter above."
                     : `Saved, but not run on this system: ${settings.jobs.reason}`
                 }
               >

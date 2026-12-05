@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../backend"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-RESEARCHOS_DATA_DIR="$tmp" .venv/bin/alembic upgrade head
+CORALFISH_DATA_DIR="$tmp" .venv/bin/alembic upgrade head
 next=$(printf "%04d" $(( $(ls app/migrations/versions | grep -c '^[0-9]\{4\}_') + 1 )))
-RESEARCHOS_DATA_DIR="$tmp" .venv/bin/alembic revision --autogenerate --rev-id "$next" -m "$1"
+CORALFISH_DATA_DIR="$tmp" .venv/bin/alembic revision --autogenerate --rev-id "$next" -m "$1"
 .venv/bin/ruff format app/migrations/versions >/dev/null
 echo "Review backend/app/migrations/versions/${next}_*.py, then run the tests (test_migration.py checks it)."

@@ -37,10 +37,10 @@ def fake_bin(tmp: Path, name: str = "claude", script: str = "fake_claude.py") ->
 
 def gateway_env(tmp: Path) -> dict[str, str]:
     return {
-        "RESEARCHOS_CLAUDE_BIN": fake_bin(tmp),
-        "RESEARCHOS_CODEX_BIN": str(tmp / "missing" / "codex"),
-        "RESEARCHOS_GEMINI_BIN": str(tmp / "missing" / "gemini"),
-        "RESEARCHOS_PROVIDER_IDLE_TIMEOUT_S": "20",
+        "CORALFISH_CLAUDE_BIN": fake_bin(tmp),
+        "CORALFISH_CODEX_BIN": str(tmp / "missing" / "codex"),
+        "CORALFISH_GEMINI_BIN": str(tmp / "missing" / "gemini"),
+        "CORALFISH_PROVIDER_IDLE_TIMEOUT_S": "20",
     }
 
 
@@ -217,7 +217,7 @@ async def test_api_key_login_and_shared_deployment_disable_the_adapter(tmp_path,
         assert not claude["enabled"] and "billed per token" in claude["reason"]
         assert not (await h.post("/api/gateway/claude_code/probe")).json()["result"]["ok"]
     scenario("ok")
-    async with Harness(tmp_path / "d2", RESEARCHOS_DEPLOYMENT="shared", **gateway_env(tmp_path)) as h:
+    async with Harness(tmp_path / "d2", CORALFISH_DEPLOYMENT="shared", **gateway_env(tmp_path)) as h:
         claude = (await h.get("/api/gateway?refresh=true"))["adapters"][0]
         assert claude["compliance"]["verdict"] == "not_allowed" and not claude["enabled"]
 
@@ -241,7 +241,7 @@ async def test_subscription_workflow_runs_on_the_cli_with_real_handoffs(g: Harne
     assert runs and not any(r["anthropic_key"] for r in runs)  # key stripped from the CLI's env
     runs = [r for r in runs if "connectivity probe" not in r["argv"][r["argv"].index("--system-prompt") + 1]]
     assert all(r["argv"][r["argv"].index("--model") + 1] == "sonnet" for r in runs)
-    assert all("researchos-claude_code-" in r["cwd"] for r in runs)  # empty temp dir per run
+    assert all("coralfish-claude_code-" in r["cwd"] for r in runs)  # empty temp dir per run
     # T2's prompt carries T1's output: agents pass real information, not the same question twice.
     tasks = await g.get(f"/api/projects/{pid}/tasks")
     assert {t["key"]: t["status"] for t in tasks} == {"T1": "completed", "T2": "completed"}
@@ -441,7 +441,7 @@ async def test_manual_chat_reply_and_handoff(h: Harness):
 
 async def test_subscription_mode_without_any_enabled_cli_never_touches_a_paid_api(tmp_path, scenario):
     env = gateway_env(tmp_path)
-    env["RESEARCHOS_CLAUDE_BIN"] = str(tmp_path / "missing" / "claude")
+    env["CORALFISH_CLAUDE_BIN"] = str(tmp_path / "missing" / "claude")
     async with Harness(tmp_path / "data", DEEPSEEK_API_KEY="sk-test", **env) as h:
         pid = await h.project_id()
         await set_mode(h, pid, "subscription")
@@ -453,9 +453,9 @@ async def test_subscription_mode_without_any_enabled_cli_never_touches_a_paid_ap
 
 
 async def test_default_mode_applies_to_new_projects_but_never_a_disabled_paid_mode(tmp_path):
-    async with Harness(tmp_path / "a", RESEARCHOS_DEFAULT_MODE="subscription") as h:
+    async with Harness(tmp_path / "a", CORALFISH_DEFAULT_MODE="subscription") as h:
         assert (await h.get("/api/projects"))[0]["mode"] == "subscription"
-    async with Harness(tmp_path / "b", RESEARCHOS_DEFAULT_MODE="live") as h:
+    async with Harness(tmp_path / "b", CORALFISH_DEFAULT_MODE="live") as h:
         assert (await h.get("/api/projects"))[0]["mode"] == "mock"
 
 
@@ -495,7 +495,7 @@ def test_fit_sections_keeps_short_outputs_whole_and_marks_cuts():
     out = fit_sections([("### T1", "α" * 50_000), ("### T2", "β" * 300), ("### T3", "γ" * 50_000)], 20_000)
     assert out.count("β") == 300  # the short one is untouched
     assert out.count("α") == out.count("γ") == (20_000 - 300) // 2
-    assert out.count("[truncated by ResearchOS: showing 9,850 of 50,000 characters]") == 2
+    assert out.count("[truncated by Coralfish: showing 9,850 of 50,000 characters]") == 2
 
 
 async def test_plan_leaves_review_proposal_and_report_to_the_platform(h: Harness, monkeypatch):
@@ -558,7 +558,7 @@ async def test_review_gets_full_outputs_and_acceptance_criteria(h: Harness, monk
     prompts_text = "\n".join(c["prompt"] for c in seen)
     assert prompts_text.count(long_output.strip()) == len(tasks)  # every task reviewed exactly once
     for c in seen:
-        assert "truncated by ResearchOS" not in c["prompt"].split("Acceptance criteria", 1)[1]
+        assert "truncated by Coralfish" not in c["prompt"].split("Acceptance criteria", 1)[1]
     assert criteria and all(c in prompts_text for c in criteria)
     # Nobody reviews their own task.
     with h.ctx.tx() as s:
@@ -625,7 +625,7 @@ def test_antigravity_empty_answer_after_a_denied_tool_is_a_failed_call():
 
 
 def agy_env(tmp: Path) -> dict[str, str]:
-    return {**gateway_env(tmp), "RESEARCHOS_ANTIGRAVITY_BIN": fake_bin(tmp, "agy", "fake_agy.py")}
+    return {**gateway_env(tmp), "CORALFISH_ANTIGRAVITY_BIN": fake_bin(tmp, "agy", "fake_agy.py")}
 
 
 async def test_cross_vendor_workflow_with_antigravity_researcher(tmp_path, scenario, monkeypatch):

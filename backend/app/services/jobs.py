@@ -325,12 +325,12 @@ def run(spec: JobSpec, cancel: threading.Event | None = None) -> JobResult:
         status = "succeeded" if code == 0 else "failed"
     text = tail(log_path)
     if status == "memory":
-        text += f"\n[ResearchOS: stopped, memory above {lim.mem_mb} MB]"
+        text += f"\n[Coralfish: stopped, memory above {lim.mem_mb} MB]"
     elif status == "timeout":
-        text += f"\n[ResearchOS: stopped after the {lim.wall_s:.0f} s wall-clock limit]"
+        text += f"\n[Coralfish: stopped after the {lim.wall_s:.0f} s wall-clock limit]"
     elif status == "cancelled":
-        text += "\n[ResearchOS: cancelled by the human]"
+        text += "\n[Coralfish: cancelled by the human]"
     elif code is not None and code < 0 and -code == signal.SIGXCPU:
-        text += f"\n[ResearchOS: a process used more than {lim.cpu_s} s of CPU time]"
+        text += f"\n[Coralfish: a process used more than {lim.cpu_s} s of CPU time]"
     shutil.rmtree(tmp, ignore_errors=True)
     return JobResult(status, code, time.monotonic() - start, peak, text, str(log_path), stray)

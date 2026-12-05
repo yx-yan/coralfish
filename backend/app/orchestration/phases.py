@@ -517,7 +517,7 @@ class PhasesMixin:
         if test_names and tests["level"] != "off":
             out += (
                 f"tests.run: {tests['level']} (scope {tests['scope']}). A coding task may request tests.run with "
-                f"command names from: {', '.join(test_names)}. After its code is committed, ResearchOS runs them in "
+                f"command names from: {', '.join(test_names)}. After its code is committed, Coralfish runs them in "
                 "a sandbox and the reviewer sees the real result.\n"
             )
         experiments = (s.get(Project, project_id).repo_settings or {}).get("experiment_commands") or {}
@@ -627,7 +627,7 @@ class PhasesMixin:
         names = self._test_commands(project, task)
         if names:
             note += (
-                f" After you finish, ResearchOS runs these test commands on your branch and shows the reviewer "
+                f" After you finish, Coralfish runs these test commands on your branch and shows the reviewer "
                 f"the real result: {', '.join(names)}."
             )
         return run, note
@@ -721,7 +721,7 @@ class PhasesMixin:
             allow = permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "repo.write")
             code = dict((task.input or {}).get("code") or {})
             wt = Path(code["worktree"])
-            result = worktree.check_and_commit(wt, allow, f"ResearchOS {wf_id} {task.key}: {task.title}"[:200])
+            result = worktree.check_and_commit(wt, allow, f"Coralfish {wf_id} {task.key}: {task.title}"[:200])
             stat, _ = worktree.diff(wt, code["base"])
             # A task resumed after its code was committed (a restart during its tests) changes nothing
             # new; the commits already on its branch still count.
@@ -954,7 +954,7 @@ class PhasesMixin:
         return True
 
     def _observed(self, s: Session, tasks: list[Task]) -> str:
-        """What ResearchOS itself saw happen for these tasks: committed code, the tests it ran and the
+        """What Coralfish itself saw happen for these tasks: committed code, the tests it ran and the
         experiment runs, with their real outcomes. Written by the platform, so a reviewer or the manager
         can tell what was observed from what an agent says it did."""
         lines = []
@@ -972,7 +972,7 @@ class PhasesMixin:
                     )
                     summary = _pytest_summary(x.get("log_tail") or "")
                     lines.append(
-                        f"  - tests `{x['command']}` run by ResearchOS on that branch: {x['status']} ({detail})"
+                        f"  - tests `{x['command']}` run by Coralfish on that branch: {x['status']} ({detail})"
                         + (f", {summary}" if summary else "")
                     )
             for j in s.scalars(select(Job).where(Job.task_id == t.id).order_by(Job.created_at)):
@@ -984,7 +984,7 @@ class PhasesMixin:
         if not lines:
             return ""
         return (
-            "\n\nObserved by ResearchOS (platform records, not agent claims; trust these over any agent's "
+            "\n\nObserved by Coralfish (platform records, not agent claims; trust these over any agent's "
             "statement about what was or was not run):\n" + "\n".join(lines)
         )
 
@@ -1092,7 +1092,7 @@ class PhasesMixin:
                     f"- **{t.key}** on branch `{code['branch']}` (from `{code['base'][:10]}`): {files}"
                     + (f"; discarded: {len(code['rejected'])}" if code.get("rejected") else "")
                     + (
-                        "; tests run by ResearchOS: "
+                        "; tests run by Coralfish: "
                         + ", ".join(f"`{x['command']}` {x['status']}" for x in code["tests"])
                         if code.get("tests")
                         else ""
@@ -1102,7 +1102,7 @@ class PhasesMixin:
             return ""
         project = s.get(Project, wf.project_id)
         return (
-            "\n\n## Code changes (added by ResearchOS)\n\n" + "\n".join(rows) + "\n\nInspect a branch in the "
+            "\n\n## Code changes (added by Coralfish)\n\n" + "\n".join(rows) + "\n\nInspect a branch in the "
             f"repository with `git -C {project.repo_path} diff <base>..<branch>`. Merging is up to you. "
             "To remove a worktree and its branch: `git worktree remove <path>` and `git branch -D <branch>`.\n"
         )
@@ -1122,10 +1122,10 @@ class PhasesMixin:
 
     @staticmethod
     def _tests_for_review(tests: list[dict[str, Any]] | None) -> str:
-        """Test results observed by ResearchOS, so the reviewer can check the agent's own claims."""
+        """Test results observed by Coralfish, so the reviewer can check the agent's own claims."""
         if not tests:
             return ""
-        parts = ["\n\nTests run by ResearchOS on this branch (observed, not reported by the agent):"]
+        parts = ["\n\nTests run by Coralfish on this branch (observed, not reported by the agent):"]
         for t in tests:
             head = f"- `{t['command']}`: {t['status']}"
             if t.get("exit_code") is not None:

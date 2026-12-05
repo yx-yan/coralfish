@@ -25,7 +25,7 @@ test("create a project in its own folder; it opens in the studio", async ({ page
 });
 
 test("create a project inside a repository", async ({ page, request }) => {
-  const repo = join(mkdtempSync(join(tmpdir(), "researchos-e2e-repo-")), "thesis");
+  const repo = join(mkdtempSync(join(tmpdir(), "coralfish-e2e-repo-")), "thesis");
   mkdirSync(join(repo, "src"), { recursive: true });
   writeFileSync(join(repo, "src", "model.py"), "x = 1\n");
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com" };

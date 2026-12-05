@@ -178,7 +178,7 @@ function TaskDetail({
                 </ul>
               )}
               {(t.output_data.code.tests ?? []).length > 0 && (
-                <ul className="mt-1 space-y-0.5 text-xs" aria-label="Tests run by ResearchOS">
+                <ul className="mt-1 space-y-0.5 text-xs" aria-label="Tests run by Coralfish">
                   {t.output_data.code.tests!.map((x) => (
                     <li key={x.command}>
                       Tests <code>{x.command}</code>:{" "}

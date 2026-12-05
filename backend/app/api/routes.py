@@ -284,7 +284,7 @@ def move_project_folder(pid: str, body: FolderMove, ctx: Ctx) -> dict[str, Any]:
 @router.post("/projects/{pid}/folder/relink")
 def relink_project_folder(pid: str, body: FolderRelink, ctx: Ctx) -> dict[str, Any]:
     """Point a project at its folder after the human moved it. Accepted only when the folder's
-    .researchos/project.json names this project (ADR 0009)."""
+    .coralfish/project.json names this project (ADR 0009)."""
     with ctx.tx() as s:
         p = s.get(Project, pid)
         if p is None:
@@ -296,7 +296,7 @@ def relink_project_folder(pid: str, body: FolderRelink, ctx: Ctx) -> dict[str, A
             raise HTTPException(400, "Give the absolute path of the moved project folder.")
         marker = folders.read_marker(raw)
         if not marker or marker.get("id") != p.id:
-            raise HTTPException(409, "That folder is not this project's folder (its .researchos/project.json differs).")
+            raise HTTPException(409, "That folder is not this project's folder (its .coralfish/project.json differs).")
         if p.placement == "repo":
             repo = Path(p.repo_path or "")
             folders.check_existing(raw, repo_root=repo)
@@ -305,7 +305,7 @@ def relink_project_folder(pid: str, body: FolderRelink, ctx: Ctx) -> dict[str, A
             folder = raw.resolve()
             for forbidden in (folders.REPO_ROOT.resolve(), ctx.settings.data_dir.resolve()):
                 if folder.is_relative_to(forbidden):
-                    raise HTTPException(403, "A project folder cannot be inside the ResearchOS folder or its data.")
+                    raise HTTPException(403, "A project folder cannot be inside the Coralfish folder or its data.")
         p.folder_path = str(folder)
         ctx.forget_folder(pid)
         ctx.activity(s, pid, "human", "project.folder", f"Project folder set to {folder}")
@@ -360,8 +360,8 @@ def patch_project(pid: str, body: ProjectPatch, ctx: Ctx) -> dict[str, Any]:
         if body.mode == "live" and not ctx.settings.allow_paid_api:
             raise HTTPException(
                 400,
-                "Paid API mode is turned off. ResearchOS never needs a paid API; set "
-                "RESEARCHOS_ALLOW_PAID_API=true only if you want this optional extension.",
+                "Paid API mode is turned off. Coralfish never needs a paid API; set "
+                "CORALFISH_ALLOW_PAID_API=true only if you want this optional extension.",
             )
         if body.mode == "live" and p.mode != "live":
             if not (body.acknowledge_cloud or p.live_acknowledged):
@@ -409,7 +409,7 @@ def _validate_repo(ctx: AppContext, raw: str) -> Path | None:
     try:
         root = validate_repo_path(raw)
         if root == ctx.settings.data_dir.resolve() or root.is_relative_to(ctx.settings.data_dir.resolve()):
-            raise RepoError("The ResearchOS data folder cannot be attached.")
+            raise RepoError("The Coralfish data folder cannot be attached.")
         RepoView(root).files()  # git must be able to list it
     except RepoError as e:
         raise HTTPException(e.status, str(e)) from e
@@ -890,7 +890,7 @@ ACTIVE_WF = ("running", "waiting_approval", "waiting_job", "waiting_input", "pau
 
 @router.get("/projects/{pid}/branches")
 def list_branches(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
-    """Every coding task's branch, newest first, with what ResearchOS recorded about it."""
+    """Every coding task's branch, newest first, with what Coralfish recorded about it."""
     _project(ctx, pid)
     with ctx.tx() as s:
         rows = s.execute(

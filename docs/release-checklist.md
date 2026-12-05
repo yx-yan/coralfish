@@ -6,7 +6,7 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 
 - [x] **(owner)** Fill in the copyright holder in `LICENSE` (Yuxuan Yan, 2026-12-05).
 - [x] **(owner)** Confirm the repository URL used in the README and the sidebar link
-      (`github.com/yx-yan/research-os`).
+      (`github.com/yx-yan/coralfish`).
 - [x] `git ls-files` contains no `.env`, `data/`, `*.db`, uploads or private documents (2026-12-05).
 - [x] Search history for secrets: `git log -p | grep -iE "sk-|api[_-]?key|token"` returns nothing real
       (2026-12-05: no keys, tokens, private keys, local paths or e-mail addresses in any commit).

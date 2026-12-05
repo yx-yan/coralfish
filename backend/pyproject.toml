@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "research-os"
+name = "coralfish"
 version = "0.1.0"
-description = "YanX ResearchOS: a local-first multi-agent workspace with human approval gates."
+description = "Coralfish: a local-first multi-agent workspace with human approval gates."
 requires-python = ">=3.12"
 license = "MIT"
 dependencies = [

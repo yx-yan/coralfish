@@ -154,7 +154,7 @@ async def test_pause_resume_and_cancel(h: Harness):
 
 
 async def test_pause_while_running_then_resume(tmp_path):
-    async with Harness(tmp_path, RESEARCHOS_MOCK_DELAY_MS="5") as h:
+    async with Harness(tmp_path, CORALFISH_MOCK_DELAY_MS="5") as h:
         pid = await h.project_id()
         r = await h.post(f"/api/projects/{pid}/messages", {"content": "Study battery ageing", "mode": "goal"}, 201)
         wid = r.json()["workflow"]["id"]

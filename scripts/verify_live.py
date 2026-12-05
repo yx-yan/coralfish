@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a real provider with real (billed) API calls. OPTIONAL: ResearchOS never needs a paid API.
+"""Verify a real provider with real (billed) API calls. OPTIONAL: Coralfish never needs a paid API.
 
 For the subscription CLIs use scripts/verify_subscription.py instead.
 
@@ -61,13 +61,13 @@ async def smoke(settings: Settings, provider: str, model: str) -> bool:
 async def workflow(settings_kwargs: dict) -> bool:
     from app.services.context import AppContext
 
-    data = Path(tempfile.mkdtemp(prefix="researchos-live-"))
+    data = Path(tempfile.mkdtemp(prefix="coralfish-live-"))
     # This script is the explicit, human-run paid API check, so it turns the optional API mode on.
     settings = Settings(
         **settings_kwargs,
-        RESEARCHOS_DATA_DIR=str(data),
-        RESEARCHOS_MOCK_DELAY_MS="0",
-        RESEARCHOS_ALLOW_PAID_API="true",
+        CORALFISH_DATA_DIR=str(data),
+        CORALFISH_MOCK_DELAY_MS="0",
+        CORALFISH_ALLOW_PAID_API="true",
     )
     ctx = AppContext(settings)
     await ctx.startup()

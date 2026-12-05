@@ -64,7 +64,7 @@ from app.services.workspace import WorkspaceError
 if TYPE_CHECKING:
     from app.services.context import AppContext
 
-log = logging.getLogger("researchos.engine")
+log = logging.getLogger("coralfish.engine")
 
 
 def _read_label(call: dict[str, Any]) -> str:

@@ -22,12 +22,12 @@ COPY config /app/config
 COPY --from=web /web/dist /app/frontend/dist
 
 # Inside the container the server listens on all interfaces; docker-compose.yml publishes the port
-# on 127.0.0.1 only. RESEARCHOS_CONTAINER=1 acknowledges that.
-ENV RESEARCHOS_HOST=0.0.0.0 \
-    RESEARCHOS_PORT=8000 \
-    RESEARCHOS_CONTAINER=1 \
-    RESEARCHOS_DATA_DIR=/data \
-    RESEARCHOS_PROJECTS_DIR=/projects
+# on 127.0.0.1 only. CORALFISH_CONTAINER=1 acknowledges that.
+ENV CORALFISH_HOST=0.0.0.0 \
+    CORALFISH_PORT=8000 \
+    CORALFISH_CONTAINER=1 \
+    CORALFISH_DATA_DIR=/data \
+    CORALFISH_PROJECTS_DIR=/projects
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s \
