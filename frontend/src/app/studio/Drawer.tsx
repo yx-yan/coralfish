@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { engineLabel } from "@/components/agent";
 import { Markdown } from "@/components/Markdown";
+import { Link } from "react-router";
 import { api, p } from "@/lib/api";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
@@ -84,6 +85,7 @@ export function Drawer({
   status,
   messages,
   onShowWaiting,
+  openWork = true,
 }: {
   pid: string;
   mode: Mode | undefined;
@@ -93,6 +95,8 @@ export function Drawer({
   status: AgentStatus[] | undefined;
   messages: Message[] | undefined;
   onShowWaiting: () => void;
+  /** Link an agent thread to that agent's work log (off on the work log itself). */
+  openWork?: boolean;
 }) {
   const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
   const current = thread === "team" ? undefined : byId[thread];
@@ -151,6 +155,14 @@ export function Drawer({
               <div className="truncate font-medium">{current.name}</div>
               <div className="truncate text-xs text-ros-muted">{engineLabel(current, mode)}</div>
             </div>
+            {openWork && (
+              <Link
+                to={`/next/p/${pid}/a/${current.id}`}
+                className="ml-auto shrink-0 text-[13px] text-ros-muted hover:text-ros-ink"
+              >
+                Open work →
+              </Link>
+            )}
           </>
         ) : (
           <>

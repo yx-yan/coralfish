@@ -31,7 +31,7 @@ from app.models import (
     iso,
 )
 from app.services import canvas as canvas_service
-from app.services import commands, export, jobs, serialize, worktree
+from app.services import commands, export, jobs, serialize, worklog, worktree
 from app.services import projects as folders
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.jobs import experiment_limits
@@ -647,6 +647,14 @@ def agents_status(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
             focus = canvas_service.focus_ref(s, a, live, gates[0] if gates else None, wf) if status != "idle" else None
             out.append({"id": a.id, "status": status, "now": now, "segments": segments, "last": last, "focus": focus})
     return out
+
+
+@router.get("/projects/{pid}/agents/{aid}/worklog")
+def agent_worklog(pid: str, aid: str, ctx: Ctx, workflow_id: str | None = Query(None, max_length=40)) -> dict:
+    """Level 3: the agent's steps in one workflow (the latest it took part in by default)."""
+    with ctx.tx() as s:
+        agent = _owned(s.get(Agent, aid), pid, "Agent")
+        return worklog.build(ctx, s, pid, agent, workflow_id)
 
 
 class CanvasPut(BaseModel):
