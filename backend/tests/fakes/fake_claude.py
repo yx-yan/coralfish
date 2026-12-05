@@ -2,6 +2,8 @@
 
 Behaviour is chosen with FAKE_CLI_SCENARIO: ok | api_key | overage_on | using_overage | rejected |
 hang | crash | logged_out. Each run appends its argv to FAKE_CLI_LOG (if set) for assertions.
+A coding run (`--restricted`) writes FAKE_CLAUDE_EDITS (JSON: {relative path: content}) into its working
+folder before answering, as the real CLI's Edit and Write tools do.
 """
 
 import json
@@ -49,7 +51,14 @@ if log:
             )
             + "\n"
         )
-system = args[args.index("--system-prompt") + 1] if "--system-prompt" in args else ""
+flag = "--system-prompt" if "--system-prompt" in args else "--append-system-prompt"
+system = args[args.index(flag) + 1] if flag in args else ""
+if "--restricted" in args:
+    for rel, content in json.loads(os.environ.get("FAKE_CLAUDE_EDITS", "{}")).items():
+        path = os.path.join(os.getcwd(), rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(content)
 sid = "sess-" + str(os.getpid())
 emit(
     {

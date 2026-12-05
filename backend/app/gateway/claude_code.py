@@ -8,6 +8,12 @@ carries the final text and usage.
 The CLI runs as a plain model: `--system-prompt` replaces Claude Code's own prompt, `--tools ""`
 removes every built-in tool, `--safe-mode` skips the user's CLAUDE.md, hooks, plugins and MCP servers,
 and the working directory is an empty temporary folder. ResearchOS keeps its own tool gate.
+
+A coding task (ADR 0008 step 5) runs in its worktree with `--restricted` and only the file tools
+(`CODING_TOOLS`): no Bash, no web tools, file tools confined to the worktree (symbolic links that lead
+out included), and writes to settings and git files denied because nobody can approve a prompt. Real
+tests: `docs/provider-compatibility.md`, "Claude Code as a coding agent". It cannot run commands, so
+ResearchOS runs the task's test commands afterwards (`tests.run`).
 """
 
 from __future__ import annotations
@@ -21,6 +27,7 @@ from app.providers.base import GatewayBlocked, ModelRequest, ProviderError, Stre
 
 # Extra-usage states that cannot produce a charge beyond the plan. Anything else needs consent.
 SAFE_OVERAGE = {"rejected", "disabled"}
+CODING_TOOLS = "Read,Edit,Write,Glob,Grep"
 EFFORT = {"low": "low", "high": "high", "max": "max"}
 
 
@@ -30,6 +37,7 @@ class ClaudeCodeAdapter(CLIAdapter):
     binary = "claude"
     web_app = "Claude (claude.ai)"
     probe_model = "haiku"
+    supports_coding = True
 
     async def detect_auth(self, path: str) -> AuthInfo:
         rc, out = await run_capture([path, "auth", "status"])
@@ -49,23 +57,12 @@ class ClaudeCodeAdapter(CLIAdapter):
         return AuthInfo(True, method, "api", f"Signed in with '{method}' via '{provider}', which is billed per token.")
 
     def build(self, path: str, request: ModelRequest, workdir: str) -> tuple[list[str], str, dict[str, str]]:
-        argv = [
-            path,
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--tools",
-            "",
-            "--safe-mode",
-            "--strict-mcp-config",
-            "--permission-prompts",
-            "none",
-            "--no-session-persistence",
-            "--system-prompt",
-            request.system,
-        ]
+        argv = [path, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+        if request.coding is None:
+            argv += ["--tools", "", "--safe-mode", "--strict-mcp-config", "--permission-prompts", "none"]
+            argv += ["--no-session-persistence", "--system-prompt", request.system]
+        else:
+            argv += coding_args(request.system)
         if request.model:
             argv += ["--model", request.model]
         if request.reasoning_effort in EFFORT:
@@ -127,6 +124,26 @@ class ClaudeCodeAdapter(CLIAdapter):
             if status == 429:
                 raise GatewayBlocked("quota", msg, usage=run.usage)
             raise classify(f"{msg} {stderr}", run.usage, retryable=status is None or status >= 500)
+
+
+def coding_args(system: str) -> list[str]:
+    """Flags for a coding run in the task's worktree (the process's working directory). Claude Code's own
+    coding prompt stays; ResearchOS's rules are appended. Never `--dangerously-skip-permissions` or
+    `bypassPermissions`: `acceptEdits` accepts edits inside the working directory only."""
+    return [
+        "--restricted",
+        "--tools",
+        CODING_TOOLS,
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--permission-mode",
+        "acceptEdits",
+        "--permission-prompts",
+        "none",
+        "--no-session-persistence",
+        "--append-system-prompt",
+        system,
+    ]
 
 
 def check_rate_limit(info: dict[str, Any], *, acknowledged: bool) -> None:

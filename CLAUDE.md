@@ -11,7 +11,11 @@ Claude-specific notes:
   `claude -p --output-format stream-json` under the user's own claude.ai login (ADR 0007,
   `docs/provider-compatibility.md`). Keep it on the unmodified binary, never use `--bare` (it bills
   through `ANTHROPIC_API_KEY`), never read or copy Claude credentials, and keep `--tools ""` and
-  `--safe-mode` so ResearchOS's own approval gate stays the only way to write files.
+  `--safe-mode` so ResearchOS's own approval gate stays the only way to write files. The one exception
+  is a coding task with a `repo.write` grant (ADR 0008 step 5): `claude_code.coding_args` runs it in the
+  task's worktree with `--restricted --tools Read,Edit,Write,Glob,Grep --permission-mode acceptEdits
+  --permission-prompts none`, which real tests showed confines it to the worktree. Never add Bash,
+  web tools, `--add-dir` or a permission bypass to it.
 - The event shapes the adapter relies on (`system/init.apiKeySource`, `rate_limit_event`,
   `stream_event`, `result`) were recorded from Claude Code 2.1.335. If a Claude Code update changes
   them, update `tests/fakes/fake_claude.py` from a real run first, then the adapter.

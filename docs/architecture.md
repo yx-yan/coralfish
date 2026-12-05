@@ -224,10 +224,14 @@ step 1). Nothing is ever written to it.
 
 ## Coding tasks
 
-[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md), step 3. A task whose grants
+[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md), steps 3 and 5. A task whose grants
 include `repo.write` becomes a coding task when the project is in Subscription mode, its agent runs on
-Codex CLI and Codex is enabled; otherwise the prompt says why code cannot change and the agent
-describes the change instead.
+Codex CLI or Claude Code and that CLI is enabled; otherwise the prompt says why code cannot change and
+the agent describes the change instead. Claude Code runs in the worktree with `--restricted` and file
+tools only (`claude_code.coding_args`): it cannot run commands, so its prompt says so and the task's
+`tests.run` commands are its only test evidence. The "Code & runs" page lists every branch with its
+files, diffstat, test results and full diff, every experiment run, and deletes a finished task's
+worktree and `researchos/` branch at the human's request.
 
 1. **Worktree.** `services/worktree.py` creates a worktree on branch `researchos/<workflow>-<task>`
    from the repository's `HEAD`, under `data/worktrees/<project>/`, and a private temp folder beside

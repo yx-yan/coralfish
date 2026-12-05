@@ -5,6 +5,7 @@ import { ActivityPage } from "./pages/Activity";
 import { AgentsPage } from "./pages/Agents";
 import { ApprovalsPage } from "./pages/Approvals";
 import { ChatPage } from "./pages/Chat";
+import { CodePage } from "./pages/Code";
 import { DashboardPage } from "./pages/Dashboard";
 import { FilesPage } from "./pages/Files";
 import { ManualPage } from "./pages/Manual";
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="approvals" element={<ApprovalsPage />} />
         <Route path="manual" element={<ManualPage />} />
         <Route path="agents" element={<AgentsPage />} />
+        <Route path="code" element={<CodePage />} />
         <Route path="files" element={<FilesPage />} />
         <Route path="memory" element={<MemoryPage />} />
         <Route path="activity" element={<ActivityPage />} />

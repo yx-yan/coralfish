@@ -262,3 +262,117 @@ async def test_a_coding_task_that_changes_nothing_fails(tmp_path, repo_dir, code
         assert wf["status"] == "failed" and "without changing any file" in (wf["error"] or ""), wf
         runs = [json.loads(x) for x in codex.read_text().splitlines()]
         assert not any("Review your teammates" in r["prompt"] for r in runs)  # no review of nothing
+
+
+# ---- Claude Code as the coding agent (ADR 0008 step 5) -------------------------------------------
+def test_claude_coding_argv_is_restricted_to_file_tools():
+    from app.gateway.claude_code import ClaudeCodeAdapter
+
+    run = CodingRun("/data/wt/t1", ["/opt/env"], "/data/wt/t1.tmp", ["/opt/env/bin"], [])
+    argv, _, env = ClaudeCodeAdapter(gateway=None).build(  # type: ignore[arg-type]
+        "/bin/claude", ModelRequest("RULES", [ChatTurn("user", "fix it")], "", coding=run), "/data/wt/t1"
+    )
+    assert "--restricted" in argv and argv[argv.index("--tools") + 1] == "Read,Edit,Write,Glob,Grep"
+    assert argv[argv.index("--permission-mode") + 1] == "acceptEdits"
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+    assert argv[argv.index("--append-system-prompt") + 1] == "RULES" and "--system-prompt" not in argv
+    assert "--safe-mode" in argv and "--strict-mcp-config" in argv
+    joined = " ".join(argv)
+    for forbidden in ("--dangerously-skip-permissions", "bypassPermissions", "--add-dir", "--bare", "Bash", "Web"):
+        assert forbidden not in joined
+    # A text task still has no tools at all.
+    argv, _, _ = ClaudeCodeAdapter(gateway=None).build(  # type: ignore[arg-type]
+        "/bin/claude", ModelRequest("SYS", [ChatTurn("user", "hi")], ""), "/tmp/x"
+    )
+    assert argv[argv.index("--tools") + 1] == "" and "--restricted" not in argv
+
+
+async def test_a_claude_code_coding_task_commits_and_researchos_runs_its_tests(tmp_path, repo_dir, codex, monkeypatch):
+    from sqlalchemy import select
+
+    from app.models import Task
+    from app.orchestration.prompts import PermissionRequest, Plan, PlannedTask
+    from app.services import jobs
+
+    monkeypatch.setenv("FAKE_CLAUDE_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
+    monkeypatch.setattr(jobs, "available", lambda: (True, ""))
+    monkeypatch.setattr(jobs, "run", lambda spec, cancel=None: jobs.JobResult("succeeded", 0, 0.1, 5.0, "3 passed", ""))
+    async with Harness(tmp_path / "data", **gateway_env(tmp_path)) as h:
+        assert (await h.post("/api/gateway/claude_code/probe")).json()["result"]["ok"]
+        pid = await h.project_id()
+        for a in await h.get(f"/api/projects/{pid}/agents"):
+            await h.client.patch(f"/api/projects/{pid}/agents/{a['id']}", json={"cli": "claude_code"})
+        r = await h.client.patch(
+            f"/api/projects/{pid}",
+            json={
+                "mode": "subscription",
+                "repo_path": str(repo_dir),
+                "repo_python": sys.executable,
+                "repo_test_commands": {"unit": "{python} -m pytest -q"},
+                "permissions": {"repo.write": {"level": "delegate", "scope": ["src/**"]}},
+            },
+        )
+        assert r.status_code == 200, r.text
+        plan = Plan(
+            tasks=[
+                PlannedTask(
+                    key="T1",
+                    title="Fix the reward sign",
+                    assignee="engineer",
+                    permissions=[
+                        PermissionRequest(capability="repo.write", scope=["src/**"], reason="fix it"),
+                        PermissionRequest(capability="tests.run", scope=["unit"], reason="check it"),
+                    ],
+                )
+            ]
+        )
+        scripted_plan(h, plan)
+        r = await h.post(f"/api/projects/{pid}/messages", {"content": "Fix the reward sign.", "mode": "goal"}, 201)
+        await h.idle()
+        wid = r.json()["workflow"]["id"]
+        wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+        assert wf["status"] == "waiting_approval", wf
+        with h.ctx.tx() as s:
+            code = s.scalars(select(Task).where(Task.workflow_id == wid)).one().output_data["code"]
+        assert code["files"] == ["src/pkg/model.py"] and code["commit"]
+        assert code["tests"][0]["status"] == "succeeded"
+        assert git(repo_dir, "show", f"{code['branch']}:src/pkg/model.py") == "def reward(x):\n    return x\n"
+        runs = [json.loads(x) for x in codex.read_text().splitlines()]
+        [coding] = [r for r in runs if "--restricted" in r["argv"]]
+        assert coding["cwd"] == code["worktree"]
+        assert (
+            "cannot run commands or tests" in coding["prompt"]
+            and "Edit only files matching: src/**" in coding["prompt"]
+        )
+        assert not any(r["anthropic_key"] for r in runs)
+
+
+async def test_branches_diff_and_removal(tmp_path, repo_dir, codex, monkeypatch):
+    monkeypatch.setenv("FAKE_CODEX_EDITS", json.dumps({"src/pkg/model.py": "def reward(x):\n    return x\n"}))
+    env = {**gateway_env(tmp_path), "RESEARCHOS_CODEX_BIN": fake_bin(tmp_path, "codex", "fake_codex.py")}
+    async with Harness(tmp_path / "data", **env) as h:
+        pid = await coding_project(h, repo_dir, ["src/**"])
+        scripted_plan(h, coding_plan())
+        r = await h.post(f"/api/projects/{pid}/messages", {"content": "Fix the reward sign.", "mode": "goal"}, 201)
+        await h.idle()
+        wid = r.json()["workflow"]["id"]
+        [b] = await h.get(f"/api/projects/{pid}/branches")
+        assert b["files"] == ["src/pkg/model.py"] and b["present"] and not b["removed"] and b["commit"]
+        d = await h.get(f"/api/projects/{pid}/tasks/{b['task_id']}/diff")
+        assert "+    return x" in d["diff"] and "src/pkg/model.py" in d["diffstat"]
+        # Not while the workflow still waits for the human's decision.
+        await h.post(f"/api/projects/{pid}/tasks/{b['task_id']}/branch/remove", {}, 409)
+        await h.post(f"/api/projects/{pid}/workflows/{wid}/cancel", {}, 200)
+        await h.idle()
+        r = await h.post(f"/api/projects/{pid}/tasks/{b['task_id']}/branch/remove", {}, 200)
+        assert len(r.json()["removed"]) == 2
+        assert git(repo_dir, "branch", "--list", b["branch"]).strip() == ""
+        assert "researchos" not in git(repo_dir, "worktree", "list")
+        [b] = await h.get(f"/api/projects/{pid}/branches")
+        assert b["removed"] and not b["present"]
+        assert (repo_dir / "src" / "pkg" / "model.py").read_text().endswith("# SIGN CHECK\n")  # owner's copy intact
+
+
+def test_removal_never_deletes_other_branches(repo_dir: Path, tmp_path: Path):
+    with pytest.raises(worktree.WorktreeError):
+        worktree.remove(repo_dir, tmp_path / "nowhere", "main")

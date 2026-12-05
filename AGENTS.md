@@ -10,7 +10,7 @@ a task board, approvals, a Manual inbox, files and memory. **Subscription-first*
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access and coding, is proposed).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted).
 
 ## Layout
 
@@ -88,7 +88,8 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   stdin, `clean_env()`, empty temp working directory, own process group. CLI built-in tools stay off,
   except for a coding task with a `repo.write` grant (ADR 0008): Codex then runs in the task's worktree
   under the `researchos` permission profile (`codex_cli.coding_profile_args`; never `--sandbox`, which
-  would replace it), and `services/worktree.py` checks and commits the result outside the sandbox. Git
+  would replace it), or Claude Code runs there with `--restricted` and file tools only
+  (`claude_code.coding_args`; never `--dangerously-skip-permissions`, `bypassPermissions` or `--add-dir`), and `services/worktree.py` checks and commits the result outside the sandbox. Git
   runs with argv lists, without the user's git config, and with hooks disabled.
   Test commands run only through `services/jobs.py` (human-named argv lists under `sandbox-exec`, no
   fallback when the sandbox is missing); agents choose a command name and, for experiments, typed values

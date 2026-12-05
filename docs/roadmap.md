@@ -27,7 +27,7 @@ the UI afterwards.
 
 ## Repository access, coding and experiments
 
-[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md) (proposed): agents read an
+[ADR 0008](decisions/0008-repository-access-coding-and-experiments.md) (accepted, implemented): agents read an
 attached repository, write code in an isolated worktree and run allowlisted tests and experiments,
 under a permission ceiling set by the human; the manager may only grant permissions inside it.
 
@@ -37,7 +37,7 @@ under a permission ceiling set by the human; the manager may only grant permissi
 | 2. Permission ceiling and task grants: data model, Settings UI, validation at plan time, approvals for `ask` grants | **Done** (tests and E2E) |
 | 3. Worktrees and coding tasks on Codex, with the post-run diff check, after a real test of its sandbox flags | **Done** (sandbox tested for real; engine with a stand-in Codex in tests); first real coding run on a thesis repository 2026-12-04 (Codex wrote 3 passing tests on its branch, ~126k tokens) |
 | 4. Job runner for `tests.run` and `experiment.run`, after a real test of the macOS sandbox and limits | **Done** 2026-12-05: sandbox and limits tested for real; `tests.run` runs named test commands on a coding task's branch and the reviewer sees the observed result; `experiment.run` runs typed command templates as background jobs in the database (approval per run at `ask`, cancel, `interrupted` after a restart). Real run: a short PPO training of the thesis repository in the sandbox (14 s, 1.8 GB). A full workflow with real agents requesting runs is not yet verified |
-| 5. Claude Code as a second coding CLI; UI for diffs, branches and jobs | Planned |
+| 5. Claude Code as a second coding CLI; UI for diffs, branches and jobs | **Done** 2026-12-05: `--restricted` file-tools-only mode tested for real (7 runs: all reads, writes and searches outside the worktree refused, no Bash or web tools); tests with a stand-in CLI; "Code & runs" page with branches, diffs, test results, branch removal and every run. A full workflow with a real Claude Code coding task is not yet verified |
 
 ## Done in v0.1 (before the subscription-first change)
 

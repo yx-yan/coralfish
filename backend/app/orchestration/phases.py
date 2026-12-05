@@ -42,6 +42,9 @@ MAX_TEST_COMMANDS = 3
 TEST_LOG_REVIEW_CHARS = 2000
 
 
+CODING_CLIS = {"codex_cli": "Codex CLI", "claude_code": "Claude Code"}
+
+
 class PhasesMixin:
     ctx: AppContext
 
@@ -176,9 +179,13 @@ class PhasesMixin:
         return await self._run_task(wf_id, task_id)
 
     async def _run_task(self, wf_id: str, task_id: str) -> bool:
-        # Whether Codex may run is decided live, like routing does; the gateway's cached flag is only
-        # filled when someone opens its status, so it is empty right after a restart.
-        codex_usable, _ = await self.ctx.gateway.usable("codex_cli")
+        # Whether the coding CLI may run is decided live, like routing does; the gateway's cached flag is
+        # only filled when someone opens its status, so it is empty right after a restart.
+        with self.ctx.tx() as s:
+            t = s.get(Task, task_id)
+            a = s.get(Agent, t.assignee_id) if t.assignee_id else None
+            cli = effective_cli(a.cli, a.role) if a else None
+        cli_usable = (await self.ctx.gateway.usable(cli))[0] if cli in CODING_CLIS else False
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             task = s.get(Task, task_id)
@@ -200,7 +207,7 @@ class PhasesMixin:
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": task.id})
                 setup_error = None
                 try:
-                    coding, coding_note = self._coding_setup(s, wf, task, agent, codex_usable)
+                    coding, coding_note = self._coding_setup(s, wf, task, agent, cli_usable)
                 except WorktreeError as e:
                     coding, coding_note = None, ""
                     setup_error = f"Could not create the task's worktree: {e}"
@@ -436,7 +443,8 @@ class PhasesMixin:
         out = (
             f"\nPermission ceiling for repo.read: {read['level']} ({rule}).\nrepo.write (change code): "
             f"{write['level']} ({write_rule}). A task that must change code requests repo.write with exact "
-            "path patterns, and must be assigned to a teammate on Codex CLI; the code is written in an isolated "
+            "path patterns, and must be assigned to a teammate on Codex CLI or Claude Code (Claude Code cannot run "
+            "commands, so give it tests.run as well); the code is written in an isolated "
             "branch that the human reviews and merges.\n"
         )
         test_names = sorted((s.get(Project, project_id).repo_settings or {}).get("test_commands") or {})
@@ -475,7 +483,7 @@ class PhasesMixin:
         return out
 
     def _coding_setup(
-        self, s: Session, wf: Workflow, task: Task, agent: Agent, codex_usable: bool
+        self, s: Session, wf: Workflow, task: Task, agent: Agent, cli_usable: bool
     ) -> tuple[CodingRun | None, str]:
         """For a task with a repo.write grant: create (or reuse) its worktree and describe the rules.
         Returns (coding run, prompt note). Without a usable setup the task runs as a text task and
@@ -493,12 +501,13 @@ class PhasesMixin:
         problems = []
         if not project.repo_path:
             problems.append("no repository is attached")
-        if effective_cli(agent.cli, agent.role) != "codex_cli":
-            problems.append(f"@{agent.handle} does not run on Codex CLI, the only coding agent so far")
+        cli = effective_cli(agent.cli, agent.role)
+        if cli not in CODING_CLIS:
+            problems.append(f"@{agent.handle} does not run on a coding CLI (Codex CLI or Claude Code)")
         if project.mode != "subscription":
             problems.append("the project is not in Subscription mode")
-        elif not codex_usable:
-            problems.append("Codex CLI is not enabled in the Agent Gateway")
+        elif cli in CODING_CLIS and not cli_usable:
+            problems.append(f"{CODING_CLIS[cli]} is not enabled in the Agent Gateway")
         if problems:
             note = "\nThis task may not change code here: " + "; ".join(problems) + ". Describe the changes instead."
             return None, note
@@ -528,12 +537,20 @@ class PhasesMixin:
             pythonpath=[str(Path(code["worktree"]) / x) for x in rs.get("pythonpath") or []],
         )
         python = rs.get("python")
-        test_line = (
-            f"Run Python with `{python}` (for tests, `{python} -m pytest -q`); PYTHONPATH already points at the "
-            "worktree's code."
-            if python
-            else "No interpreter is configured for this repository, so you cannot run code: say what should be tested."
-        )
+        if cli == "claude_code":  # file tools only: it cannot run anything (ADR 0008 step 5)
+            test_line = (
+                "You have file tools only (read, search, edit, write) and cannot run commands or tests: "
+                "check your change by reading the code, and leave tests_run empty."
+            )
+        elif python:
+            test_line = (
+                f"Run Python with `{python}` (for tests, `{python} -m pytest -q`); PYTHONPATH already points at "
+                "the worktree's code."
+            )
+        else:
+            test_line = (
+                "No interpreter is configured for this repository, so you cannot run code: say what should be tested."
+            )
         note = (
             f"\nYou are a coding agent in a git worktree of '{Path(project.repo_path).name}' on branch "
             f"`{code['branch']}`. Your working folder is that worktree. Edit only files matching: "

@@ -6,7 +6,7 @@ import type { Message } from "./types";
 type ServerEvent = { type: string; data: Record<string, unknown> };
 
 const INVALIDATE: Record<string, string[]> = {
-  "task.updated": ["tasks", "dashboard"],
+  "task.updated": ["tasks", "dashboard", "branches"],
   "workflow.updated": ["workflows", "dashboard"],
   "approval.created": ["approvals", "dashboard"],
   "approval.updated": ["approvals", "dashboard"],

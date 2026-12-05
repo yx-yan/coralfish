@@ -1,4 +1,5 @@
 import {
+  GitBranch,
   Activity,
   Bot,
   Brain,
@@ -30,6 +31,7 @@ const NAV = [
   { to: "approvals", label: "Approvals", icon: CheckCircle2 },
   { to: "manual", label: "Manual inbox", icon: ClipboardPaste },
   { to: "agents", label: "Agents", icon: Bot },
+  { to: "code", label: "Code & runs", icon: GitBranch },
   { to: "files", label: "Files", icon: FolderOpen },
   { to: "memory", label: "Memory", icon: Brain },
   { to: "activity", label: "Activity", icon: Activity },

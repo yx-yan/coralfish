@@ -1,6 +1,6 @@
 # ADR 0008: Repository access, coding and experiments under a human-set permission ceiling
 
-- Status: Proposed
+- Status: Accepted (all five steps implemented, 2026-12-05)
 - Date: 2026-12-04
 - Amends: [ADR 0005](0005-structured-output-and-backend-gating.md) (tool gate),
   [ADR 0007](0007-subscription-first-cli-gateway.md) decision 7 (CLI built-in tools stay off)
@@ -222,8 +222,12 @@ Real tests before step 4 (details in `docs/provider-compatibility.md`, "Jobs"):
 
 ## Open questions
 
-- Which CLI flags confine Claude Code to a worktree without network. Answered by a real test before
-  step 5. (Codex: answered above.)
+- Which CLI flags confine Claude Code to a worktree without network: answered by real tests on
+  2026-12-05. `--restricted` with the file tools only (`Read,Edit,Write,Glob,Grep`), `acceptEdits`
+  and `--permission-prompts none`: reads, writes and searches outside the working directory are
+  refused (symbolic links that lead out included), Bash and web tools do not exist, and writes to its
+  own settings are denied. Claude Code therefore never runs commands; ResearchOS runs the task's tests
+  in the job sandbox afterwards. Details in `docs/provider-compatibility.md`.
 - How to deny network to jobs on macOS: answered above (`sandbox-exec`, deprecated but working on
   macOS 27; re-test after each macOS upgrade).
 - Whether GPU (Apple MPS) jobs need different limits. MPS works inside the sandbox; its memory is not

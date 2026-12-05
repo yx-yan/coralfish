@@ -5,6 +5,7 @@ import type {
   Agent,
   AppSettings,
   Approval,
+  Branch,
   Dashboard,
   FileEntry,
   GatewayStatus,
@@ -42,6 +43,7 @@ export const useFiles = scoped<FileEntry[]>("files", "/files");
 export const useActivity = scoped<ActivityEvent[]>("activity", "/activity");
 export const useDashboard = scoped<Dashboard>("dashboard", "/dashboard");
 export const useManual = scoped<ManualRequest[]>("manual", "/manual");
+export const useBranches = scoped<Branch[]>("branches", "/branches");
 export const useJobs = (pid: string) =>
   useQuery({
     queryKey: keys.of(pid, "jobs"),

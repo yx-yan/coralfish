@@ -144,6 +144,23 @@ def check_and_commit(wt: Path, allow: Callable[[str], bool] | None, message: str
     return {"commit": commit, "files": accepted, "rejected": rejected}
 
 
+def remove(repo_root: Path, wt: Path, branch: str | None) -> list[str]:
+    """Remove a ResearchOS worktree and its `researchos/` branch from the repository. Returns what was
+    removed. Never touches any other branch."""
+    done = []
+    if branch is not None and not branch.startswith("researchos/"):
+        raise WorktreeError(f"Refusing to delete '{branch}': only researchos/ branches are removed.")
+    if wt.exists():
+        git(repo_root, "worktree", "remove", "--force", str(wt))
+        done.append(f"worktree {wt}")
+    git(repo_root, "worktree", "prune", check=False)
+    if branch and git(repo_root, "branch", "--list", branch).strip():
+        git(repo_root, "branch", "-D", branch)
+        done.append(f"branch {branch}")
+    shutil.rmtree(str(wt) + ".tmp", ignore_errors=True)
+    return done
+
+
 def diff(wt: Path | str, base: str, max_chars: int = DIFF_CHARS) -> tuple[str, str]:
     """(diffstat, diff text capped at max_chars) of the task branch against its base."""
     stat = git(wt, "diff", "--stat", f"{base}..HEAD").strip()

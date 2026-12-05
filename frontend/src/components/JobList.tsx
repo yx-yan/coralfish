@@ -23,7 +23,7 @@ const TONE: Record<JobStatus, Tone> = {
 
 const OPEN: JobStatus[] = ["awaiting_approval", "queued", "running"];
 
-function JobRow({ pid, job }: { pid: string; job: Job }) {
+export function JobRow({ pid, job }: { pid: string; job: Job }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(job.status === "running");
   const cancel = useMutation({

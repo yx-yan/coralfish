@@ -87,7 +87,10 @@ installation, network calls from tools, sending email or messages, access to rem
   per-token billing.
 - CLI built-in tools are off: Claude Code with `--tools "" --safe-mode --strict-mcp-config
   --permission-prompts none`, Codex with `--sandbox read-only`, Gemini with `--approval-mode plan`.
-  File writes still go only through ResearchOS's own approval gate.
+  File writes still go only through ResearchOS's own approval gate. The exception is a coding task
+  with a `repo.write` grant: Codex runs in its worktree under a custom permission profile, Claude Code
+  under `--restricted` with file tools only (no commands, no web). Both were tested for real, and the
+  diff check afterwards does not trust either.
 - Subscription adapters are disabled in a shared deployment (`RESEARCHOS_DEPLOYMENT=shared` or a
   non-loopback host). ResearchOS exposes no general model API, so a subscription cannot be turned
   into a service for other people.
