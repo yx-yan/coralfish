@@ -34,5 +34,5 @@ test("talk to the team and to one agent; status follows a workflow", async ({ pa
   await expect(waiting.first()).toBeVisible({ timeout: 20_000 });
   await waiting.first().hover();
   await expect(page.getByRole("tooltip")).toContainText("Step");
-  await expect(drawer.getByRole("link", { name: /\d+ waiting/ })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: /\d+ waiting/ })).toBeVisible();
 });

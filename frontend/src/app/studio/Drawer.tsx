@@ -7,7 +7,7 @@ import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
 import { clock, cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
-import { Button, ButtonLink } from "@/ui/Button";
+import { Button } from "@/ui/Button";
 import { Chip } from "@/ui/Chip";
 import { ArrowUpIcon } from "@/ui/icons";
 
@@ -83,6 +83,7 @@ export function Drawer({
   agents,
   status,
   messages,
+  onShowWaiting,
 }: {
   pid: string;
   mode: Mode | undefined;
@@ -91,6 +92,7 @@ export function Drawer({
   agents: Agent[];
   status: AgentStatus[] | undefined;
   messages: Message[] | undefined;
+  onShowWaiting: () => void;
 }) {
   const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
   const current = thread === "team" ? undefined : byId[thread];
@@ -156,9 +158,9 @@ export function Drawer({
             <span className="font-medium">Team</span>
             <span className="text-xs text-ros-muted">{agents.length} agents</span>
             {needs > 0 && (
-              <ButtonLink to={`/p/${pid}/approvals`} variant="quiet" size="sm" className="ml-auto">
+              <Button variant="quiet" size="sm" className="ml-auto" onClick={onShowWaiting}>
                 {needs} waiting
-              </ButtonLink>
+              </Button>
             )}
           </>
         )}

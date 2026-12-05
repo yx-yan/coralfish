@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
+import { Canvas } from "./canvas/Canvas";
 import { AgentSidebar } from "./studio/AgentSidebar";
 import { Drawer } from "./studio/Drawer";
 
@@ -18,6 +19,11 @@ export function StudioShell() {
   const agents = (allAgents ?? []).filter((a) => a.enabled);
   const [picked, setPicked] = useState("team");
   const thread = picked === "team" || agents.some((a) => a.id === picked) ? picked : "team";
+  const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
+  const showWaiting = () => {
+    const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
+    if (ref) setJumpTo({ ref, at: Date.now() });
+  };
   return (
     <div className="flex h-full min-h-[600px]">
       <AgentSidebar
@@ -29,7 +35,14 @@ export function StudioShell() {
         thread={thread}
         onThread={setPicked}
       />
-      <main aria-label="Canvas" className="ros-grid relative min-w-0 flex-1" />
+      <Canvas
+        pid={pid}
+        folder={project?.folder}
+        agents={agents}
+        status={status}
+        jumpTo={jumpTo}
+        onAsk={setPicked}
+      />
       <Drawer
         pid={pid}
         mode={project?.mode}
@@ -38,6 +51,7 @@ export function StudioShell() {
         agents={agents}
         status={status}
         messages={messages}
+        onShowWaiting={showWaiting}
       />
     </div>
   );
