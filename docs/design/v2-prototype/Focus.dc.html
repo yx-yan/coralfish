@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ResearchOS · Engineer at work</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;family=Newsreader:opsz,wght@6..72,400;6..72,500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes beat{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.55}}
+@keyframes fadeup{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes draw{from{stroke-dashoffset:620}to{stroke-dashoffset:0}}
+.spin{animation:spin 1.4s linear infinite;transform-origin:50% 50%}
+.beat{animation:beat 1.8s ease-in-out infinite}
+.in{animation:fadeup .5s cubic-bezier(.2,.8,.2,1) both}
+.open{animation:open .3s ease-out both}
+.draw{stroke-dasharray:620;animation:draw 5s ease-out forwards}
+.step{transition:background .15s}
+.step:hover{filter:brightness(1.04)}
+.btn{transition:transform .12s,opacity .15s}
+.btn:hover{opacity:.88}
+.btn:active{transform:scale(.97)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+input::placeholder{color:inherit;opacity:.6}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; width: 100%; height: 100vh; min-height: 820px; overflow: hidden; font-family: Geist, system-ui, sans-serif; font-size: 14px; background: {{ t.bg }}; color: {{ t.ink }}; transition: background .4s, color .4s">
+
+  <nav aria-label="Agents" style="flex: 0 0 68px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0; background: {{ t.side }}; border-right: 1px solid {{ t.line }}">
+    <a href="Studio.dc.html" aria-label="Back to the canvas" style="width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; text-decoration: none; color: {{ t.muted }}; margin-bottom: 10px">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round"><path d="M15 18l-6-6 6-6"></path></svg>
+    </a>
+    <sc-for list="{{ rail }}" as="r" hint-placeholder-count="5">
+      <a href="Studio.dc.html" aria-label="{{ r.name }}" style="position: relative; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: {{ r.bg }}">
+        <svg viewBox="0 0 30 30" width="26" height="26" aria-hidden="true">
+          <sc-if value="{{ r.isCircle }}"><circle cx="15" cy="15" r="8" style="fill: {{ r.color }}"></circle></sc-if>
+          <sc-if value="{{ r.isTri }}"><path d="M15 7l8.5 15h-17z" style="fill: {{ r.color }}"></path></sc-if>
+          <sc-if value="{{ r.isSq }}"><rect x="7.5" y="7.5" width="15" height="15" rx="3" style="fill: {{ r.color }}"></rect></sc-if>
+          <sc-if value="{{ r.isDia }}"><path d="M15 6l9 9-9 9-9-9z" style="fill: {{ r.color }}"></path></sc-if>
+          <sc-if value="{{ r.isHalf }}"><path d="M6.5 19a8.5 8.5 0 0 1 17 0z" style="fill: {{ r.color }}"></path></sc-if>
+        </svg>
+        <sc-if value="{{ r.working }}"><svg class="spin" viewBox="0 0 30 30" width="26" height="26" aria-hidden="true" style="position: absolute; left: 9px; top: 9px"><circle cx="15" cy="15" r="13.5" style="fill: none; stroke: {{ r.color }}; stroke-width: 1.6; stroke-dasharray: 22 64; stroke-linecap: round"></circle></svg></sc-if>
+        <sc-if value="{{ r.needs }}"><span class="beat" style="position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: {{ r.color }}"></span></sc-if>
+      </a>
+    </sc-for>
+    <button type="button" class="btn" onClick="{{ toggleTheme }}" aria-label="{{ themeLabel }}" style="margin-top: auto; width: 36px; height: 36px; border-radius: 10px; border: 1px solid {{ t.line }}; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer">
+      <sc-if value="{{ dark }}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></sc-if>
+      <sc-if value="{{ light }}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></sc-if>
+    </button>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; height: 100%; overflow-y: auto">
+    <div style="max-width: 720px; margin: 0 auto; padding: 48px 40px 64px">
+      <header class="in" style="display: flex; align-items: center; gap: 18px">
+        <svg viewBox="0 0 30 30" width="44" height="44" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="5" style="fill: {{ eng }}"></rect></svg>
+        <div>
+          <h1 style="margin: 0; font-family: {{ t.display }}; font-weight: 500; font-size: 32px; letter-spacing: -0.015em; line-height: 1.1">Engineer</h1>
+          <div style="margin-top: 4px; color: {{ t.muted }}">Codex · on branch ev-fr-env</div>
+        </div>
+      </header>
+
+      <div class="in" style="margin-top: 28px; animation-delay: .08s">
+        <div style="display: flex; gap: 5px">
+          <sc-for list="{{ segs }}" as="g"><span style="flex: 1; height: 5px; border-radius: 3px; {{ g.style }}"></span></sc-for>
+        </div>
+        <div style="display: flex; margin-top: 10px; font-size: 13px">
+          <span style="color: {{ statusColor }}; font-weight: 500">{{ statusText }}</span>
+          <span style="margin-left: auto; color: {{ t.muted }}">{{ stepText }}</span>
+        </div>
+      </div>
+
+      <ol style="list-style: none; margin: 36px 0 0; padding: 0">
+        <sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+          <li class="in" style="display: grid; grid-template-columns: 56px 22px minmax(0, 1fr); column-gap: 12px; animation-delay: {{ s.delay }}">
+            <span style="padding-top: 15px; font-family: 'Geist Mono', monospace; font-size: 12px; color: {{ t.muted }}">{{ s.when }}</span>
+            <span style="display: flex; flex-direction: column; align-items: center">
+              <span style="margin-top: 17px; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; flex-shrink: 0; {{ s.dot }}"></span>
+              <sc-if value="{{ s.hasLine }}"><span style="flex: 1; width: 1.5px; margin-top: 6px; background: {{ t.line }}"></span></sc-if>
+            </span>
+            <div style="padding-bottom: 8px; min-width: 0">
+              <button type="button" class="step" onClick="{{ s.toggle }}" aria-expanded="{{ s.open }}" style="width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 10px 12px; margin-left: -12px; border-radius: 12px; border: 0; background: {{ s.bg }}; color: {{ s.ink }}; font: inherit; text-align: left; cursor: pointer">
+                <span style="font-family: {{ t.display }}; font-size: 19px; line-height: 1.35">{{ s.title }}</span>
+                <span style="margin-left: auto; font-size: 12.5px; color: {{ t.muted }}; white-space: nowrap">{{ s.meta }}</span>
+              </button>
+
+              <sc-if value="{{ s.showCode }}">
+                <pre class="open" style="margin: 6px 0 14px; padding: 16px 18px; border-radius: 14px; background: {{ t.code }}; border: 1px solid {{ t.line }}; font-family: 'Geist Mono', monospace; font-size: 12.5px; line-height: 1.75; overflow-x: auto; color: {{ t.ink }}"><span style="color: {{ t.add }}">+ class FrequencyRegEnv(gym.Env):</span>
+<span style="color: {{ t.add }}">+     n_aggregators = 4</span>
+<span style="color: {{ t.add }}">+     dt = 2.0  # AGC signal step, seconds</span>
+<span style="color: {{ t.add }}">+     def step(self, action):</span>
+<span style="color: {{ t.add }}">+         p = self._dispatch(action)</span>
+<span style="color: {{ t.add }}">+         reward = -abs(self.f_dev(p))</span></pre>
+              </sc-if>
+              <sc-if value="{{ s.showFiles }}">
+                <ul class="open" style="margin: 6px 0 14px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-family: 'Geist Mono', monospace; font-size: 12px">
+                  <li style="padding: 5px 10px; border-radius: 8px; background: {{ t.soft }}">fleet/aggregator.py</li>
+                  <li style="padding: 5px 10px; border-radius: 8px; background: {{ t.soft }}">envs/base_env.py</li>
+                  <li style="padding: 5px 10px; border-radius: 8px; background: {{ t.soft }}">baselines/lp.py</li>
+                  <li style="padding: 5px 10px; border-radius: 8px; color: {{ t.muted }}">+38 more</li>
+                </ul>
+              </sc-if>
+              <sc-if value="{{ s.showTests }}">
+                <ul class="open" style="margin: 6px 0 14px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-family: 'Geist Mono', monospace; font-size: 12px; color: {{ t.muted }}">
+                  <li><span style="color: {{ t.add }}">✓</span> test_reset_shapes</li>
+                  <li><span style="color: {{ t.add }}">✓</span> test_dispatch_limits</li>
+                  <li><span style="color: {{ t.add }}">✓</span> test_reward_sign · and 3 more</li>
+                </ul>
+              </sc-if>
+              <sc-if value="{{ s.showAsk }}">
+                <div class="open" style="margin: 6px 0 14px; padding: 18px; border-radius: 16px; background: {{ t.card }}; border: 1px solid {{ eng }}">
+                  <div style="font-family: 'Geist Mono', monospace; font-size: 12.5px; color: {{ t.muted }}">python train_ppo.py --seed 1,2,3 --out runs/ev-fr-env/</div>
+                  <div style="font-size: 13px; color: {{ t.muted }}; margin-top: 8px">About 6 min · sandboxed · no network · writes runs/ only</div>
+                  <div style="display: flex; gap: 8px; margin-top: 14px">
+                    <button type="button" class="btn" onClick="{{ approve }}" style="height: 40px; padding: 0 18px; border-radius: 12px; border: 0; background: {{ t.ink }}; color: {{ t.bg }}; font: inherit; font-weight: 500; cursor: pointer">Run it</button>
+                    <button type="button" class="btn" style="height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid {{ t.line }}; background: transparent; color: inherit; font: inherit; cursor: pointer">Not now</button>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ s.showRun }}">
+                <div class="open" style="margin: 6px 0 14px; padding: 16px 18px; border-radius: 16px; background: {{ t.card }}; border: 1px solid {{ t.line }}">
+                  <svg viewBox="0 0 600 120" width="100%" height="120" role="img" aria-label="Episode reward rising" style="display: block">
+                    <path d="M0 119 H600" style="stroke: {{ t.line }}; stroke-width: 1"></path>
+                    <path class="draw" d="M0 110 C60 106 90 98 130 92 S210 70 270 62 S370 40 430 34 S530 24 600 18" style="fill: none; stroke: {{ eng }}; stroke-width: 2.4; stroke-linecap: round"></path>
+                  </svg>
+                  <div style="display: flex; margin-top: 8px; font-size: 12.5px; color: {{ t.muted }}"><span>Episode reward</span><span style="margin-left: auto">seed 1 of 3</span></div>
+                </div>
+              </sc-if>
+            </div>
+          </li>
+        </sc-for>
+      </ol>
+    </div>
+  </main>
+
+  <section aria-label="Talk to Engineer" style="flex: 0 1 360px; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: {{ t.side }}; border-left: 1px solid {{ t.line }}">
+    <header style="padding: 22px 20px 10px; font-size: 13px; color: {{ t.muted }}">About this work</header>
+    <div aria-live="polite" style="flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 12px; display: flex; flex-direction: column; gap: 18px">
+      <div class="in" style="margin-left: 40px; padding: 10px 14px; border-radius: 16px; background: {{ t.mine }}; line-height: 1.5">Why no battery wear in the reward?</div>
+      <div class="in" style="animation-delay: .2s">
+        <div style="display: flex; align-items: center; gap: 7px; font-size: 12px; color: {{ t.muted }}"><svg viewBox="0 0 30 30" width="11" height="11" aria-hidden="true"><rect x="4" y="4" width="22" height="22" rx="4" style="fill: {{ eng }}"></rect></svg>Engineer</div>
+        <p style="margin: 6px 0 0; font-family: {{ t.display }}; font-size: {{ t.readSize }}; line-height: 1.5">To keep the first run clean. It is two lines to add. Before the run, or after?</p>
+      </div>
+      <sc-if value="{{ pending }}" hint-placeholder-val="{{ true }}">
+        <div class="in" style="display: flex; flex-wrap: wrap; gap: 8px; animation-delay: .35s">
+          <button type="button" class="btn" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{ t.line }}; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer">Add it first</button>
+          <button type="button" class="btn" onClick="{{ approve }}" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{ t.line }}; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer">Run as is</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{ approved }}" hint-placeholder-val="{{ false }}">
+        <div class="in">
+          <div style="display: flex; align-items: center; gap: 7px; font-size: 12px; color: {{ t.muted }}"><svg viewBox="0 0 30 30" width="11" height="11" aria-hidden="true"><rect x="4" y="4" width="22" height="22" rx="4" style="fill: {{ eng }}"></rect></svg>Engineer</div>
+          <p style="margin: 6px 0 0; font-family: {{ t.display }}; font-size: {{ t.readSize }}; line-height: 1.5">Running as is. I will add battery wear for the second pass.</p>
+        </div>
+      </sc-if>
+    </div>
+    <form style="margin: 8px 16px 18px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 18px; background: {{ t.card }}; border: 1px solid {{ t.line }}">
+      <label for="say" class="sr">Message Engineer</label>
+      <input id="say" type="text" placeholder="Ask about any step" style="flex: 1; min-width: 0; height: 36px; border: 0; outline: none; background: transparent; color: inherit; font: inherit; font-size: 14.5px">
+      <button type="button" class="btn" aria-label="Send" style="width: 36px; height: 36px; border-radius: 50%; border: 0; background: {{ t.ink }}; color: {{ t.bg }}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+      </button>
+    </form>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'dark';
+    const dark = theme === 'dark';
+    const approved = !!st.approved;
+    const openId = st.open === undefined ? 'write' : st.open;
+    const set = (p) => this.setState(p);
+    const t = dark ? {
+      bg: '#0C0C0D', side: '#111113', card: '#18181B', ink: '#F2F1ED', muted: '#9C9AA3', line: '#26262B',
+      soft: '#202024', code: '#101012', mine: '#202024', hover: '#17171A', add: '#6EDB9F',
+      display: "Geist, system-ui, sans-serif", readSize: '15px'
+    } : {
+      bg: '#F3F0E8', side: '#ECE8DE', card: '#FFFDF8', ink: '#1F1C17', muted: '#6B655A', line: '#DDD7CA',
+      soft: '#E7E2D7', code: '#F7F4EC', mine: '#E2DDD1', hover: '#EAE5DA', add: '#23703F',
+      display: "Newsreader, Georgia, serif", readSize: '16.5px'
+    };
+    const col = dark
+      ? { manager: '#7C93FF', researcher: '#5FD39A', scout: '#F0B94A', engineer: '#FF7A4D', critic: '#D08BF0' }
+      : { manager: '#2D4BD8', researcher: '#2E7D4F', scout: '#8F6200', engineer: '#C23E17', critic: '#8A3FA0' };
+    const eng = col.engineer;
+    const shapes = (s) => ({ isCircle: s === 'circle', isTri: s === 'tri', isSq: s === 'sq', isDia: s === 'dia', isHalf: s === 'half' });
+    const rail = [
+      { id: 'manager', name: 'Manager', shape: 'circle', s: 'working' },
+      { id: 'researcher', name: 'Researcher', shape: 'tri', s: 'done' },
+      { id: 'scout', name: 'Data Scout', shape: 'half', s: 'working' },
+      { id: 'engineer', name: 'Engineer', shape: 'sq', s: approved ? 'working' : 'needs' },
+      { id: 'critic', name: 'Critic', shape: 'dia', s: 'idle' }
+    ].map((r) => Object.assign({}, r, shapes(r.shape), {
+      color: col[r.id], working: r.s === 'working', needs: r.s === 'needs',
+      bg: r.id === 'engineer' ? t.hover : 'transparent'
+    }));
+    const RAW = [
+      { id: 'read', when: '9:10', title: 'Read the fleet repo', meta: '41 files', state: 'done', kind: 'files' },
+      { id: 'write', when: '9:18', title: 'Wrote the environment', meta: 'fr_env.py · +214', state: 'done', kind: 'code' },
+      { id: 'test', when: '9:20', title: 'Ran the tests', meta: '6 passed', state: 'done', kind: 'tests' },
+      approved
+        ? { id: 'ask', when: '9:31', title: 'You approved the run', meta: '3 seeds', state: 'done', kind: 'none' }
+        : { id: 'ask', when: 'now', title: 'Asked to run 3 seeds', meta: 'needs your OK', state: 'needs', kind: 'ask' },
+      approved
+        ? { id: 'run', when: 'now', title: 'Training PPO', meta: 'seed 1 of 3', state: 'live', kind: 'run' }
+        : { id: 'run', when: '', title: 'Sanity run', meta: 'next', state: 'todo', kind: 'none' }
+    ];
+    const steps = RAW.map((s, i) => {
+      const forced = s.kind === 'ask' || s.kind === 'run';
+      const open = forced || openId === s.id;
+      let dot = 'background: ' + t.muted;
+      if (s.state === 'needs' || s.state === 'live') dot = 'background: ' + eng + '; box-shadow: 0 0 0 4px ' + eng + '33';
+      if (s.state === 'todo') dot = 'border: 1.5px solid ' + t.muted + '; background: transparent';
+      return Object.assign({}, s, {
+        open,
+        dot,
+        delay: (0.12 + i * 0.07) + 's',
+        hasLine: i < RAW.length - 1,
+        bg: open && !forced ? t.hover : 'transparent',
+        ink: s.state === 'todo' ? t.muted : t.ink,
+        showCode: open && s.kind === 'code',
+        showFiles: open && s.kind === 'files',
+        showTests: open && s.kind === 'tests',
+        showAsk: s.kind === 'ask',
+        showRun: s.kind === 'run',
+        toggle: () => set({ open: openId === s.id ? '' : s.id })
+      });
+    });
+    const doneN = approved ? 4 : 3;
+    const segs = [];
+    for (let i = 0; i < 5; i++) {
+      segs.push({ style: 'background: ' + (i < doneN ? eng : (i === doneN ? eng + '55' : t.soft)) });
+    }
+    return {
+      t, eng, rail, steps, segs, dark, light: !dark,
+      themeLabel: dark ? 'Light theme' : 'Dark theme',
+      toggleTheme: () => set({ theme: dark ? 'light' : 'dark' }),
+      statusText: approved ? 'Training seed 1 of 3' : 'Needs your OK',
+      statusColor: approved ? t.ink : eng,
+      stepText: approved ? 'Step 5 of 5' : 'Step 4 of 5',
+      pending: !approved,
+      approved,
+      approve: () => set({ approved: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

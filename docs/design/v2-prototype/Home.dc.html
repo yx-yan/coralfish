@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ResearchOS · Projects</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;family=Newsreader:opsz,wght@6..72,400;6..72,500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes beat{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.55}}
+@keyframes fadeup{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes sheet{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes dim{from{opacity:0}to{opacity:1}}
+.spin{animation:spin 1.4s linear infinite;transform-origin:50% 50%}
+.beat{animation:beat 1.8s ease-in-out infinite}
+.in{animation:fadeup .55s cubic-bezier(.2,.8,.2,1) both}
+.sheet{animation:sheet .4s cubic-bezier(.2,.8,.2,1) both}
+.dim{animation:dim .25s ease-out both}
+.card{transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
+.card:hover{transform:translateY(-4px)}
+.btn{transition:transform .12s,opacity .15s}
+.btn:hover{opacity:.88}
+.btn:active{transform:scale(.97)}
+.opt{transition:border-color .15s,background .15s}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+input::placeholder{color:inherit;opacity:.55}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; min-height: 100vh; box-sizing: border-box; font-family: Geist, system-ui, sans-serif; font-size: 14px; background: {{ t.bg }}; color: {{ t.ink }}; transition: background .4s, color .4s">
+
+  <header style="max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 14px; padding: 28px 40px 0">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="8" cy="8" r="5" style="fill: {{ col.manager }}"></circle><rect x="13" y="3" width="9" height="9" rx="2" style="fill: {{ col.engineer }}"></rect><path d="M8 14l5 8H3z" style="fill: {{ col.researcher }}"></path><path d="M17.5 13l4.5 4.5-4.5 4.5-4.5-4.5z" style="fill: {{ col.critic }}"></path></svg>
+    <span style="font-weight: 600; letter-spacing: -0.01em">ResearchOS</span>
+    <button type="button" class="btn" onClick="{{ toggleTheme }}" aria-label="{{ themeLabel }}" style="margin-left: auto; width: 40px; height: 40px; border-radius: 12px; border: 1px solid {{ t.line }}; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer">
+      <sc-if value="{{ dark }}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></sc-if>
+      <sc-if value="{{ light }}"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></sc-if>
+    </button>
+  </header>
+
+  <main style="max-width: 1180px; margin: 0 auto; padding: 56px 40px 80px">
+    <h1 class="in" style="margin: 0; font-family: {{ t.display }}; font-weight: 400; font-size: 44px; letter-spacing: -0.02em; line-height: 1.1">Projects</h1>
+    <p class="in" style="margin: 10px 0 0; color: {{ t.muted }}; font-size: 15px; animation-delay: .05s">3 working · 1 needs you</p>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; margin-top: 40px">
+
+      <a href="Studio.dc.html" class="card in" style="display: block; text-decoration: none; border-radius: 22px; background: {{ t.card }}; box-shadow: {{ t.shadow }}; overflow: hidden; animation-delay: .1s">
+        <div aria-hidden="true" style="position: relative; height: 170px; background-color: {{ t.bg }}; background-image: radial-gradient({{ t.grid }} 1px, transparent 1.2px); background-size: 14px 14px">
+          <div style="position: absolute; left: 22px; top: 22px; width: 120px; height: 38px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}"></div>
+          <div style="position: absolute; left: 22px; top: 76px; width: 82px; height: 58px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}"></div>
+          <div style="position: absolute; left: 116px; top: 80px; width: 64px; height: 50px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}; transform: rotate(3deg)"></div>
+          <div style="position: absolute; left: 196px; top: 22px; width: 92px; height: 58px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}"></div>
+          <div style="position: absolute; left: 196px; top: 96px; width: 104px; height: 48px; border-radius: 8px; background: {{ t.card }}; box-shadow: 0 0 0 2px {{ col.engineer }}"></div>
+          <svg viewBox="0 0 16 16" width="12" height="12" style="position: absolute; left: 160px; top: 60px"><path d="M1 1l13 5.5-5.5 1.8L6.8 14z" style="fill: {{ col.researcher }}"></path></svg>
+          <svg viewBox="0 0 16 16" width="12" height="12" style="position: absolute; left: 280px; top: 50px"><path d="M1 1l13 5.5-5.5 1.8L6.8 14z" style="fill: {{ col.scout }}"></path></svg>
+        </div>
+        <div style="padding: 18px 20px 20px">
+          <div style="font-family: {{ t.display }}; font-size: 21px; line-height: 1.25">EV frequency regulation</div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; font-family: 'Geist Mono', monospace; font-size: 12px; color: {{ t.muted }}">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>~/ResearchOS/ev-frequency-regulation
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; margin-top: 16px">
+            <span style="position: relative; width: 22px; height: 22px"><svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><circle cx="15" cy="15" r="8" style="fill: {{ col.manager }}"></circle></svg><svg class="spin" viewBox="0 0 30 30" width="22" height="22" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="15" cy="15" r="13.5" style="fill: none; stroke: {{ col.manager }}; stroke-width: 2; stroke-dasharray: 22 64; stroke-linecap: round"></circle></svg></span>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M15 7l8.5 15h-17z" style="fill: {{ col.researcher }}"></path></svg>
+            <span style="position: relative; width: 22px; height: 22px"><svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M6.5 19a8.5 8.5 0 0 1 17 0z" style="fill: {{ col.scout }}"></path></svg><svg class="spin" viewBox="0 0 30 30" width="22" height="22" aria-hidden="true" style="position: absolute; inset: 0"><circle cx="15" cy="15" r="13.5" style="fill: none; stroke: {{ col.scout }}; stroke-width: 2; stroke-dasharray: 22 64; stroke-linecap: round"></circle></svg></span>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><rect x="7.5" y="7.5" width="15" height="15" rx="3" style="fill: {{ col.engineer }}"></rect></svg>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M15 6l9 9-9 9-9-9z" style="fill: {{ col.critic }}"></path></svg>
+            <span style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: {{ col.engineer }}; font-weight: 500"><span class="beat" style="width: 7px; height: 7px; border-radius: 50%; background: {{ col.engineer }}"></span>1 needs you</span>
+          </div>
+        </div>
+      </a>
+
+      <a href="Studio.dc.html" class="card in" style="display: block; text-decoration: none; border-radius: 22px; background: {{ t.card }}; box-shadow: {{ t.shadow }}; overflow: hidden; animation-delay: .18s">
+        <div aria-hidden="true" style="position: relative; height: 170px; background-color: {{ t.bg }}; background-image: radial-gradient({{ t.grid }} 1px, transparent 1.2px); background-size: 14px 14px">
+          <div style="position: absolute; left: 30px; top: 30px; width: 150px; height: 104px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}; padding: 12px; box-sizing: border-box">
+            <svg viewBox="0 0 126 60" width="126" height="60"><path d="M0 56 C20 52 30 40 50 36 S90 16 126 10" style="fill: none; stroke: {{ col.engineer }}; stroke-width: 2"></path><path d="M0 58 C30 56 50 48 70 46 S100 38 126 34" style="fill: none; stroke: {{ t.line2 }}; stroke-width: 2"></path></svg>
+          </div>
+          <div style="position: absolute; left: 204px; top: 40px; width: 96px; height: 86px; border-radius: 8px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}"></div>
+        </div>
+        <div style="padding: 18px 20px 20px">
+          <div style="font-family: {{ t.display }}; font-size: 21px; line-height: 1.25">Fleet RL baselines</div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; font-family: 'Geist Mono', monospace; font-size: 12px; color: {{ t.muted }}; white-space: nowrap; overflow: hidden">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; flex-shrink: 0"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="8" r="2.5"></circle><path d="M6 8.5v7M18 10.5c0 4-6 3-11.5 5.5"></path></svg>
+            <span style="overflow: hidden; text-overflow: ellipsis">sg_ev_aggregator_rl/research</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; margin-top: 16px">
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><circle cx="15" cy="15" r="8" style="fill: {{ col.manager }}; opacity: .45"></circle></svg>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><rect x="7.5" y="7.5" width="15" height="15" rx="3" style="fill: {{ col.engineer }}; opacity: .45"></rect></svg>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M15 6l9 9-9 9-9-9z" style="fill: {{ col.critic }}; opacity: .45"></path></svg>
+            <span style="margin-left: auto; font-size: 13px; color: {{ t.muted }}">Report ready · 2 h</span>
+          </div>
+        </div>
+      </a>
+
+      <a href="Studio.dc.html" class="card in" style="display: block; text-decoration: none; border-radius: 22px; background: {{ t.card }}; box-shadow: {{ t.shadow }}; overflow: hidden; animation-delay: .26s">
+        <div aria-hidden="true" style="position: relative; height: 170px; background-color: {{ t.bg }}; background-image: radial-gradient({{ t.grid }} 1px, transparent 1.2px); background-size: 14px 14px">
+          <div style="position: absolute; left: 40px; top: 26px; width: 110px; height: 120px; border-radius: 6px; background: {{ t.card }}; box-shadow: {{ t.shadowSm }}; padding: 14px 12px; box-sizing: border-box">
+            <div style="height: 6px; width: 70%; border-radius: 3px; background: {{ t.line }}"></div>
+            <div style="height: 4px; width: 100%; border-radius: 2px; background: {{ t.soft }}; margin-top: 10px"></div>
+            <div style="height: 4px; width: 92%; border-radius: 2px; background: {{ t.soft }}; margin-top: 6px"></div>
+            <div style="height: 4px; width: 96%; border-radius: 2px; background: {{ t.soft }}; margin-top: 6px"></div>
+            <div style="height: 4px; width: 60%; border-radius: 2px; background: {{ t.soft }}; margin-top: 6px"></div>
+          </div>
+          <div style="position: absolute; left: 170px; top: 50px; width: 120px; height: 70px; border-radius: 4px 12px 12px 12px; background: {{ t.sticky }}; box-shadow: {{ t.shadowSm }}"></div>
+        </div>
+        <div style="padding: 18px 20px 20px">
+          <div style="font-family: {{ t.display }}; font-size: 21px; line-height: 1.25">Thesis, chapter 3</div>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 6px; font-family: 'Geist Mono', monospace; font-size: 12px; color: {{ t.muted }}">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>~/ResearchOS/thesis-ch3
+          </div>
+          <div style="display: flex; align-items: center; gap: 4px; margin-top: 16px">
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><circle cx="15" cy="15" r="8" style="fill: {{ col.manager }}; opacity: .45"></circle></svg>
+            <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M15 7l8.5 15h-17z" style="fill: {{ col.researcher }}; opacity: .45"></path></svg>
+            <span style="margin-left: auto; font-size: 13px; color: {{ t.muted }}">Paused · yesterday</span>
+          </div>
+        </div>
+      </a>
+
+      <button type="button" class="card in" onClick="{{ openSheet }}" style="min-height: 300px; border-radius: 22px; border: 1.5px dashed {{ t.line2 }}; background: transparent; color: {{ t.muted }}; font: inherit; font-size: 15px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; animation-delay: .34s">
+        <span style="width: 48px; height: 48px; border-radius: 50%; background: {{ t.soft }}; color: {{ t.ink }}; display: flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1">+</span>
+        New project
+      </button>
+    </div>
+  </main>
+
+  <sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
+    <div class="dim" style="position: absolute; inset: 0; z-index: 40; background: {{ t.scrim }}; display: flex; align-items: flex-start; justify-content: center; padding: 72px 20px">
+      <div class="sheet" role="dialog" aria-label="New project" style="width: 100%; max-width: 860px; display: flex; flex-wrap: wrap; border-radius: 26px; background: {{ t.card }}; box-shadow: {{ t.shadow }}; overflow: hidden">
+        <form style="flex: 999 1 420px; min-width: 0; padding: 32px 34px; display: flex; flex-direction: column; gap: 22px">
+          <h2 style="margin: 0; font-family: {{ t.display }}; font-weight: 400; font-size: 28px; letter-spacing: -0.01em">New project</h2>
+
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <label for="pname" style="font-size: 12.5px; color: {{ t.muted }}">Name</label>
+            <input id="pname" type="text" value="{{ name }}" onChange="{{ setName }}" placeholder="Battery wear study" style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 12px; border: 1px solid {{ t.line }}; background: {{ t.bg }}; color: inherit; font: inherit; font-size: 16px; outline: none">
+          </div>
+
+          <fieldset style="margin: 0; padding: 0; border: 0">
+            <legend style="font-size: 12.5px; color: {{ t.muted }}; padding: 0; margin-bottom: 8px">Where it lives</legend>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+              <button type="button" class="opt" onClick="{{ pickOwn }}" aria-pressed="{{ own }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border-radius: 16px; font: inherit; color: inherit; text-align: left; cursor: pointer; {{ ownStyle }}">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+                <span style="font-weight: 500">Its own folder</span>
+                <span style="font-size: 12.5px; color: {{ t.muted }}">In ~/ResearchOS</span>
+              </button>
+              <button type="button" class="opt" onClick="{{ pickRepo }}" aria-pressed="{{ inRepo }}" style="display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border-radius: 16px; font: inherit; color: inherit; text-align: left; cursor: pointer; {{ repoStyle }}">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" style="fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="8" r="2.5"></circle><path d="M6 8.5v7M18 10.5c0 4-6 3-11.5 5.5"></path></svg>
+                <span style="font-weight: 500">Inside a repo</span>
+                <span style="font-size: 12.5px; color: {{ t.muted }}">Code changes on branches</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <sc-if value="{{ inRepo }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <label for="repo" style="font-size: 12.5px; color: {{ t.muted }}">Repository</label>
+              <select id="repo" style="height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid {{ t.line }}; background: {{ t.bg }}; color: inherit; font-family: 'Geist Mono', monospace; font-size: 13px">
+                <option>~/Documents/GitHub/sg_ev_aggregator_rl</option>
+                <option>~/Documents/GitHub/research-os</option>
+                <option>Choose another folder…</option>
+              </select>
+            </div>
+          </sc-if>
+
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span style="font-size: 12.5px; color: {{ t.muted }}">Team</span>
+            <div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: {{ t.bg }}">
+              <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><circle cx="15" cy="15" r="8" style="fill: {{ col.manager }}"></circle></svg>
+              <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><path d="M15 7l8.5 15h-17z" style="fill: {{ col.researcher }}"></path></svg>
+              <svg viewBox="0 0 30 30" width="22" height="22" aria-hidden="true"><rect x="7.5" y="7.5" width="15" height="15" rx="3" style="fill: {{ col.engineer }}"></rect></svg>
+              <span>Manager, Researcher, Engineer</span>
+              <span style="margin-left: auto; font-size: 12.5px; color: {{ t.muted }}">The Manager can add more</span>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 10px; margin-top: 4px">
+            <button type="button" class="btn" onClick="{{ closeSheet }}" style="margin-left: auto; height: 46px; padding: 0 18px; border-radius: 14px; border: 0; background: transparent; color: {{ t.muted }}; font: inherit; cursor: pointer">Cancel</button>
+            <a href="Studio.dc.html" class="btn" style="height: 46px; padding: 0 22px; border-radius: 14px; background: {{ t.ink }}; color: {{ t.bg }}; font-weight: 500; display: flex; align-items: center; text-decoration: none">Create</a>
+          </div>
+        </form>
+
+        <aside aria-label="Folder preview" style="flex: 1 1 280px; max-width: 340px; padding: 32px 28px; background: {{ t.bg }}; border-left: 1px solid {{ t.line }}">
+          <div style="font-size: 12.5px; color: {{ t.muted }}">On your Mac</div>
+          <pre style="margin: 14px 0 0; font-family: 'Geist Mono', monospace; font-size: 12.5px; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; color: {{ t.ink }}">{{ tree }}</pre>
+          <div style="margin-top: 18px; font-size: 12.5px; line-height: 1.5; color: {{ t.muted }}">Plain files. Open them in Finder, VS Code or git.</div>
+        </aside>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const theme = st.theme || this.props.theme || 'light';
+    const dark = theme === 'dark';
+    const set = (p) => this.setState(p);
+    const t = dark ? {
+      bg: '#0C0C0D', card: '#18181B', ink: '#F2F1ED', muted: '#9C9AA3', line: '#2A2A30', line2: '#3A3A41',
+      soft: '#232327', grid: '#202024', sticky: '#251E2B', scrim: 'rgba(0,0,0,.6)',
+      display: "Geist, system-ui, sans-serif",
+      shadow: '0 1px 2px rgba(0,0,0,.5), 0 14px 36px rgba(0,0,0,.4)', shadowSm: '0 1px 2px rgba(0,0,0,.5)'
+    } : {
+      bg: '#F3F0E8', card: '#FFFDF8', ink: '#1F1C17', muted: '#6B655A', line: '#DDD7CA', line2: '#C9C1B1',
+      soft: '#EFEBE2', grid: '#D8D1C2', sticky: '#F6ECF7', scrim: 'rgba(40,32,20,.28)',
+      display: "Newsreader, Georgia, serif",
+      shadow: '0 1px 2px rgba(60,45,20,.07), 0 12px 32px rgba(60,45,20,.09)', shadowSm: '0 1px 2px rgba(60,45,20,.12)'
+    };
+    const col = dark
+      ? { manager: '#7C93FF', researcher: '#5FD39A', scout: '#F0B94A', engineer: '#FF7A4D', critic: '#D08BF0' }
+      : { manager: '#2D4BD8', researcher: '#2E7D4F', scout: '#8F6200', engineer: '#C23E17', critic: '#8A3FA0' };
+    const name = st.name ?? 'Battery wear study';
+    const where = st.where || 'own';
+    const slug = (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')) || 'untitled';
+    const own = where === 'own';
+    const tree = own
+      ? '~/ResearchOS/' + slug + '/\n  README.md\n  canvas.json\n  notes/\n  literature/\n  data/\n  experiments/\n  reports/\n  documents/'
+      : '~/Documents/GitHub/\n  sg_ev_aggregator_rl/\n    src/  tests/  …\n    research/' + slug + '/\n      README.md\n      canvas.json\n      notes/\n      experiments/\n      reports/';
+    const sel = 'background: ' + t.bg + '; border: 1.5px solid ' + t.ink;
+    const off = 'background: transparent; border: 1.5px solid ' + t.line;
+    return {
+      t, col, dark, light: !dark,
+      themeLabel: dark ? 'Light theme' : 'Dark theme',
+      toggleTheme: () => set({ theme: dark ? 'light' : 'dark' }),
+      sheetOpen: !!st.sheet,
+      openSheet: () => set({ sheet: true }),
+      closeSheet: () => set({ sheet: false }),
+      name,
+      setName: (e) => set({ name: e.target.value }),
+      own,
+      inRepo: !own,
+      ownStyle: own ? sel : off,
+      repoStyle: own ? off : sel,
+      pickOwn: () => set({ where: 'own' }),
+      pickRepo: () => set({ where: 'repo' }),
+      tree
+    };
+  }
+}
+</script>
+</body>
+</html>
