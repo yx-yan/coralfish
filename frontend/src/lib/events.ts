@@ -6,18 +6,18 @@ import type { Message } from "./types";
 type ServerEvent = { type: string; data: Record<string, unknown> };
 
 const INVALIDATE: Record<string, string[]> = {
-  "task.updated": ["tasks", "dashboard", "branches", "agent-status", "canvas"],
-  "workflow.updated": ["workflows", "dashboard", "agent-status", "canvas"],
-  "approval.created": ["approvals", "dashboard", "agent-status", "canvas"],
-  "approval.updated": ["approvals", "dashboard", "agent-status", "canvas"],
+  "task.updated": ["tasks", "dashboard", "branches", "agent-status", "canvas", "worklog"],
+  "workflow.updated": ["workflows", "dashboard", "agent-status", "canvas", "worklog"],
+  "approval.created": ["approvals", "dashboard", "agent-status", "canvas", "worklog"],
+  "approval.updated": ["approvals", "dashboard", "agent-status", "canvas", "worklog"],
   "canvas.updated": ["canvas"],
   "agent.updated": ["agents", "agent-status"],
   "memory.updated": ["memory"],
-  "files.updated": ["files", "dashboard", "canvas"],
+  "files.updated": ["files", "dashboard", "canvas", "worklog"],
   activity: ["activity"],
   "usage.updated": ["dashboard"],
   "manual.updated": ["manual", "dashboard", "agent-status"],
-  "job.updated": ["jobs", "canvas"],
+  "job.updated": ["jobs", "canvas", "worklog"],
 };
 
 export function upsertMessage(list: Message[] | undefined, m: Message): Message[] {
@@ -38,7 +38,10 @@ export function applyEvent(qc: QueryClient, pid: string, ev: ServerEvent) {
   const mk = keys.of(pid, "messages");
   if (ev.type === "message.created" || ev.type === "message.updated") {
     qc.setQueryData<Message[]>(mk, (old) => upsertMessage(old, ev.data as unknown as Message));
-    if (ev.type === "message.updated") qc.invalidateQueries({ queryKey: ["agent-status", pid] });
+    if (ev.type === "message.updated") {
+      qc.invalidateQueries({ queryKey: ["agent-status", pid] });
+      qc.invalidateQueries({ queryKey: ["worklog", pid] });
+    }
     return;
   }
   if (ev.type === "message.delta") {

@@ -205,6 +205,13 @@ each enabled agent's level 1 and 2 status from stored records: `needs` (a pendin
 prompt names it), `working` (a running call or a live task) or `idle`; what it does now; its tasks in the
 latest workflow as segments; the last thing it finished; and `focus`, the ref of the card it works on.
 
+**Work log.** `GET /projects/{pid}/agents/{aid}/worklog?workflow_id=` (`services/worklog.py`) lists one
+agent's steps in a workflow (the latest it took part in by default) from stored records only: its
+messages (plan, task results, reviews, reads, proposals, report), the tool calls on its tasks (files
+written with a preview, writes waiting for approval with the decision, refusals), code committed and
+tests run on its branches, its jobs, other approvals, and its live and upcoming tasks. Timed steps come
+in order; tasks still to do come last.
+
 **Canvas.** `services/canvas.py` keeps `canvas.json` (layout only: boards, cards with a `ref`, edges,
 and `hidden` refs the human removed). After every transaction that changes workflows, tasks,
 approvals, jobs or files, `AppContext.sync_canvas` adds cards for work that has none: each workflow's

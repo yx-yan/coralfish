@@ -393,7 +393,7 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | 4 | in review | #34 | Projects home (canvas thumbnail, folder, agent marks, status phrase, summary) and New project sheet (both placements, live folder preview from the backend, folder name); `GET /projects/overview`, `GET /projects/folder-preview` |
 | 5 | in review | #35 | sidebar with three status levels (`GET /agents/status`: needs / working / idle, now, task segments, last), drawer with the team thread and a direct thread per agent (`Message.thread`, migration 0004), Goal chip in the team composer. Approvals still open in the classic view until the canvas (step 6). |
 | 6 | in review | #36 | `services/canvas.py` (validate, versioned replace, last-good copy, auto-placement after relevant transactions, ref views), `GET/PUT /canvas`, agent `focus`; frontend canvas: pan/zoom/fit, edges, card bodies (goal, task, file, approval with Approve/Ask/Reject, run, board), drag, keyboard nudge, remove (hidden), boards with breadcrumb and drop-to-move, honest cursors, "N waiting" jumps to the card |
-| 7 | not started | | |
+| 7 | in review | | `/next/p/:pid/a/:aid`: agent rail, header with progress, work log from `GET /agents/{aid}/worklog` (expand: Markdown, files read, file preview, diff, tests, job log; waiting step expanded with Approve/Reject), workflow picker, thread on the right; "Open work →" from the studio drawer |
 | 8 | not started | | |
 | 9 | not started | | |
 | 10 | not started | | |

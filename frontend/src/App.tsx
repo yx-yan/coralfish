@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router";
+import { AgentFocus } from "./app/focus/AgentFocus";
 import { NextLayout } from "./app/NextLayout";
 import { ProjectsHome } from "./app/ProjectsHome";
 import { StudioShell } from "./app/StudioShell";
@@ -48,6 +49,7 @@ export default function App() {
         <Route index element={<ProjectsHome />} />
         <Route path="kit" element={<UiKit />} />
         <Route path="p/:pid" element={<StudioShell />} />
+        <Route path="p/:pid/a/:aid" element={<AgentFocus />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

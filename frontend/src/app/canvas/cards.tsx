@@ -1,10 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api, p } from "@/lib/api";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, CanvasCard, CardView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
+import { useDecide } from "../useDecide";
 import { Button } from "@/ui/Button";
 import { FolderIcon } from "@/ui/icons";
 
@@ -49,12 +48,11 @@ function ApprovalBody({
   agent: Agent | undefined;
   onAsk: (agentId: string) => void;
 }) {
-  const qc = useQueryClient();
-  const decide = useMutation({
-    mutationFn: (decision: "approve" | "reject") =>
-      api.post(p(pid, `/approvals/${s(v.id)}/decision`), { decision, note: "" }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["canvas", pid] }),
-  });
+  const decideOn = useDecide(pid);
+  const decide = {
+    isPending: decideOn.isPending,
+    mutate: (d: "approve" | "reject") => decideOn.mutate({ id: s(v.id), decision: d }),
+  };
   const pending = v.status === "pending";
   return (
     <div className="flex h-full flex-col">

@@ -237,6 +237,38 @@ export type AgentStatus = {
   focus: string | null;
 };
 
+/** One step of an agent's work log (GET /agents/{aid}/worklog). */
+export type WorkStep = {
+  id: string;
+  at: string | null;
+  kind: "plan" | "write" | "read" | "review" | "code" | "test" | "run" | "ask" | "work" | "todo" | "error";
+  title: string;
+  status: "done" | "live" | "needs" | "todo" | "stopped";
+  meta: string;
+  detail:
+    | { type: "markdown"; text: string }
+    | { type: "text"; text: string }
+    | { type: "files"; paths: string[] }
+    | { type: "file"; path: string; exists: boolean; preview?: string; truncated?: boolean }
+    | { type: "diff"; task_id: string }
+    | { type: "tests"; results: { command: string; status: string; duration_s?: number }[] }
+    | {
+        type: "job";
+        status: string;
+        exit_code: number | null;
+        duration_s: number | null;
+        log_tail: string;
+        error: string | null;
+      }
+    | { type: "approval"; approval_id: string; status: string; action: string; reason: string; risk: string }
+    | null;
+};
+export type Worklog = {
+  workflows: { id: string; goal: string; status: WorkflowStatus; at: string }[];
+  workflow: { id: string; goal: string; status: WorkflowStatus } | null;
+  steps: WorkStep[];
+};
+
 export type CanvasKind =
   "goal" | "task" | "file" | "paper" | "note" | "code" | "run" | "approval" | "board" | "sticky";
 export type CanvasCard = {

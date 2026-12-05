@@ -6,6 +6,7 @@ import type {
   AppSettings,
   AgentStatus,
   CanvasState,
+  Worklog,
   Approval,
   Branch,
   Dashboard,
@@ -48,6 +49,15 @@ export const useAgents = scoped<Agent[]>("agents", "/agents");
 export const useMessages = scoped<Message[]>("messages", "/messages");
 export const useAgentStatus = scoped<AgentStatus[]>("agent-status", "/agents/status");
 export const useCanvas = scoped<CanvasState>("canvas", "/canvas");
+export const useWorklog = (pid: string, aid: string, wid: string | null) =>
+  useQuery({
+    queryKey: ["worklog", pid, { aid, wid }],
+    queryFn: () =>
+      api.get<Worklog>(
+        p(pid, `/agents/${aid}/worklog${wid ? `?workflow_id=${encodeURIComponent(wid)}` : ""}`),
+      ),
+    enabled: !!pid && !!aid,
+  });
 export const useWorkflows = scoped<Workflow[]>("workflows", "/workflows");
 export const useTasks = scoped<Task[]>("tasks", "/tasks");
 export const useApprovals = scoped<Approval[]>("approvals", "/approvals");
