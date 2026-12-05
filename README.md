@@ -143,6 +143,19 @@ scripts/setup.sh   # virtualenv, pinned Python packages, npm ci, .env
 scripts/dev.sh     # API on 127.0.0.1:8000, web app on http://127.0.0.1:5173
 ```
 
+As a macOS app (Apple silicon, macOS 14+, after `scripts/setup.sh`; needs the Xcode command line
+tools):
+
+```bash
+make -C desktop/macos install   # builds the interface and ResearchOS.app into ~/Applications
+```
+
+ResearchOS.app opens the interface in its own window. It reuses a server already running on
+127.0.0.1:8000, or starts one from this repository through a login shell, so the vendor CLIs on your
+`PATH` are found; quitting stops only a server it started. The number of approvals and manual prompts
+waiting shows on the Dock icon. Exports go to Downloads. Server output:
+`~/Library/Logs/ResearchOS/server.log`. Run the same command again after pulling changes.
+
 ## Demo mode
 
 New projects start in **Mock mode** (change with `RESEARCHOS_DEFAULT_MODE`): no account, no network
