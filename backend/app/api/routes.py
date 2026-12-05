@@ -28,8 +28,9 @@ from app.models import (
     Project,
     Task,
     Workflow,
+    iso,
 )
-from app.services import commands, jobs, serialize
+from app.services import commands, jobs, serialize, worktree
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.jobs import experiment_limits
 from app.services.repo import (
@@ -42,6 +43,7 @@ from app.services.repo import (
     validate_test_commands,
 )
 from app.services.workspace import TEXT_SUFFIXES, WorkspaceError, sanitize_filename
+from app.services.worktree import WorktreeError
 from app.tools import REPO_READ_TOOLS, TOOLS
 
 router = APIRouter(prefix="/api")
@@ -509,6 +511,100 @@ def list_approvals(pid: str, ctx: Ctx, status: str | None = None) -> list[dict[s
 async def decide(pid: str, apid: str, body: DecisionBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
     return ctx.engine.decide(pid, apid, body.decision, body.note)
+
+
+# ---- branches written by coding tasks (ADR 0008 step 5) -----------------------------------------
+ACTIVE_WF = ("running", "waiting_approval", "waiting_job", "waiting_input", "paused")
+
+
+@router.get("/projects/{pid}/branches")
+def list_branches(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+    """Every coding task's branch, newest first, with what ResearchOS recorded about it."""
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        rows = s.execute(
+            select(Task, Workflow)
+            .join(Workflow, Task.workflow_id == Workflow.id)
+            .where(Task.project_id == pid)
+            .order_by(Task.created_at.desc())
+        ).all()
+        out = []
+        for t, wf in rows:
+            code = (t.output_data or {}).get("code") or (t.input or {}).get("code")
+            if not code or not code.get("branch"):
+                continue
+            out.append(
+                {
+                    "task_id": t.id,
+                    "task_key": t.key,
+                    "task_title": t.title,
+                    "task_status": t.status,
+                    "workflow_id": wf.id,
+                    "workflow_goal": wf.goal[:200],
+                    "workflow_status": wf.status,
+                    "assignee_id": t.assignee_id,
+                    "branch": code["branch"],
+                    "base": code.get("base"),
+                    "commit": code.get("commit"),
+                    "files": code.get("files") or [],
+                    "rejected": code.get("rejected") or [],
+                    "diffstat": code.get("diffstat"),
+                    "tests": code.get("tests") or [],
+                    "present": Path(code["worktree"]).is_dir(),
+                    "removed": bool(code.get("removed")),
+                    "created_at": iso(t.created_at),
+                }
+            )
+        return out
+
+
+@router.get("/projects/{pid}/tasks/{tid}/diff")
+def task_diff(pid: str, tid: str, ctx: Ctx) -> dict[str, Any]:
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        t = _owned(s.get(Task, tid), pid, "Task")
+        code = (t.output_data or {}).get("code") or {}
+    if not code.get("commit"):
+        raise HTTPException(404, "This task has no committed code.")
+    try:
+        stat, text = worktree.diff(code["worktree"], code["base"], max_chars=300_000)
+    except WorktreeError as e:
+        raise HTTPException(409, f"The branch could not be read: {e}") from e
+    return {"branch": code["branch"], "base": code["base"], "diffstat": stat, "diff": text}
+
+
+@router.post("/projects/{pid}/tasks/{tid}/branch/remove")
+def remove_branch(pid: str, tid: str, ctx: Ctx) -> dict[str, Any]:
+    """Delete a coding task's worktree and branch, at the human's request. Unmerged work is lost."""
+    _project(ctx, pid)
+    with ctx.tx() as s:
+        p = s.get(Project, pid)
+        t = _owned(s.get(Task, tid), pid, "Task")
+        wf = s.get(Workflow, t.workflow_id) if t.workflow_id else None
+        if wf is not None and wf.status in ACTIVE_WF:
+            raise HTTPException(409, f"The workflow is still {wf.status}. Cancel or finish it first.")
+        data = dict(t.output_data or {})
+        code = dict(data.get("code") or (t.input or {}).get("code") or {})
+        if not code.get("branch") or not p.repo_path:
+            raise HTTPException(404, "This task has no branch.")
+        try:
+            done = worktree.remove(Path(p.repo_path), Path(code["worktree"]), code["branch"])
+        except WorktreeError as e:
+            raise HTTPException(409, str(e)) from e
+        code["removed"] = True
+        data["code"] = code
+        t.output_data = data
+        ctx.activity(
+            s,
+            pid,
+            "human",
+            "branch.removed",
+            f"Removed {', '.join(done) or 'nothing (already gone)'}",
+            workflow_id=t.workflow_id,
+            task_id=t.id,
+        )
+        ctx.emit(s, pid, "task.updated", {"id": t.id})
+        return {"removed": done}
 
 
 # ---- jobs (ADR 0008 step 4) -------------------------------------------------------------------

@@ -343,6 +343,27 @@ export type AppSettings = {
   memory_statuses: string[];
 };
 
+export type Branch = {
+  task_id: string;
+  task_key: string;
+  task_title: string;
+  task_status: TaskStatus;
+  workflow_id: string;
+  workflow_goal: string;
+  workflow_status: WorkflowStatus;
+  assignee_id: string | null;
+  branch: string;
+  base: string | null;
+  commit: string | null;
+  files: string[];
+  rejected: { path: string; reason: string }[];
+  diffstat: string | null;
+  tests: { command: string; status: string; exit_code?: number | null; log_tail?: string }[];
+  present: boolean;
+  removed: boolean;
+  created_at: string;
+};
+
 export type JobStatus =
   | "awaiting_approval"
   | "queued"
