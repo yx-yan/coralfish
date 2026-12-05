@@ -198,6 +198,13 @@ approvals and Manual prompts), the latest workflow and the root canvas outline (
 only), and `GET /projects/folder-preview` says where `POST /projects` would create a folder, or why it
 would refuse, without creating anything.
 
+**Threads and agent status (v2 studio).** Every message has a `thread`: `team` (the group conversation
+and every workflow message) or an agent id for a direct conversation, where only that agent answers,
+from that thread's history; goals always go to the team. `GET /projects/{pid}/agents/status` derives
+each enabled agent's level 1 and 2 status from stored records: `needs` (a pending approval or Manual
+prompt names it), `working` (a running call or a live task) or `idle`; what it does now; its tasks in the
+latest workflow as segments; and the last thing it finished.
+
 ## Attached repository (read-only)
 
 A project may attach one local git repository ([ADR 0008](decisions/0008-repository-access-coding-and-experiments.md),

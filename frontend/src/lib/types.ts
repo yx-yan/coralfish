@@ -219,7 +219,20 @@ export type Message = {
   data: Record<string, unknown>;
   status: "streaming" | "complete" | "error" | "stopped";
   simulated: boolean;
+  /** "team" or the id of the agent this direct conversation is with. */
+  thread: string;
   created_at: string;
+};
+
+/** GET /agents/status: level 1 and 2 of an agent's status (docs/redesign-v2.md 6.3). */
+export type AgentStatus = {
+  id: string;
+  status: "idle" | "working" | "needs";
+  /** What it does now, or what waits for the human. */
+  now: string | null;
+  /** Its tasks in the latest workflow, in order. */
+  segments: ("done" | "live" | "todo" | "stopped")[];
+  last: { text: string; at: string } | null;
 };
 
 export type MemoryItem = {

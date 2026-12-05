@@ -90,6 +90,7 @@ class CallsMixin:
                 kind=kind,
                 status="streaming",
                 simulated=provider.simulated,
+                thread=str(meta.get("thread") or "team"),
             )
             s.add(msg)
             s.flush()

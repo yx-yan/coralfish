@@ -1,0 +1,224 @@
+import { useMutation } from "@tanstack/react-query";
+import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { engineLabel } from "@/components/agent";
+import { Markdown } from "@/components/Markdown";
+import { api, p } from "@/lib/api";
+import { agentLook, toneColor } from "@/lib/agentLook";
+import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
+import { clock, cn } from "@/lib/utils";
+import { AgentMark } from "@/ui/AgentMark";
+import { Button, ButtonLink } from "@/ui/Button";
+import { Chip } from "@/ui/Chip";
+import { ArrowUpIcon } from "@/ui/icons";
+
+const LONG = 700;
+
+function AgentText({ m }: { m: Message }) {
+  const [open, setOpen] = useState(false);
+  const long = m.status === "complete" && m.content.length > LONG;
+  return (
+    <div className="relative mt-1.5">
+      <div className={cn(long && !open && "max-h-[230px] overflow-hidden")}>
+        <Markdown className="ros-prose">{m.content}</Markdown>
+      </div>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="mt-1 text-[13px] text-ros-muted underline-offset-4 hover:text-ros-ink hover:underline"
+        >
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
+  if (m.author_type === "system")
+    return (
+      <div data-testid="drawer-event" className="flex items-start gap-2 text-[12.5px] text-ros-muted">
+        <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-ros-line2" aria-hidden="true" />
+        <span>{m.content}</span>
+      </div>
+    );
+  if (m.author_type === "user")
+    return (
+      <div
+        data-testid="drawer-message"
+        data-author="you"
+        title={clock(m.created_at)}
+        className="ml-10 rounded-2xl bg-ros-mine px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap"
+      >
+        {m.content}
+      </div>
+    );
+  const look = agentLook(agent?.position ?? 0);
+  const typing = m.status === "streaming" && !m.content;
+  return (
+    <div data-testid="drawer-message" data-author={agent?.handle ?? "agent"} title={clock(m.created_at)}>
+      <div className="flex items-center gap-1.5 text-xs text-ros-muted">
+        <AgentMark {...look} size={14} />
+        {agent?.name ?? "Agent"}
+        {m.status === "error" && <span className="text-[var(--ros-agent-4)]">· failed</span>}
+      </div>
+      {typing ? (
+        <div className="ros-typing mt-2.5" aria-label={`${agent?.name ?? "Agent"} is writing`}>
+          {[0, 1, 2].map((i) => (
+            <span key={i} style={{ background: toneColor(look.tone) }} />
+          ))}
+        </div>
+      ) : (
+        <AgentText m={m} />
+      )}
+    </div>
+  );
+}
+
+export function Drawer({
+  pid,
+  mode,
+  thread,
+  onThread,
+  agents,
+  status,
+  messages,
+}: {
+  pid: string;
+  mode: Mode | undefined;
+  thread: string;
+  onThread: (t: string) => void;
+  agents: Agent[];
+  status: AgentStatus[] | undefined;
+  messages: Message[] | undefined;
+}) {
+  const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
+  const current = thread === "team" ? undefined : byId[thread];
+  const shown = useMemo(
+    () => (messages ?? []).filter((m) => (m.thread ?? "team") === thread),
+    [messages, thread],
+  );
+  const needs = (status ?? []).filter((s) => s.status === "needs").length;
+
+  const [text, setText] = useState("");
+  const [goal, setGoal] = useState(false);
+  const send = useMutation({
+    mutationFn: () =>
+      api.post(p(pid, "/messages"), {
+        content: text.trim(),
+        mode: goal && !current ? "goal" : "chat",
+        thread,
+      }),
+    onSuccess: () => {
+      setText("");
+      setGoal(false);
+    },
+  });
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    if (text.trim() && !send.isPending) send.mutate();
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const last = shown.at(-1);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 240 || last?.author_type === "user")
+      el.scrollTop = el.scrollHeight;
+  }, [last?.id, last?.content.length, last?.author_type, thread]);
+
+  return (
+    <section
+      aria-label="Conversation"
+      className="hidden w-[360px] shrink-0 flex-col border-l border-ros-line bg-ros-side lg:flex"
+    >
+      <header className="flex min-h-[68px] items-center gap-2.5 px-5 py-4">
+        {current ? (
+          <>
+            <Button variant="ghost" size="icon" aria-label="Back to team" onClick={() => onThread("team")}>
+              ←
+            </Button>
+            <AgentMark {...agentLook(current.position)} size={22} />
+            <div className="min-w-0">
+              <div className="truncate font-medium">{current.name}</div>
+              <div className="truncate text-xs text-ros-muted">{engineLabel(current, mode)}</div>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="font-medium">Team</span>
+            <span className="text-xs text-ros-muted">{agents.length} agents</span>
+            {needs > 0 && (
+              <ButtonLink to={`/p/${pid}/approvals`} variant="quiet" size="sm" className="ml-auto">
+                {needs} waiting
+              </ButtonLink>
+            )}
+          </>
+        )}
+      </header>
+
+      <div
+        ref={scroller}
+        aria-live="polite"
+        data-testid="drawer-log"
+        className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-5 pt-1 pb-3"
+      >
+        {shown.map((m) => (
+          <MessageView key={m.id} m={m} agent={m.agent_id ? byId[m.agent_id] : undefined} />
+        ))}
+      </div>
+
+      <form
+        onSubmit={submit}
+        className="mx-4 mt-2 mb-[18px] flex items-end gap-2 rounded-[18px] border border-ros-line bg-ros-card p-1.5 pl-2"
+      >
+        {!current && (
+          <Chip
+            selected={goal}
+            onClick={() => setGoal(!goal)}
+            className="h-9 shrink-0"
+            title="Start a workflow"
+          >
+            Goal
+          </Chip>
+        )}
+        <label htmlFor="drawer-input" className="sr-only">
+          {current ? `Message ${current.name}` : "Message the team"}
+        </label>
+        <textarea
+          id="drawer-input"
+          rows={1}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          placeholder={
+            goal ? "What should the team find out?" : current ? `Message ${current.name}` : "Message the team"
+          }
+          className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-[14.5px] outline-none placeholder:text-ros-muted"
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          size="icon"
+          aria-label="Send"
+          disabled={!text.trim() || send.isPending}
+          className="h-9 w-9 rounded-full"
+        >
+          <ArrowUpIcon />
+        </Button>
+      </form>
+      {send.error && (
+        <p role="alert" className="-mt-3 mb-3 px-5 text-[12.5px] text-[var(--ros-agent-4)]">
+          {(send.error as Error).message}
+        </p>
+      )}
+    </section>
+  );
+}

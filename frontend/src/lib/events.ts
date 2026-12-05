@@ -6,16 +6,16 @@ import type { Message } from "./types";
 type ServerEvent = { type: string; data: Record<string, unknown> };
 
 const INVALIDATE: Record<string, string[]> = {
-  "task.updated": ["tasks", "dashboard", "branches"],
-  "workflow.updated": ["workflows", "dashboard"],
-  "approval.created": ["approvals", "dashboard"],
-  "approval.updated": ["approvals", "dashboard"],
-  "agent.updated": ["agents"],
+  "task.updated": ["tasks", "dashboard", "branches", "agent-status"],
+  "workflow.updated": ["workflows", "dashboard", "agent-status"],
+  "approval.created": ["approvals", "dashboard", "agent-status"],
+  "approval.updated": ["approvals", "dashboard", "agent-status"],
+  "agent.updated": ["agents", "agent-status"],
   "memory.updated": ["memory"],
   "files.updated": ["files", "dashboard"],
   activity: ["activity"],
   "usage.updated": ["dashboard"],
-  "manual.updated": ["manual", "dashboard"],
+  "manual.updated": ["manual", "dashboard", "agent-status"],
   "job.updated": ["jobs"],
 };
 
@@ -37,6 +37,7 @@ export function applyEvent(qc: QueryClient, pid: string, ev: ServerEvent) {
   const mk = keys.of(pid, "messages");
   if (ev.type === "message.created" || ev.type === "message.updated") {
     qc.setQueryData<Message[]>(mk, (old) => upsertMessage(old, ev.data as unknown as Message));
+    if (ev.type === "message.updated") qc.invalidateQueries({ queryKey: ["agent-status", pid] });
     return;
   }
   if (ev.type === "message.delta") {

@@ -182,6 +182,9 @@ class Message(Base):
     status: Mapped[str] = mapped_column(String(10), default="complete")  # streaming | complete | error | stopped
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    # "team" (the group conversation and every workflow message) or an agent id: a direct
+    # conversation with that agent (docs/redesign-v2.md 6.5).
+    thread: Mapped[str] = mapped_column(String(40), default="team", server_default="team")
 
 
 class MemoryItem(Timestamped, Base):
