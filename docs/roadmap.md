@@ -23,7 +23,7 @@ the UI afterwards.
 | 10. Cross-vendor workflow: manager on Claude Code, engineer on Codex, researcher on Gemini via Antigravity CLI | **Done** 2026-12-04: `verify_subscription.py --workflow --cli team`, 8 calls across three vendors, 0 failures, 150 s |
 | 11. Local Model Mode with Ollama | Planned |
 | 12. Gemini subscription without copy-paste | **Done** 2026-12-04: Antigravity CLI adapter (terms allow subagent use); Gemini CLI stays disabled |
-| 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | Planned |
+| 13. UI polish: plan-usage meters on the dashboard, per-message vendor badges, inbox notifications | **Done** 2026-12-05: dashboard meters per window from what each CLI reports (Unknown when it reports nothing), extra-usage state; each message records the CLI and model that actually answered it and shows a vendor badge; pending approvals and manual prompts in the tab title and as opt-in desktop alerts |
 
 ## Repository access, coding and experiments
 

@@ -255,6 +255,15 @@ async def test_subscription_workflow_runs_on_the_cli_with_real_handoffs(g: Harne
     assert calls and all(c.billing == "subscription" and c.cost_usd == 0.0 for c in calls)
     assert all(c.session_id and c.session_id.startswith("sess-") for c in calls)
     assert all(c.tokens_in == 20 and c.tokens_out == 20 for c in calls)
+    # Each agent message records what actually answered it, for the vendor badge in the chat.
+    msgs = [m for m in await g.get(f"/api/projects/{pid}/messages") if m["author_type"] == "agent"]
+    assert msgs and all(
+        (m["data"] or {}).get("provider") == "claude_code"
+        and m["data"]["model"] == "sonnet"
+        and m["data"]["via"] == "subscription"
+        for m in msgs
+        if m["status"] == "complete"
+    )
 
 
 async def test_plan_limit_pauses_the_workflow_and_resume_continues(g: Harness, scenario):
@@ -329,6 +338,9 @@ async def test_disabled_cli_falls_back_to_manual_chat_and_import_resumes(g: Harn
     assert "T1" in req["prompt"] or "Survey" in req["prompt"]  # T2's prompt includes T1's result
     assert "Task result from claude" in req["prompt"]
     await g.post(f"/api/projects/{pid}/manual/{req['id']}/reply", {"reply": reply_for("execute_task", "chatgpt")}, 200)
+    await g.idle()
+    relayed = [m for m in await g.get(f"/api/projects/{pid}/messages") if (m["data"] or {}).get("via") == "manual"]
+    assert relayed and relayed[0]["data"]["provider"] == "manual"  # not the agent's configured Codex
     await g.idle()
     # The engineer reviews its teammates' work (T1, from Claude) as another manual prompt, but not its own.
     [review] = await g.get(f"/api/projects/{pid}/manual?status=pending")

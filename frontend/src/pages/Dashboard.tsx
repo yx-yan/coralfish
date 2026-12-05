@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { AgentAvatar, engineLabel } from "@/components/agent";
+import { PlanUsage } from "@/components/PlanUsage";
 import { TASK_COLUMNS, WorkflowStatusBadge } from "@/components/status";
 import { Empty, PageHeader, Section } from "@/components/ui/page";
 import { usePid, useProject } from "@/lib/project";
@@ -96,6 +97,8 @@ export function DashboardPage() {
             }
           />
         </div>
+
+        {project?.mode === "subscription" && agents && <PlanUsage agents={agents} />}
 
         <Section title="Task progress">
           <div className="space-y-2 px-3 py-3">

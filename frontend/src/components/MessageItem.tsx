@@ -1,9 +1,9 @@
 import { AlertTriangle, Info } from "lucide-react";
 import { Link } from "react-router";
 import { useProject } from "@/lib/project";
-import type { Agent, Message } from "@/lib/types";
+import type { Agent, Message, Mode } from "@/lib/types";
 import { clock, cn } from "@/lib/utils";
-import { AgentAvatar, engineLabel, HumanAvatar } from "./agent";
+import { AgentAvatar, answeredBy, HumanAvatar } from "./agent";
 import { Markdown } from "./Markdown";
 import { SimulatedBadge } from "./status";
 import { Badge } from "./ui/badge";
@@ -18,6 +18,17 @@ const KIND_LABEL: Record<string, string> = {
   report: "Report",
   goal: "Goal",
 };
+
+function VendorBadge({ data, agent, mode }: { data: Message["data"]; agent: Agent; mode: Mode | undefined }) {
+  const a = answeredBy(data, agent, mode);
+  return (
+    <Badge tone={a.tone} className="font-normal">
+      <span title={a.title} data-testid="vendor-badge">
+        {a.label}
+      </span>
+    </Badge>
+  );
+}
 
 export function MessageItem({
   m,
@@ -71,11 +82,7 @@ export function MessageItem({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold">{user ? "You" : (agent?.name ?? "Agent")}</span>
           {agent && !user && <span className="text-xs text-zinc-500">@{agent.handle}</span>}
-          {agent && !user && !m.simulated && (
-            <span className="text-[11px] text-zinc-400">
-              {m.data?.via === "manual" ? "Manual Chat" : engineLabel(agent, mode)}
-            </span>
-          )}
+          {agent && !user && !m.simulated && <VendorBadge data={m.data} agent={agent} mode={mode} />}
           {KIND_LABEL[m.kind] && (
             <Badge tone={m.kind === "proposal" ? "indigo" : m.kind === "goal" ? "amber" : "zinc"}>
               {KIND_LABEL[m.kind]}

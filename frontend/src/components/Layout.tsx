@@ -1,4 +1,6 @@
 import {
+  Bell,
+  BellOff,
   GitBranch,
   Activity,
   Bot,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { type DesktopAlerts, useAttention, useDesktopAlerts } from "@/lib/attention";
 import { useProjectEvents } from "@/lib/events";
 import { usePid, useProject } from "@/lib/project";
 import { useApprovals, useManual, useProjects } from "@/lib/queries";
@@ -49,7 +52,7 @@ function useTheme() {
   return { dark, toggle };
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, alerts }: { onNavigate?: () => void; alerts: DesktopAlerts }) {
   const pid = usePid();
   const navigate = useNavigate();
   const location = useLocation();
@@ -131,6 +134,25 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         >
           v0.1.0 · MIT
         </a>
+        {alerts.supported && (
+          <button
+            type="button"
+            onClick={alerts.toggle}
+            disabled={alerts.blocked}
+            className="ml-auto rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800"
+            aria-label={alerts.on ? "Turn off desktop alerts" : "Turn on desktop alerts"}
+            aria-pressed={alerts.on}
+            title={
+              alerts.blocked
+                ? "Desktop alerts are blocked in this browser's site settings"
+                : alerts.on
+                  ? "Desktop alerts on: you are told when an approval or manual prompt waits"
+                  : "Turn on desktop alerts for approvals and manual prompts"
+            }
+          >
+            {alerts.on ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={toggle}
@@ -198,10 +220,19 @@ export function Layout() {
   const pid = usePid();
   const connected = useProjectEvents(pid);
   const [open, setOpen] = useState(false);
+  // Once per page (the sidebar can be mounted twice): tab title count and desktop alerts.
+  const alerts = useDesktopAlerts();
+  const { data: approvals } = useApprovals(pid);
+  const { data: manual } = useManual(pid);
+  useAttention(
+    approvals?.filter((a) => a.status === "pending").length ?? 0,
+    manual?.filter((m) => m.status === "pending").length ?? 0,
+    alerts.on,
+  );
   return (
     <div className="flex h-full">
       <aside className="hidden w-56 shrink-0 border-r border-zinc-200 bg-zinc-50/60 md:block dark:border-zinc-800 dark:bg-zinc-900/40">
-        <Sidebar />
+        <Sidebar alerts={alerts} />
       </aside>
       {open && (
         <div className="fixed inset-0 z-40 md:hidden">
@@ -215,7 +246,7 @@ export function Layout() {
             >
               <X className="h-4 w-4" />
             </button>
-            <Sidebar onNavigate={() => setOpen(false)} />
+            <Sidebar onNavigate={() => setOpen(false)} alerts={alerts} />
           </aside>
         </div>
       )}
