@@ -6,6 +6,8 @@ import type { Agent, CanvasCard, CardView, ProposedAgent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { useDecide } from "../useDecide";
+import { WorkflowControls } from "../WorkflowControls";
+import { workflowPhrase } from "../workflowPhrase";
 import { Button } from "@/ui/Button";
 import { FolderIcon } from "@/ui/icons";
 
@@ -213,10 +215,21 @@ export function CardBody({
   switch (card.kind) {
     case "goal":
       return (
-        <>
-          <div className="text-xs text-ros-muted">Goal</div>
-          <div className="mt-1.5 line-clamp-3 font-display text-[20px] leading-snug">{s(v.title)}</div>
-        </>
+        <div className="flex h-full flex-col">
+          <div className="flex items-center text-xs text-ros-muted">
+            Goal
+            {s(v.status) && <span className="ml-auto">{workflowPhrase(s(v.status), s(v.phase))}</span>}
+          </div>
+          <div className="mt-1.5 line-clamp-2 font-display text-[20px] leading-snug">{s(v.title)}</div>
+          {card.ref?.startsWith("workflow:") && s(v.status) && (
+            <WorkflowControls
+              pid={pid}
+              wid={card.ref.slice("workflow:".length)}
+              status={s(v.status)}
+              className="-ml-3 mt-auto"
+            />
+          )}
+        </div>
       );
     case "task": {
       const agent = agents[s(v.agent_id)];

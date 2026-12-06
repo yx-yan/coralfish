@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import type { Agent } from "@/lib/types";
 import { AgentSheet } from "./agents/AgentSheet";
+import { ProjectSettingsSheet } from "./settings/ProjectSettingsSheet";
 import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
 import { Canvas } from "./canvas/Canvas";
 import { AgentSidebar } from "./studio/AgentSidebar";
@@ -23,6 +24,7 @@ export function StudioShell() {
   const thread = picked === "team" || agents.some((a) => a.id === picked) ? picked : "team";
   // The Agent sheet: closed, a new agent (null) or one agent.
   const [sheet, setSheet] = useState<{ agent: Agent | null } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
   const showWaiting = () => {
     const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
@@ -39,6 +41,7 @@ export function StudioShell() {
         thread={thread}
         onThread={setPicked}
         onEdit={(agent) => setSheet({ agent })}
+        onSettings={() => setSettingsOpen(true)}
       />
       <Canvas
         pid={pid}
@@ -65,6 +68,7 @@ export function StudioShell() {
         agent={sheet?.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
         onClose={() => setSheet(null)}
       />
+      <ProjectSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

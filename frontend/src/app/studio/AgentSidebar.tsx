@@ -7,8 +7,8 @@ import type { Agent, AgentStatus, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark, type MarkStatus } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
-import { ButtonLink } from "@/ui/Button";
-import { ChevronDownIcon, PencilIcon, PlusIcon } from "@/ui/icons";
+import { Button, ButtonLink } from "@/ui/Button";
+import { ChevronDownIcon, PencilIcon, PlusIcon, SettingsIcon } from "@/ui/icons";
 import { Peek } from "@/ui/Peek";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 
@@ -133,6 +133,7 @@ export function AgentSidebar({
   thread,
   onThread,
   onEdit,
+  onSettings,
 }: {
   pid: string;
   projectName: string;
@@ -143,6 +144,7 @@ export function AgentSidebar({
   onThread: (t: string) => void;
   /** Open the Agent sheet: an agent, or null for a new one. */
   onEdit: (a: Agent | null) => void;
+  onSettings: () => void;
 }) {
   const byId = Object.fromEntries((status ?? []).map((s) => [s.id, s]));
   return (
@@ -182,7 +184,16 @@ export function AgentSidebar({
         <ButtonLink to={`/p/${pid}/chat`} variant="ghost" size="sm">
           Classic view
         </ButtonLink>
-        <ThemeToggle className="ml-auto" />
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ml-auto"
+          aria-label="Project settings"
+          onClick={onSettings}
+        >
+          <SettingsIcon size={18} />
+        </Button>
+        <ThemeToggle />
       </div>
     </aside>
   );

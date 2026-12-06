@@ -57,6 +57,13 @@ export const PencilIcon = (p: P) => (
     <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
   </svg>
 );
+export const SettingsIcon = (p: P) => (
+  <svg {...sized(p)}>
+    <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+    <circle cx="16" cy="7" r="2" />
+    <circle cx="10" cy="17" r="2" />
+  </svg>
+);
 export const CloseIcon = (p: P) => (
   <svg {...sized(p)}>
     <path d="M6 6l12 12M18 6L6 18" />

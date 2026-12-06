@@ -33,12 +33,31 @@ const MODE_TEXT: Record<Mode, string> = {
   live: "Optional extension, off by default: API keys, billed per token.",
 };
 
+export type SettingsSection =
+  "mode" | "gateway" | "providers" | "repo" | "permissions" | "limits" | "security" | "project" | "new";
+
 export function SettingsPage() {
   const project = useProject();
   const { data: settings } = useSettings();
   if (!project || !settings) return null;
   // Remount when the project changes so the form state starts from the saved values.
-  return <SettingsForm key={project.id} />;
+  return (
+    <div className="h-full overflow-y-auto">
+      <PageHeader title="Settings" />
+      <div className="mx-auto max-w-3xl p-4 sm:p-6">
+        <SettingsSections key={project.id} />
+      </div>
+    </div>
+  );
+}
+
+/** The settings sections, all of them (the classic page) or some (a tab of the Project settings
+ * sheet). The project comes from the route. */
+export function SettingsSections({ only }: { only?: SettingsSection[] }) {
+  const project = useProject();
+  const { data: settings } = useSettings();
+  if (!project || !settings) return null;
+  return <SettingsForm key={project.id} only={only} />;
 }
 
 function shellQuote(arg: string): string {
@@ -56,7 +75,8 @@ function parseCommands(text: string): Record<string, string> {
   return out;
 }
 
-function SettingsForm() {
+function SettingsForm({ only }: { only?: SettingsSection[] }) {
+  const show = (x: SettingsSection) => !only || only.includes(x);
   const pid = usePid();
   const project = useProject();
   const qc = useQueryClient();
@@ -123,9 +143,8 @@ function SettingsForm() {
   const live = project.mode === "live";
 
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader title="Settings" />
-      <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6">
+    <div className="space-y-5">
+      {show("mode") && (
         <Section title="Model mode">
           <div className="space-y-3 p-4 text-sm">
             <div className="grid gap-2 sm:grid-cols-2">
@@ -178,32 +197,34 @@ function SettingsForm() {
             <ErrorNote error={patch.error} />
           </div>
         </Section>
+      )}
 
-        <GatewayPanel />
+      {show("gateway") && <GatewayPanel />}
 
-        {settings.allow_paid_api && (
-          <Section title="Paid API providers (optional)">
-            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {settings.providers.map((pr) => (
-                <li key={pr.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                  {pr.configured ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  ) : (
-                    <CircleSlash className="h-4 w-4 text-zinc-400" />
-                  )}
-                  <span className="flex-1">{pr.label}</span>
-                  <Badge tone={pr.configured ? "emerald" : "zinc"}>
-                    {pr.configured ? "Configured" : "No key"}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-            <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
-              Keys are read from the server's <code>.env</code> file and are never sent to the browser.
-            </p>
-          </Section>
-        )}
+      {show("providers") && settings.allow_paid_api && (
+        <Section title="Paid API providers (optional)">
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+            {settings.providers.map((pr) => (
+              <li key={pr.id} className="flex items-center gap-2 px-4 py-2 text-sm">
+                {pr.configured ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <CircleSlash className="h-4 w-4 text-zinc-400" />
+                )}
+                <span className="flex-1">{pr.label}</span>
+                <Badge tone={pr.configured ? "emerald" : "zinc"}>
+                  {pr.configured ? "Configured" : "No key"}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-zinc-200 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+            Keys are read from the server's <code>.env</code> file and are never sent to the browser.
+          </p>
+        </Section>
+      )}
 
+      {show("repo") && (
         <Section title="Repository (read-only)">
           <form
             className="space-y-3 p-4"
@@ -336,13 +357,15 @@ function SettingsForm() {
             </form>
           )}
         </Section>
+      )}
 
-        {project && (
-          <Section title="Permissions">
-            <PermissionsPanel pid={pid} project={project} capabilities={settings.capabilities} />
-          </Section>
-        )}
+      {show("permissions") && (
+        <Section title="Permissions">
+          <PermissionsPanel pid={pid} project={project} capabilities={settings.capabilities} />
+        </Section>
+      )}
 
+      {show("limits") && (
         <Section title="Execution limits (new workflows)">
           <form
             className="grid gap-3 p-4 sm:grid-cols-2"
@@ -378,7 +401,9 @@ function SettingsForm() {
             </div>
           </form>
         </Section>
+      )}
 
+      {show("security") && (
         <Section title="Security">
           <ul className="space-y-1 p-4 text-sm">
             <li>
@@ -393,7 +418,9 @@ function SettingsForm() {
             </li>
           </ul>
         </Section>
+      )}
 
+      {show("project") && (
         <Section title="Project">
           <form
             className="flex gap-2 p-4"
@@ -406,7 +433,9 @@ function SettingsForm() {
             <Button type="submit">Rename</Button>
           </form>
         </Section>
+      )}
 
+      {show("new") && (
         <Section title="New project">
           <form
             className="space-y-3 p-4"
@@ -441,7 +470,7 @@ function SettingsForm() {
             </Button>
           </form>
         </Section>
-      </div>
+      )}
     </div>
   );
 }
