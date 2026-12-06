@@ -47,6 +47,16 @@ export const ArrowUpIcon = (p: P) => (
     <path d="M12 19V5M5 12l7-7 7 7" />
   </svg>
 );
+export const PlusIcon = (p: P) => (
+  <svg {...sized(p)}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+export const PencilIcon = (p: P) => (
+  <svg {...sized(p)}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
+  </svg>
+);
 export const CloseIcon = (p: P) => (
   <svg {...sized(p)}>
     <path d="M6 6l12 12M18 6L6 18" />

@@ -31,7 +31,7 @@ function Author({ agent }: { agent: Agent | undefined }) {
   if (!agent) return null;
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-ros-muted">
-      <AgentMark {...agentLook(agent.position)} size={13} />
+      <AgentMark {...agentLook(agent.position, agent.color)} size={13} />
       {agent.name}
     </span>
   );
@@ -133,7 +133,7 @@ export function CardBody({
               )}
               style={
                 status === "waiting_approval" && agent
-                  ? { color: toneColor(agentLook(agent.position).tone) }
+                  ? { color: toneColor(agentLook(agent.position, agent.color).tone) }
                   : undefined
               }
             >

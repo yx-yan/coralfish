@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
+import type { Agent } from "@/lib/types";
+import { AgentSheet } from "./agents/AgentSheet";
 import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
 import { Canvas } from "./canvas/Canvas";
 import { AgentSidebar } from "./studio/AgentSidebar";
@@ -19,6 +21,8 @@ export function StudioShell() {
   const agents = (allAgents ?? []).filter((a) => a.enabled);
   const [picked, setPicked] = useState("team");
   const thread = picked === "team" || agents.some((a) => a.id === picked) ? picked : "team";
+  // The Agent sheet: closed, a new agent (null) or one agent.
+  const [sheet, setSheet] = useState<{ agent: Agent | null } | null>(null);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
   const showWaiting = () => {
     const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
@@ -34,6 +38,7 @@ export function StudioShell() {
         status={status}
         thread={thread}
         onThread={setPicked}
+        onEdit={(agent) => setSheet({ agent })}
       />
       <Canvas
         pid={pid}
@@ -52,6 +57,13 @@ export function StudioShell() {
         status={status}
         messages={messages}
         onShowWaiting={showWaiting}
+      />
+      <AgentSheet
+        pid={pid}
+        open={sheet !== null}
+        // The latest copy, so a model switched in the drawer shows in an open sheet.
+        agent={sheet?.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
+        onClose={() => setSheet(null)}
       />
     </div>
   );

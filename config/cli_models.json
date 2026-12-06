@@ -1,0 +1,24 @@
+{
+  "_note": "Models offered per CLI in the Agent sheet, and the only models the Manager may give agents it proposes (ADR 0010). The human may still type any model id that passes the format check. Update from each CLI's own listing: `claude --help` (aliases), `codex debug models` (visibility \"list\"), `agy models` (Gemini models only).",
+  "checked_on": "2026-12-06",
+  "clis": {
+    "claude_code": [
+      { "id": "fable", "label": "Fable" },
+      { "id": "opus", "label": "Opus" },
+      { "id": "sonnet", "label": "Sonnet" },
+      { "id": "haiku", "label": "Haiku" }
+    ],
+    "codex_cli": [
+      { "id": "gpt-6.2-sol", "label": "GPT-6.2 Sol" },
+      { "id": "gpt-6.2-astra", "label": "GPT-6.2 Astra" },
+      { "id": "gpt-6.1-terra", "label": "GPT-6.1 Terra" }
+    ],
+    "antigravity_cli": [
+      { "id": "gemini-4-neon-high", "label": "Gemini 4 Neon" },
+      { "id": "gemini-4-carbon-high", "label": "Gemini 4 Carbon" },
+      { "id": "gemini-4-hydrogen-high", "label": "Gemini 4 Hydrogen" }
+    ],
+    "gemini_cli": [],
+    "manual": []
+  }
+}

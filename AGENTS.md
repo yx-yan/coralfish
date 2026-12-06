@@ -14,8 +14,8 @@ as the fallback; paid APIs are an optional extension that is off by default. Rea
 
 **Work in progress: the v2 redesign (renamed to Coralfish).** Before touching the frontend, the
 project model or agent management, read [`docs/redesign-v2.md`](docs/redesign-v2.md):
-the owner's decisions, the target design, the PR plan and its progress table. Steps 0-7 and the
-rename (R1-R3) are done; step 8 (Agent management) comes next.
+the owner's decisions, the target design, the PR plan and its progress table. Steps 0-8 and the
+rename (R1-R3) are done; step 9 (Manager self-staffing, ADR 0010) comes next.
 
 ## Layout
 
@@ -50,6 +50,7 @@ frontend/src/               React app: old screens in pages/ and components/; v2
 frontend/e2e/               Playwright tests (start the backend serving frontend/dist)
 desktop/macos/              Coralfish.app: Swift window (WKWebView) that starts or reuses the local server
 config/pricing.json         USD per million tokens, for cost estimates only
+config/cli_models.json      models offered per CLI (Agent sheet); the only models Manager proposals may use
 docs/                       architecture, security, providers, roadmap, ADRs, screenshots
 ```
 

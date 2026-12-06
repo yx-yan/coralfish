@@ -34,7 +34,7 @@ export const api = {
   post: <T>(url: string, body?: unknown) => request<T>("POST", url, body),
   patch: <T>(url: string, body: unknown) => request<T>("PATCH", url, body),
   put: <T>(url: string, body: unknown) => request<T>("PUT", url, body),
-  del: (url: string) => request<void>("DELETE", url),
+  del: <T = void>(url: string) => request<T>("DELETE", url),
 };
 
 export const p = (pid: string, path = "") => `/api/projects/${pid}${path}`;

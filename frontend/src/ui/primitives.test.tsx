@@ -21,6 +21,14 @@ describe("agentLook", () => {
     expect(agentLook(6)).toEqual({ shape: "triangle", tone: 1 });
     expect(agentLook(-3)).toEqual(agentLook(0));
   });
+
+  it("uses the tone the human picked, keeps the shape, and ignores older colour names", () => {
+    expect(agentLook(0, "tone-4")).toEqual({ shape: "circle", tone: 4 });
+    expect(agentLook(2, "tone-6")).toEqual({ shape: "half", tone: 6 });
+    expect(agentLook(1, "indigo")).toEqual(agentLook(1));
+    expect(agentLook(1, "tone-7")).toEqual(agentLook(1));
+    expect(agentLook(1, null)).toEqual(agentLook(1));
+  });
 });
 
 describe("AgentMark", () => {

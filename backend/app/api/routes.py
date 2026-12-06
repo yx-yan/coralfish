@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app import permissions
-from app.agents import CLI_CHOICES, DEFAULT_AGENTS
+from app.agents import CLI_CHOICES, DEFAULT_AGENTS, cli_models
 from app.memory import KINDS, STATUSES
 from app.models import (
     ActivityEvent,
@@ -29,6 +29,7 @@ from app.models import (
     Task,
     Workflow,
     iso,
+    utcnow,
 )
 from app.services import canvas as canvas_service
 from app.services import commands, export, jobs, serialize, worklog, worktree
@@ -92,6 +93,7 @@ def settings(ctx: Ctx) -> dict[str, Any]:
         "allow_paid_api": ctx.settings.allow_paid_api,
         "deployment": ctx.gateway.deployment,
         "cli_choices": list(CLI_CHOICES),
+        "cli_models": cli_models(),
         "providers": ctx.providers.status(),
         "tools": [{"name": t.name, "description": t.description, "risk": t.risk} for t in TOOLS.values()],
         "capabilities": permissions.catalogue(),
@@ -150,7 +152,7 @@ def projects_overview(ctx: Ctx) -> list[dict[str, Any]]:
     canvas outline for a thumbnail."""
     out = []
     with ctx.tx() as s:
-        positions = {a.id: a.position for a in s.scalars(select(Agent))}
+        looks = {a.id: (a.position, a.color) for a in s.scalars(select(Agent))}
         for p in s.scalars(select(Project).order_by(Project.created_at)):
             waiting = [
                 *s.scalars(select(Approval.agent_id).where(Approval.project_id == p.id, Approval.status == "pending")),
@@ -164,12 +166,13 @@ def projects_overview(ctx: Ctx) -> list[dict[str, Any]]:
                 select(Workflow).where(Workflow.project_id == p.id).order_by(Workflow.created_at.desc()).limit(1)
             ).first()
             folder = ctx.project_folder(p)
-            first = next((a for a in waiting if a in positions), None)
+            first = next((a for a in waiting if a in looks), None)
             out.append(
                 {
                     "id": p.id,
                     "needs_you": len(waiting),
-                    "needs_agent_position": positions[first] if first else None,
+                    "needs_agent_position": looks[first][0] if first else None,
+                    "needs_agent_color": looks[first][1] if first else None,
                     "workflow": None
                     if wf is None
                     else {
@@ -541,6 +544,8 @@ class AgentBody(BaseModel):
 
 
 def _apply_agent(ctx: AppContext, s: Any, a: Agent, body: AgentBody) -> None:
+    if a.archived_at is not None:
+        raise HTTPException(409, "The agent is archived. Restore it first.")
     data = body.model_dump(exclude_unset=True)
     if "handle" in data:
         h = (data["handle"] or "").lower()
@@ -694,20 +699,40 @@ def put_canvas(pid: str, body: CanvasPut, ctx: Ctx) -> dict[str, Any]:
 
 
 @router.get("/projects/{pid}/agents")
-def list_agents(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
+def list_agents(pid: str, ctx: Ctx, archived: bool = False) -> list[dict[str, Any]]:
+    """The team. Archived agents only with `?archived=true` (they are kept for history)."""
     _project(ctx, pid)
     with ctx.tx() as s:
-        rows = s.scalars(select(Agent).where(Agent.project_id == pid).order_by(Agent.position))
-        return [serialize.agent(a) for a in rows]
+        q = select(Agent).where(Agent.project_id == pid)
+        if not archived:
+            q = q.where(Agent.archived_at.is_(None))
+        return [serialize.agent(a) for a in s.scalars(q.order_by(Agent.position))]
+
+
+def _free_handle(s: Any, pid: str, name: str) -> str:
+    """A handle derived from the name, unique in the project (archived agents keep theirs)."""
+    base = folders.slugify(name)[:36].strip("-")
+    if base.startswith("project-") or len(base) < 2:
+        base = "agent"
+    taken = set(s.scalars(select(Agent.handle).where(Agent.project_id == pid)))
+    h, n = base, 2
+    while h in taken:
+        h, n = f"{base}-{n}", n + 1
+    return h
+
+
+# Paid API mode only (off by default): what a new agent uses when the form does not say.
+_NEW_AGENT_PROVIDER = ("deepseek", "deepseek-v4-pro")
 
 
 @router.post("/projects/{pid}/agents", status_code=201)
 def create_agent(pid: str, body: AgentBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
-    if not body.handle or not body.name or not body.provider or not body.model:
-        raise HTTPException(400, "handle, name, provider and model are required.")
+    if not body.name:
+        raise HTTPException(400, "name is required.")
     with ctx.tx() as s:
-        n = s.scalar(select(func.count()).select_from(Agent).where(Agent.project_id == pid)) or 0
+        # Positions are never reused, so an agent keeps its mark after another one is archived.
+        n = s.scalar(select(func.max(Agent.position)).where(Agent.project_id == pid))
         a = Agent(
             project_id=pid,
             handle="tmp",
@@ -716,10 +741,17 @@ def create_agent(pid: str, body: AgentBody, ctx: Ctx) -> dict[str, Any]:
             provider="mock",
             model="mock",
             tools=["workspace.read_file", "workspace.write_note"],
-            position=n,
+            position=0 if n is None else n + 1,
         )
         s.add(a)
         s.flush()
+        if not body.handle:
+            body.handle = _free_handle(s, pid, body.name)
+        if not body.provider:
+            body.provider = _NEW_AGENT_PROVIDER[0]
+            body.model = body.model or _NEW_AGENT_PROVIDER[1]
+        if not body.model:
+            raise HTTPException(400, "model is required with a provider.")
         _apply_agent(ctx, s, a, body)
         ctx.activity(s, pid, "human", "agent.created", f"Agent @{a.handle} created")
         ctx.emit(s, pid, "agent.updated", {"id": a.id})
@@ -733,6 +765,96 @@ def patch_agent(pid: str, aid: str, body: AgentBody, ctx: Ctx) -> dict[str, Any]
         _apply_agent(ctx, s, a, body)
         ctx.activity(s, pid, "human", "agent.updated", f"Agent @{a.handle} updated")
         ctx.emit(s, pid, "agent.updated", {"id": a.id})
+        return serialize.agent(a)
+
+
+_OPEN_TASK = ("backlog", "pending", "in_progress", "waiting_approval", "waiting_job", "blocked")
+
+
+def _removal_blocker(s: Any, a: Agent) -> str | None:
+    """Why the agent cannot be removed now, or None."""
+    if a.status != "idle":
+        return f"@{a.handle} is working. Wait until it finishes."
+    pending = s.scalar(
+        select(func.count()).select_from(Approval).where(Approval.agent_id == a.id, Approval.status == "pending")
+    ) or s.scalar(
+        select(func.count())
+        .select_from(ManualRequest)
+        .where(ManualRequest.agent_id == a.id, ManualRequest.status == "pending")
+    )
+    if pending:
+        return f"@{a.handle} has a decision or Manual prompt waiting for you."
+    if s.scalar(
+        select(func.count())
+        .select_from(Task)
+        .join(Workflow, Task.workflow_id == Workflow.id)
+        .where(
+            Task.assignee_id == a.id,
+            Task.status.in_(_OPEN_TASK),
+            Workflow.status.in_(("running", "waiting_approval", "paused")),
+        )
+    ):
+        return f"@{a.handle} has unfinished tasks. Stop the workflow or let it finish."
+    if a.role == "manager":
+        others = s.scalar(
+            select(func.count())
+            .select_from(Agent)
+            .where(
+                Agent.project_id == a.project_id,
+                Agent.id != a.id,
+                Agent.role == "manager",
+                Agent.enabled.is_(True),
+                Agent.archived_at.is_(None),
+            )
+        )
+        if not others:
+            return "A project needs a manager. Give another agent the manager role first."
+    return None
+
+
+def _has_history(s: Any, a: Agent) -> bool:
+    checks = [
+        select(Message.id).where(
+            Message.project_id == a.project_id, (Message.agent_id == a.id) | (Message.thread == a.id)
+        ),
+        select(Task.id).where(Task.assignee_id == a.id),
+        select(Approval.id).where(Approval.agent_id == a.id),
+        select(ManualRequest.id).where(ManualRequest.agent_id == a.id),
+        select(Job.id).where(Job.agent_id == a.id),
+        select(ModelCall.id).where(ModelCall.project_id == a.project_id, ModelCall.agent_id == a.id),
+    ]
+    return any(s.scalar(q.limit(1)) is not None for q in checks)
+
+
+@router.delete("/projects/{pid}/agents/{aid}")
+def remove_agent(pid: str, aid: str, ctx: Ctx) -> dict[str, Any]:
+    """Archive an agent with history (messages, tasks, decisions, jobs, calls); delete one without.
+    Refused while it works, waits for the human, holds unfinished tasks, or is the last manager."""
+    with ctx.tx() as s:
+        a = _owned(s.get(Agent, aid), pid, "Agent")
+        if a.archived_at is not None:
+            return {"id": a.id, "result": "archived"}
+        if why := _removal_blocker(s, a):
+            raise HTTPException(409, why)
+        if _has_history(s, a):
+            a.archived_at, a.enabled = utcnow(), False
+            result = "archived"
+        else:
+            s.delete(a)
+            result = "deleted"
+        ctx.activity(s, pid, "human", f"agent.{result}", f"Agent @{a.handle} {result}")
+        ctx.emit(s, pid, "agent.updated", {"id": aid})
+        return {"id": aid, "result": result}
+
+
+@router.post("/projects/{pid}/agents/{aid}/restore")
+def restore_agent(pid: str, aid: str, ctx: Ctx) -> dict[str, Any]:
+    with ctx.tx() as s:
+        a = _owned(s.get(Agent, aid), pid, "Agent")
+        if a.archived_at is not None:
+            a.archived_at, a.enabled = None, True
+            ctx.activity(s, pid, "human", "agent.restored", f"Agent @{a.handle} restored")
+            ctx.emit(s, pid, "agent.updated", {"id": a.id})
         return serialize.agent(a)
 
 

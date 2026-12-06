@@ -57,6 +57,7 @@ def agent(a: Agent) -> dict[str, Any]:
         "enabled": a.enabled,
         "position": a.position,
         "status": a.status,
+        "archived_at": iso(a.archived_at),
     }
 
 

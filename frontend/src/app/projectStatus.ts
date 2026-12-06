@@ -11,7 +11,10 @@ export function projectStatus(
 ): StatusLine | null {
   if (folder && !folder.exists) return { text: "Folder missing", warn: true };
   if (o?.needs_you)
-    return { text: `${o.needs_you} needs you`, needs: agentLook(o.needs_agent_position ?? 0).tone };
+    return {
+      text: `${o.needs_you} needs you`,
+      needs: agentLook(o.needs_agent_position ?? 0, o.needs_agent_color).tone,
+    };
   const w = o?.workflow;
   if (!w) return null;
   const ago = timeAgo(w.at);

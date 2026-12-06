@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { engineLabel } from "@/components/agent";
+import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { Markdown } from "@/components/Markdown";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
@@ -54,7 +54,7 @@ function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
         {m.content}
       </div>
     );
-  const look = agentLook(agent?.position ?? 0);
+  const look = agentLook(agent?.position ?? 0, agent?.color);
   const typing = m.status === "streaming" && !m.content;
   return (
     <div data-testid="drawer-message" data-author={agent?.handle ?? "agent"} title={clock(m.created_at)}>
@@ -150,10 +150,17 @@ export function Drawer({
             <Button variant="ghost" size="icon" aria-label="Back to team" onClick={() => onThread("team")}>
               ←
             </Button>
-            <AgentMark {...agentLook(current.position)} size={22} />
+            <AgentMark {...agentLook(current.position, current.color)} size={22} />
             <div className="min-w-0">
               <div className="truncate font-medium">{current.name}</div>
-              <div className="truncate text-xs text-ros-muted">{engineLabel(current, mode)}</div>
+              <ModelSwitcher
+                pid={pid}
+                agent={current}
+                mode={mode}
+                className="text-xs text-ros-muted"
+                // The drawer sits at the right edge: start the panel at the drawer's left padding.
+                panelClassName="-left-[86px] w-[320px]"
+              />
             </div>
             {openWork && (
               <Link
