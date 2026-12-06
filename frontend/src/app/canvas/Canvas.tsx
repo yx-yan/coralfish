@@ -32,6 +32,7 @@ export function Canvas({
   jumpTo,
   onAsk,
   onOpenFile,
+  onOpenRuns,
 }: {
   pid: string;
   folder: ProjectFolder | undefined;
@@ -41,6 +42,7 @@ export function Canvas({
   jumpTo: { ref: string; at: number } | null;
   onAsk: (agentId: string) => void;
   onOpenFile: (path: string) => void;
+  onOpenRuns: () => void;
 }) {
   const { data } = useCanvas(pid);
   const qc = useQueryClient();
@@ -341,6 +343,7 @@ export function Canvas({
                   agents={agentById}
                   onAsk={onAsk}
                   onOpenFile={onOpenFile}
+                  onOpenRuns={onOpenRuns}
                   onOpenBoard={setBoard}
                 />
               </div>

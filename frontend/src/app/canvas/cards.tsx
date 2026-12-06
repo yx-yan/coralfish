@@ -201,6 +201,7 @@ export function CardBody({
   agents,
   onAsk,
   onOpenFile,
+  onOpenRuns,
   onOpenBoard,
 }: {
   pid: string;
@@ -209,6 +210,7 @@ export function CardBody({
   agents: Record<string, Agent>;
   onAsk: (agentId: string) => void;
   onOpenFile: (path: string) => void;
+  onOpenRuns: () => void;
   onOpenBoard: (board: string) => void;
 }) {
   const v = view ?? {};
@@ -309,7 +311,17 @@ export function CardBody({
             )}
             <span className="font-code text-[13px]">{s(v.command)}</span>
           </div>
-          <div className="mt-1 text-[12.5px] text-ros-muted">{s(v.status)}</div>
+          <div className="mt-1 flex items-center text-[12.5px] text-ros-muted">
+            {s(v.status)}
+            <button
+              type="button"
+              data-nodrag
+              onClick={onOpenRuns}
+              className="ml-auto shrink-0 text-xs hover:text-ros-ink"
+            >
+              Open
+            </button>
+          </div>
         </>
       );
     }

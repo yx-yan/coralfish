@@ -135,6 +135,7 @@ export function AgentSidebar({
   onEdit,
   onSettings,
   onFiles,
+  onCode,
 }: {
   pid: string;
   projectName: string;
@@ -147,6 +148,7 @@ export function AgentSidebar({
   onEdit: (a: Agent | null) => void;
   onSettings: () => void;
   onFiles: () => void;
+  onCode: () => void;
 }) {
   const byId = Object.fromEntries((status ?? []).map((s) => [s.id, s]));
   return (
@@ -191,6 +193,19 @@ export function AgentSidebar({
           <FolderIcon size={16} />
         </span>
         Files
+      </button>
+      <button
+        type="button"
+        onClick={onCode}
+        className="flex min-h-11 items-center gap-3 rounded-xl px-2.5 text-left text-ros-muted transition-colors hover:bg-ros-hover hover:text-ros-ink"
+      >
+        <span
+          className="flex h-[30px] w-[30px] items-center justify-center font-code text-[13px]"
+          aria-hidden="true"
+        >
+          {"</>"}
+        </span>
+        Code &amp; runs
       </button>
       <div className="mt-auto flex items-center gap-1 px-1">
         <ButtonLink to={`/p/${pid}/chat`} variant="ghost" size="sm">
