@@ -101,6 +101,43 @@ class JobSpec:
     limits: JobLimits = field(default_factory=JobLimits)
     env: dict[str, str] = field(default_factory=dict)  # human-set variables from the command line
 
+    @classmethod
+    def from_repo_settings(
+        cls,
+        rs: dict[str, Any] | None,
+        *,
+        argv: list[str],
+        cwd: Path,
+        out_dir: Path,
+        limits: JobLimits | None = None,
+        env: dict[str, str] | None = None,
+    ) -> JobSpec:
+        rs = rs or {}
+        prefixes = list(rs.get("prefixes") or [])
+        return cls(
+            argv=argv,
+            cwd=cwd,
+            out_dir=out_dir,
+            readable=prefixes + list(rs.get("data_dirs") or []),
+            pythonpath=[str(cwd / x) for x in rs.get("pythonpath") or []],
+            path=[f"{p}/bin" for p in prefixes],
+            limits=limits or JobLimits(),
+            env=env or {},
+        )
+
+
+def output_files(out_dir: Path) -> list[tuple[str, Path]]:
+    """Files written by a job into its output folder (excluding sandbox internals and tmp/)."""
+    if not out_dir.is_dir():
+        return []
+    out: list[tuple[str, Path]] = []
+    for p in sorted(out_dir.rglob("*")):
+        rel = p.relative_to(out_dir).as_posix()
+        if p.is_symlink() or not p.is_file() or rel in ("sandbox.sb", "output.log") or rel.startswith("tmp/"):
+            continue
+        out.append((rel, p))
+    return out
+
 
 @dataclass
 class JobResult:

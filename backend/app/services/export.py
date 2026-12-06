@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app import permissions
 from app.models import ActivityEvent, Agent, Approval, Job, Message, ModelCall, Project, Task, Workflow, iso, utcnow
+from app.services import jobs as job_service
 from app.services import worktree
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
@@ -327,23 +328,14 @@ def _runs(add: Any, jobs: Any) -> None:
         )
         add("")
         add(_fence(shlex.join(j.argv), "sh"))
-        out_dir = Path(j.out_dir)
-        if out_dir.is_dir():
-            files = sorted(
-                p.relative_to(out_dir).as_posix()
-                for p in out_dir.rglob("*")
-                if p.is_file()
-                and not p.is_symlink()
-                and p.name not in ("sandbox.sb", "output.log")
-                and not p.relative_to(out_dir).as_posix().startswith("tmp/")
+        files = [rel for rel, _ in job_service.output_files(Path(j.out_dir))]
+        if files:
+            add("")
+            add(
+                "Output files: "
+                + ", ".join(f"`{f}`" for f in files[:FILE_LIST])
+                + (f" and {len(files) - FILE_LIST} more" if len(files) > FILE_LIST else "")
             )
-            if files:
-                add("")
-                add(
-                    "Output files: "
-                    + ", ".join(f"`{f}`" for f in files[:FILE_LIST])
-                    + (f" and {len(files) - FILE_LIST} more" if len(files) > FILE_LIST else "")
-                )
         if j.log_tail:
             add("")
             add(_fence(j.log_tail[-LOG_CHARS:], "text"))

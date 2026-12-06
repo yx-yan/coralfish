@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, File, Folder } from "lucide-react";
+import { ChevronRight, File, Folder } from "@/ui/icons";
 import { Markdown } from "@/components/Markdown";
 import { Empty, ErrorNote } from "@/components/ui/page";
 import { api, p } from "@/lib/api";

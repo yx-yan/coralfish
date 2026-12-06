@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, File, Folder, Trash2, Upload } from "lucide-react";
+import { Download, File, Folder, Trash2, Upload } from "@/ui/icons";
 import { useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { RepoBrowser } from "@/components/RepoBrowser";

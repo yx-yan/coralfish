@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleSlash } from "lucide-react";
 import { useState } from "react";
+import { GatewayPanel } from "@/components/GatewayPanel";
+import { PermissionsPanel } from "@/components/PermissionsPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
@@ -8,10 +9,9 @@ import { ErrorNote, Section } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useSettings } from "@/lib/queries";
-import { GatewayPanel } from "@/components/GatewayPanel";
-import { PermissionsPanel } from "@/components/PermissionsPanel";
 import type { Limits, Mode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { CheckCircle2, CircleSlash } from "@/ui/icons";
 
 const LIMIT_LABELS: Record<Exclude<keyof Limits, "auto_staffing">, string> = {
   max_iterations: "Max model calls per workflow",
@@ -35,7 +35,6 @@ const MODE_TEXT: Record<Mode, string> = {
 export type SettingsSection =
   "mode" | "gateway" | "providers" | "repo" | "permissions" | "limits" | "security" | "project";
 
-/** Settings sections for one tab of the Project settings sheet. The project comes from the route. */
 export function SettingsSections({ only }: { only?: SettingsSection[] }) {
   const project = useProject();
   const { data: settings } = useSettings();
@@ -43,20 +42,26 @@ export function SettingsSections({ only }: { only?: SettingsSection[] }) {
   return <SettingsForm key={project.id} only={only} />;
 }
 
-function shellQuote(arg: string): string {
-  return /^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
-}
-
-function parseCommands(text: string): Record<string, string> {
+const shellQuote = (arg: string) =>
+  /^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'"'"'`)}'`;
+const fmtCmds = (cmds?: Record<string, string[]>) =>
+  Object.entries(cmds ?? {})
+    .map(([name, argv]) => `${name}: ${argv.map(shellQuote).join(" ")}`)
+    .join("\n");
+const parseCommands = (text: string) => {
   const out: Record<string, string> = {};
   for (const line of text.split("\n")) {
-    const i = line.indexOf(":");
     if (!line.trim()) continue;
-    if (i < 0) out[line.trim()] = "";
-    else out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+    const i = line.indexOf(":");
+    out[i < 0 ? line.trim() : line.slice(0, i).trim()] = i < 0 ? "" : line.slice(i + 1).trim();
   }
   return out;
-}
+};
+const splitLines = (s: string, sep: string) =>
+  s
+    .split(sep)
+    .map((x) => x.trim())
+    .filter(Boolean);
 
 function SettingsForm({ only }: { only?: SettingsSection[] }) {
   const show = (x: SettingsSection) => !only || only.includes(x);
@@ -64,57 +69,33 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
   const project = useProject();
   const qc = useQueryClient();
   const { data: settings } = useSettings();
+  const rs = project?.repo_settings;
   const [name, setName] = useState(project?.name ?? "");
   const [limits, setLimits] = useState<Partial<Limits>>(project?.limits ?? {});
   const [ack, setAck] = useState(false);
   const [repoPath, setRepoPath] = useState(project?.repo_path ?? "");
-  const [python, setPython] = useState(project?.repo_settings?.python ?? "");
-  const [pythonpath, setPythonpath] = useState((project?.repo_settings?.pythonpath ?? []).join(", "));
-  const [testCommands, setTestCommands] = useState(
-    Object.entries(project?.repo_settings?.test_commands ?? {})
-      .map(([name, argv]) => `${name}: ${argv.map(shellQuote).join(" ")}`)
-      .join("\n"),
-  );
-  const [dataDirs, setDataDirs] = useState((project?.repo_settings?.data_dirs ?? []).join("\n"));
-  const [experiments, setExperiments] = useState(
-    Object.entries(project?.repo_settings?.experiment_commands ?? {})
-      .map(([name, argv]) => `${name}: ${argv.map(shellQuote).join(" ")}`)
-      .join("\n"),
-  );
-  const [wallMin, setWallMin] = useState(project?.repo_settings?.experiment_limits?.wall_min ?? 120);
-  const [memGb, setMemGb] = useState(project?.repo_settings?.experiment_limits?.mem_gb ?? 8);
-  const coding = useMutation({
-    mutationFn: () =>
-      api.patch<Project>(p(pid), {
-        repo_python: python,
-        repo_pythonpath: pythonpath
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        repo_test_commands: parseCommands(testCommands),
-        repo_data_dirs: dataDirs
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        repo_experiment_commands: parseCommands(experiments),
-        repo_experiment_limits: { wall_min: Number(wallMin), mem_gb: Number(memGb) },
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  const [code, setCode] = useState({
+    python: rs?.python ?? "",
+    pythonpath: (rs?.pythonpath ?? []).join(", "),
+    testCommands: fmtCmds(rs?.test_commands),
+    dataDirs: (rs?.data_dirs ?? []).join("\n"),
+    experiments: fmtCmds(rs?.experiment_commands),
+    wallMin: rs?.experiment_limits?.wall_min ?? 120,
+    memGb: rs?.experiment_limits?.mem_gb ?? 8,
   });
-  const repo = useMutation({
-    mutationFn: (path: string) => api.patch<Project>(p(pid), { repo_path: path }),
-    onSuccess: (pr) => {
-      setRepoPath(pr.repo_path ?? "");
+  const setC = <K extends keyof typeof code>(k: K, v: (typeof code)[K]) => setCode((x) => ({ ...x, [k]: v }));
+
+  const patch = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.patch<Project>(p(pid), body),
+    onSuccess: (pr, body) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["agents", pid] });
+      if ("repo_path" in body) {
+        setRepoPath(pr.repo_path ?? "");
+        qc.invalidateQueries({ queryKey: ["agents", pid] });
+      }
     },
   });
-  const patch = useMutation({
-    mutationFn: (body: object) => api.patch<Project>(p(pid), body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
-  });
   if (!project || !settings) return null;
-  const live = project.mode === "live";
 
   return (
     <div className="space-y-5">
@@ -141,7 +122,7 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
                 </button>
               ))}
             </div>
-            {settings.allow_paid_api && !live && (
+            {settings.allow_paid_api && project.mode !== "live" && (
               <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
                 <p className="font-medium">Before switching to Paid API mode (optional)</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -204,7 +185,7 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
             className="space-y-3 p-4"
             onSubmit={(e) => {
               e.preventDefault();
-              repo.mutate(repoPath);
+              patch.mutate({ repo_path: repoPath });
             }}
           >
             <Field
@@ -218,24 +199,35 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
                 aria-label="Repository path"
               />
             </Field>
-            <ErrorNote error={repo.error} />
+            <ErrorNote error={patch.error} />
             <div className="flex gap-2">
-              <Button type="submit" variant="primary" disabled={!repoPath.trim() || repo.isPending}>
-                {project?.repo_path ? "Change repository" : "Attach repository"}
+              <Button type="submit" variant="primary" disabled={!repoPath.trim() || patch.isPending}>
+                {project.repo_path ? "Change repository" : "Attach repository"}
               </Button>
-              {project?.repo_path && (
-                <Button type="button" onClick={() => repo.mutate("")} disabled={repo.isPending}>
+              {project.repo_path && (
+                <Button
+                  type="button"
+                  onClick={() => patch.mutate({ repo_path: "" })}
+                  disabled={patch.isPending}
+                >
                   Detach
                 </Button>
               )}
             </div>
           </form>
-          {project?.repo_path && (
+          {project.repo_path && (
             <form
               className="space-y-3 border-t border-zinc-200 p-4 dark:border-zinc-800"
               onSubmit={(e) => {
                 e.preventDefault();
-                coding.mutate();
+                patch.mutate({
+                  repo_python: code.python,
+                  repo_pythonpath: splitLines(code.pythonpath, ","),
+                  repo_test_commands: parseCommands(code.testCommands),
+                  repo_data_dirs: splitLines(code.dataDirs, "\n"),
+                  repo_experiment_commands: parseCommands(code.experiments),
+                  repo_experiment_limits: { wall_min: Number(code.wallMin), mem_gb: Number(code.memGb) },
+                });
               }}
             >
               <p className="text-xs text-zinc-500">
@@ -245,21 +237,21 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
               <Field
                 label="Python interpreter"
                 hint={
-                  project.repo_settings?.version
-                    ? `Python ${project.repo_settings.version}; readable: ${(project.repo_settings.prefixes ?? []).join(", ")}`
+                  rs?.version
+                    ? `Python ${rs.version}; readable: ${(rs.prefixes ?? []).join(", ")}`
                     : "Absolute path, e.g. /opt/miniconda3/envs/myenv/bin/python. Leave empty if code should not run."
                 }
               >
                 <Input
-                  value={python}
-                  onChange={(e) => setPython(e.target.value)}
+                  value={code.python}
+                  onChange={(e) => setC("python", e.target.value)}
                   aria-label="Python interpreter"
                 />
               </Field>
               <Field label="PYTHONPATH (folders in the repository)" hint="Comma separated, e.g. src">
                 <Input
-                  value={pythonpath}
-                  onChange={(e) => setPythonpath(e.target.value)}
+                  value={code.pythonpath}
+                  onChange={(e) => setC("pythonpath", e.target.value)}
                   aria-label="PYTHONPATH"
                 />
               </Field>
@@ -273,8 +265,8 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
               >
                 <Textarea
                   rows={3}
-                  value={testCommands}
-                  onChange={(e) => setTestCommands(e.target.value)}
+                  value={code.testCommands}
+                  onChange={(e) => setC("testCommands", e.target.value)}
                   placeholder="unit: {python} -m pytest -q -p no:cacheprovider tests"
                   aria-label="Test commands"
                 />
@@ -285,8 +277,8 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
               >
                 <Textarea
                   rows={2}
-                  value={dataDirs}
-                  onChange={(e) => setDataDirs(e.target.value)}
+                  value={code.dataDirs}
+                  onChange={(e) => setC("dataDirs", e.target.value)}
                   aria-label="Data folders"
                 />
               </Field>
@@ -296,8 +288,8 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
               >
                 <Textarea
                   rows={3}
-                  value={experiments}
-                  onChange={(e) => setExperiments(e.target.value)}
+                  value={code.experiments}
+                  onChange={(e) => setC("experiments", e.target.value)}
                   placeholder="train: {python} -m mypkg.train --config {config:path:configs/} --seed {seed:int} --out {out}"
                   aria-label="Experiment commands"
                 />
@@ -308,8 +300,8 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
                     type="number"
                     min={1}
                     max={1440}
-                    value={wallMin}
-                    onChange={(e) => setWallMin(Number(e.target.value))}
+                    value={code.wallMin}
+                    onChange={(e) => setC("wallMin", Number(e.target.value))}
                     aria-label="Run time limit"
                   />
                 </Field>
@@ -318,14 +310,14 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
                     type="number"
                     min={1}
                     max={256}
-                    value={memGb}
-                    onChange={(e) => setMemGb(Number(e.target.value))}
+                    value={code.memGb}
+                    onChange={(e) => setC("memGb", Number(e.target.value))}
                     aria-label="Run memory limit"
                   />
                 </Field>
               </div>
-              <ErrorNote error={coding.error} />
-              <Button type="submit" disabled={coding.isPending}>
+              <ErrorNote error={patch.error} />
+              <Button type="submit" disabled={patch.isPending}>
                 Save coding settings
               </Button>
             </form>

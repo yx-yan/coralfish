@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import permissions
 from app.agents import effective_cli
-from app.models import Agent, Approval, Job, Message, Project, Task, Workflow, utcnow
+from app.models import Agent, Job, Message, Project, Task, Workflow, utcnow
 from app.orchestration import prompts
 from app.orchestration.common import (
     AgentCallFailed,
@@ -454,9 +454,9 @@ class PhasesMixin:
             "status": {"grant": "granted", "ask": "pending", "refuse": "refused"}[verdict],
         }
         if verdict == "ask":
-            a = Approval(
-                project_id=wf.project_id,
-                workflow_id=wf.id,
+            a = self._request_approval(
+                s,
+                wf,
                 task_id=task.id,
                 agent_id=manager.id,
                 kind="grant",
@@ -476,13 +476,7 @@ class PhasesMixin:
                 estimated_cost="No model cost",
                 payload={"grant_index": index, "capability": req.capability, "scope": scope},
             )
-            s.add(a)
-            s.flush()
             grant["approval_id"] = a.id
-            self.ctx.activity(
-                s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
-            )
-            self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
         elif verdict == "refuse":
             self.ctx.activity(
                 s,
@@ -665,15 +659,7 @@ class PhasesMixin:
             rs = project.repo_settings or {}
             code = dict((task.output_data or {}).get("code") or {})
             wt = Path(code["worktree"])
-            prefixes = list(rs.get("prefixes") or [])
-            base = jobs.JobSpec(
-                argv=[],
-                cwd=wt,
-                out_dir=wt,
-                readable=prefixes + list(rs.get("data_dirs") or []),
-                pythonpath=[str(wt / x) for x in rs.get("pythonpath") or []],
-                path=[f"{p}/bin" for p in prefixes],
-            )
+            base = jobs.JobSpec.from_repo_settings(rs, argv=[], cwd=wt, out_dir=wt)
             commands = {n: list(rs["test_commands"][n]) for n in names}
             python = rs.get("python")
             out_root = self.ctx.settings.data_dir / "jobs" / project.id / wf_id
@@ -857,9 +843,9 @@ class PhasesMixin:
             else:
                 args = call.get("args", {})
                 content = args.get("content", "")
-                a = Approval(
-                    project_id=wf.project_id,
-                    workflow_id=wf.id,
+                a = self._request_approval(
+                    s,
+                    wf,
                     task_id=task.id,
                     agent_id=agent.id,
                     kind="tool",
@@ -872,26 +858,14 @@ class PhasesMixin:
                     ],
                     expected_outcome=f"{decision.reason} ({len(content)} characters).",
                     risk=decision.reason,
-                    risk_level="medium",
                     estimated_cost="No model cost; local file write",
                     payload={"tool": call["tool"], "args": args, "call_index": i, "preview": content[:4000]},
+                    system_note=f"Approval needed: @{agent.handle} wants to run {call['tool']} on "
+                    f"{args.get('path')}. The task is paused until you decide.",
                 )
-                s.add(a)
-                s.flush()
                 call["state"] = "awaiting_approval"
                 call["approval_id"] = a.id
                 task.status = "waiting_approval"  # the workflow waits once nothing else can run
-                self._system_message(
-                    s,
-                    wf.project_id,
-                    f"Approval needed: @{agent.handle} wants to run {call['tool']} on "
-                    f"{args.get('path')}. The task is paused until you decide.",
-                    wf.id,
-                )
-                self.ctx.activity(
-                    s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id
-                )
-                self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
                 self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf.id})
                 result = "waiting"
                 break
@@ -1203,9 +1177,10 @@ class PhasesMixin:
         assert isinstance(proposal, prompts.Proposal)
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            a = Approval(
-                project_id=project_id,
-                workflow_id=wf_id,
+            wf.phase, wf.status = "awaiting_decision", "waiting_approval"
+            self._request_approval(
+                s,
+                wf,
                 agent_id=manager_id,
                 kind="decision",
                 title=proposal.title,
@@ -1217,20 +1192,9 @@ class PhasesMixin:
                 risk_level=proposal.risk_level,
                 estimated_cost=proposal.estimated_cost,
                 payload={"message_id": msg_id, "revision": wf.revision},
-            )
-            s.add(a)
-            s.flush()
-            wf.phase = "awaiting_decision"
-            wf.status = "waiting_approval"
-            self._system_message(
-                s,
-                project_id,
-                f"Approval needed: '{proposal.title}'. The workflow is paused "
+                system_note=f"Approval needed: '{proposal.title}'. The workflow is paused "
                 "until you approve, reject or request changes.",
-                wf_id,
             )
-            self.ctx.activity(s, project_id, "system", "approval.requested", proposal.title, workflow_id=wf_id)
-            self.ctx.emit(s, project_id, "approval.created", {"id": a.id})
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return False
 

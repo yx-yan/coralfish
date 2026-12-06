@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, FileText, MessageSquareWarning, ShieldAlert, X } from "lucide-react";
+import { Check, FileText, MessageSquareWarning, ShieldAlert, X } from "@/ui/icons";
 import { useState } from "react";
 import { api, p } from "@/lib/api";
 import type { Agent, Approval, Task } from "@/lib/types";

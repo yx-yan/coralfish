@@ -391,6 +391,49 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
         s.flush()
         self.ctx.emit(s, project_id, "message.created", serialize.message(m))
 
+    def _request_approval(
+        self,
+        s: Session,
+        wf: Workflow,
+        *,
+        kind: str,
+        title: str,
+        proposed_action: str,
+        reason: str = "",
+        alternatives: list[str] | None = None,
+        expected_outcome: str = "",
+        risk: str = "",
+        risk_level: str = "medium",
+        estimated_cost: str | None = None,
+        payload: dict[str, Any] | None = None,
+        task_id: str | None = None,
+        agent_id: str | None = None,
+        system_note: str | None = None,
+    ) -> Approval:
+        a = Approval(
+            project_id=wf.project_id,
+            workflow_id=wf.id,
+            task_id=task_id,
+            agent_id=agent_id,
+            kind=kind,
+            title=title,
+            proposed_action=proposed_action,
+            reason=reason,
+            alternatives=alternatives or [],
+            expected_outcome=expected_outcome,
+            risk=risk,
+            risk_level=risk_level,
+            estimated_cost=estimated_cost,
+            payload=payload or {},
+        )
+        s.add(a)
+        s.flush()
+        if system_note:
+            self._system_message(s, wf.project_id, system_note, wf.id)
+        self.ctx.activity(s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task_id)
+        self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
+        return a
+
     @staticmethod
     def _get_wf(s: Session, project_id: str, wf_id: str) -> Workflow:
         wf = s.get(Workflow, wf_id)
