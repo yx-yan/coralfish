@@ -14,7 +14,7 @@ import { clock, cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { Button } from "@/ui/Button";
 import { Chip } from "@/ui/Chip";
-import { ArrowUpIcon } from "@/ui/icons";
+import { ArrowUpIcon, CloseIcon } from "@/ui/icons";
 
 const LONG = 700;
 
@@ -90,6 +90,7 @@ export function Drawer({
   messages,
   onShowWaiting,
   openWork = true,
+  onClose,
 }: {
   pid: string;
   mode: Mode | undefined;
@@ -101,6 +102,8 @@ export function Drawer({
   onShowWaiting: () => void;
   /** Link an agent thread to that agent's work log (off on the work log itself). */
   openWork?: boolean;
+  /** Set when the drawer is a bottom sheet (phones): full width, with a close button. */
+  onClose?: () => void;
 }) {
   const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
   const current = thread === "team" ? undefined : byId[thread];
@@ -161,7 +164,12 @@ export function Drawer({
   return (
     <section
       aria-label="Conversation"
-      className="hidden w-[360px] shrink-0 flex-col border-l border-ros-line bg-ros-side lg:flex"
+      className={cn(
+        "flex-col bg-ros-side",
+        onClose
+          ? "flex h-[82dvh] rounded-t-[26px]"
+          : "hidden w-[360px] shrink-0 border-l border-ros-line lg:flex",
+      )}
     >
       <header className="flex min-h-[68px] items-center gap-2.5 px-5 py-4">
         {current ? (
@@ -200,6 +208,17 @@ export function Drawer({
               </Button>
             )}
           </>
+        )}
+        {onClose && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close conversation"
+            className={cn("-mr-2 shrink-0", !(current && openWork) && !(needs > 0 && !current) && "ml-auto")}
+            onClick={onClose}
+          >
+            <CloseIcon />
+          </Button>
         )}
       </header>
       {!current && live && (

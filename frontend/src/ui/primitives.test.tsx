@@ -139,6 +139,25 @@ describe("Sheet", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("closes on Escape when focus left the panel, and only the top sheet", () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    render(
+      <>
+        <Sheet open onClose={outer} label="Outer">
+          <button type="button">A</button>
+        </Sheet>
+        <Sheet open onClose={inner} label="Inner">
+          <button type="button">B</button>
+        </Sheet>
+      </>,
+    );
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
+  });
+
   it("closes from the scrim", () => {
     const onClose = vi.fn();
     render(<SheetHarness onClose={onClose} />);

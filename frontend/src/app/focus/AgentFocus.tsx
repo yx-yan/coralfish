@@ -1,3 +1,4 @@
+import { useProjectAttention } from "@/app/useProjectAttention";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
@@ -29,6 +30,7 @@ const DOT: Record<WorkStep["status"], (c: string) => React.CSSProperties> = {
 export function AgentFocus() {
   const { pid = "", aid = "" } = useParams();
   useProjectEvents(pid);
+  useProjectAttention(pid);
   const navigate = useNavigate();
   const { data: projects } = useProjects();
   const project = projects?.find((x) => x.id === pid);
