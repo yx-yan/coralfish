@@ -4,137 +4,102 @@
 
 # Coralfish
 
-**Multiple Minds. One Mission. Human in Control.**
+**A team of AI agents that works in a folder on your Mac, on the subscriptions you already pay for,
+and asks you before anything that matters.**
 
-An open-source multi-agent workspace where AI agents collaborate, delegate tasks, share knowledge,
-execute workflows, and request human approval.
+Give a project a goal. A manager agent plans it, hands tasks to specialists running on Claude Code,
+Codex and Gemini, has their work reviewed, and brings you a recommendation. Every file they write is a
+plain file in the project folder; every consequential step waits for your approval, enforced in the
+backend rather than asked for in a prompt.
 
 ![The studio: agents on the left, their work as cards on the canvas, the team conversation on the right; the workflow is paused on a gated file write](docs/screenshots/chat.png)
 
-> All screenshots are from a real run of this repository in Mock mode. Agent output in Mock mode is
+> All screenshots come from a real run of this repository in Mock mode, where agent output is
 > simulated and labelled as such.
 
-## Overview
+**Contents:** [Why](#why-coralfish) · [Features](#features) · [Quick start](#quick-start) ·
+[Modes](#subscription-mode-no-api-key) · [Architecture](#architecture) · [Security](#security-model) ·
+[Testing](#testing) · [Limitations](#current-limitations)
 
-Coralfish is a local web app: each project opens in a studio with its agents on the left, a canvas
-where their work lands as cards, and a conversation with the team on the right. A **Research Manager** agent turns your
-goal into structured tasks and assigns them to a **Research Specialist** and an **Engineer &
-Reviewer**. They work, review each other, write notes into a shared project workspace, and stop to
-ask you before anything important happens: writing a formal document, overwriting a file, or
-committing to a research direction. Your decision is stored, and the workflow resumes, re-plans or
-closes accordingly, even after a server restart.
+## Why Coralfish
 
-**Subscription-first: no API key needed.** Agents run on the official CLIs of the AI subscriptions
-you already pay for (Claude Code, Codex CLI and Antigravity CLI for Gemini), started on your own machine
-under the login you created with each CLI. A local **Agent Gateway** detects the CLIs, checks how
-each call would be billed and stops before anything costs extra. Any agent whose CLI is not
-available falls back to **Manual Chat**: you paste its prompt into the ChatGPT, Claude or Gemini web
-app and import the answer, and the workflow continues. A **Mock mode** runs everything offline, and
-paid APIs are an optional extension that is off by default.
+Working with several AI assistants usually means copying context between browser tabs, explaining the
+project again to each one, and remembering what was decided where. Fully autonomous agent loops go the
+other way: they act without asking, and it is hard to see or stop what they do.
 
-The first use case is academic research, but nothing in the engine is specific to a field.
+Coralfish sits between the two:
 
-## Problem
+| | Separate chat apps | Autonomous agent loops | Coralfish |
+| --- | --- | --- | --- |
+| Shared project state | You copy it by hand | Inside the loop | Tasks, files, memory and decisions every agent works from |
+| Who decides | You, in every tab | The agents | Agents propose; consequential actions wait for you, enforced in code |
+| Where the work lives | Chat histories | A sandbox or a vendor's cloud | A readable folder on your machine, and git branches for code |
+| What it costs | Your subscriptions | Usually per-token API billing | Your subscriptions; it stops before anything would cost extra |
 
-Working with several AI assistants today means copying context between browser tabs, re-explaining
-the project to each one, and remembering what was decided where. Fully autonomous agent loops go the
-other way: they act without asking, and it is hard to see or stop what they do. Coralfish keeps one
-shared project state (tasks, files, memory, decisions) that every agent works from, and puts a human
-approval gate, enforced by the backend, in front of every consequential action.
+The name: a coral reef is built by many small polyps, a little at a time. The agents are the polyps;
+the project folder and its canvas are the reef. The first use case is academic research, but nothing in
+the engine is specific to a field.
 
-## Key features
+## Features
 
-- **Subscription mode.** Each agent is assigned an official CLI (`claude -p`, `codex exec`,
-  `gemini`) and a model alias. The gateway runs it as an async subprocess (argv list, prompt on stdin,
-  empty temp folder, API keys stripped from its environment), parses the CLI's own JSON event stream,
-  and shows sign-in, plan usage (or **Unknown**), extra-usage state, a verification probe and running
-  sessions in Settings.
+**Your subscriptions, no surprise bill**
+
+- **Subscription mode.** Each agent runs on an official CLI (`claude -p`, `codex exec`, `agy`) under
+  the login you created with it. A local **Agent Gateway** runs each call as a subprocess (argv list,
+  prompt on stdin, empty temp folder, API keys stripped), parses the CLI's own event stream, and shows
+  sign-in, plan usage (or **Unknown**), extra-usage state and a verification probe.
 - **Zero additional billing.** Never switches to a paid API, refuses API-key logins, stops the moment
-  extra paid usage is in use, and pauses the workflow (state saved) when a plan limit is reached,
-  until you resume after the reset.
-- **Manual Chat mode.** Waiting prompts show in the conversation drawer; you relay them through the official web apps
-  and import the answers, which drive the same tasks, reviews and approvals. No scraping, cookies or
-  browser automation.
+  extra paid usage is in use, and pauses the workflow (state saved) at a plan limit until you resume.
+- **Manual Chat.** An agent whose CLI is not available hands you its prompt instead; you relay it
+  through the ChatGPT, Claude or Gemini web app and import the answer. No scraping, cookies or browser
+  automation. **Mock mode** runs everything offline; paid APIs are an optional extension, off by default.
 
-- **A studio per project.** An agent sidebar with three status levels (a mark, a peek with progress,
-  the full work log of one agent), a canvas where goals, tasks, files, approvals and runs land as
-  cards you can move, group into boards and zoom, and a drawer with the team thread and one thread per
-  agent: streaming replies, @mentions, Markdown, code and LaTeX. On a phone the sidebar becomes a strip,
-  the canvas a card list and the drawer a bottom sheet.
-- **Real task orchestration.** Plans become persisted task records with assignee, status, priority,
-  dependencies, acceptance criteria, input, output and execution log, shown as cards on the canvas and
-  as a list in Project settings.
-- **Human-in-the-loop approvals.** Structured requests (requesting agent, related task, proposed
-  action, reason, alternatives, expected outcome, risk, estimated cost). Approve, reject or request
-  changes from the card on the canvas or the agent's work log. Enforced in the backend, persisted, and
-  resumable after restart.
-- **Execution limits.** Maximum model calls, tokens, estimated cost, active time, retries and
-  re-plans per workflow. Reaching a limit pauses the workflow safely; pause, resume, stop and retry
-  are one click.
-- **A real folder per project.** Each project is a readable folder you can open in Finder, VS Code
-  or git: `~/Coralfish/<name>/` by default, or `research/<name>/` inside one of your repositories
-  ([ADR 0009](docs/decisions/0009-local-project-folders-and-canvas.md)). Agents write plain files into
-  `notes/`, `literature/`, `data/`, `experiments/`, `reports/`, `documents/`, .... Upload, browse,
-  preview Markdown with maths, download. Path traversal and symbolic links are refused.
-- **Shared memory.** Project context, findings, decisions, task results, open questions and lessons,
-  each marked as confirmed by a human, agent inference, or unverified.
-- **Provider-agnostic agents.** Role, prompt, provider, model, tools and output budget are per-agent
-  settings.
-- **Honest usage.** Tasks, approvals, model calls, tokens and estimated cost (Project settings → Usage &
-  workflows). Values a provider
-  did not report are shown as *unavailable*, never as zero.
-- **Workflow export.** One Markdown file per workflow, built only from stored records: plan, task
-  outputs, the code, tests and experiment runs Coralfish observed, reviews, your decision, the report and
-  every model call. Machine paths are hidden so it can be shared.
+**You stay in control**
+
+- **Approvals enforced in the backend.** Structured requests (agent, task, proposed action, reason,
+  alternatives, expected outcome, risk, cost). Approve, reject or request changes from the card on the
+  canvas or the agent's work log. Persisted, and resumable after a restart.
+- **A permission ceiling you set.** Reading an attached repository, writing code, running tests and
+  experiments are capabilities you allow per project (`off`, `ask`, `delegate`); the manager can only
+  request them inside that ceiling.
+- **Execution limits.** Model calls, tokens, estimated cost, active time, retries and re-plans per
+  workflow. A limit pauses the workflow safely; pause, resume, stop and retry are one click.
+
+**A studio per project**
+
+- **Agents in a sidebar** with three levels of status: a mark that shows working or needs you, a peek
+  with progress, and the full work log of one agent (files read, diffs, tests, the step waiting for you).
+- **A canvas** where goals, tasks, files, approvals and runs land as cards you can move, group into
+  boards and zoom. Live cursors show only what an agent is actually working on.
+- **A conversation drawer** with the team thread and one thread per agent: streaming replies,
+  @mentions, Markdown, code and LaTeX, references to project files.
+- **Your own team.** Any number of agents, each with its own CLI, model, effort, tools and
+  instructions; switch a model in place, archive and restore. The manager may propose extra agents for
+  a goal; they join only after you tick them, and leave when the workflow ends unless you keep them.
+- **Light and dark, desktop and phone.** On a phone the sidebar becomes a strip, the canvas a card
+  list and the drawer a bottom sheet. A macOS app wraps it in its own window with a Dock badge.
+
+**Real work, honestly recorded**
+
+- **A real folder per project**, readable in Finder, VS Code or git: `~/Coralfish/<name>/` or
+  `research/<name>/` inside one of your repositories ([ADR 0009](docs/decisions/0009-local-project-folders-and-canvas.md)).
+- **Code and experiments** ([ADR 0008](docs/decisions/0008-repository-access-coding-and-experiments.md)).
+  Agents read an attached repository read-only, write code on their own branch in a git worktree
+  (Codex or Claude Code), and run only the test and experiment commands you named, in a macOS sandbox
+  with no network. Coralfish never merges; you do, with git.
+- **Shared memory.** Project context, findings, decisions and lessons, each marked as confirmed by
+  you, agent inference, or unverified.
+- **Honest usage and export.** Calls, tokens and estimated cost; values a provider did not report are
+  shown as *unavailable*, never as zero. One Markdown file per workflow, built only from stored records,
+  with machine paths hidden so it can be shared.
 
 | Approval request | Tasks | Usage & workflows |
 | --- | --- | --- |
-| ![Approval](docs/screenshots/approval-decision.png) | ![Tasks](docs/screenshots/tasks.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+| ![Approval](docs/screenshots/approval-decision.png) | ![Tasks](docs/screenshots/tasks.png) | ![Usage](docs/screenshots/dashboard.png) |
 
-| Workspace file with LaTeX | Shared memory | Mobile |
+| Project file with LaTeX | Shared memory | Phone |
 | --- | --- | --- |
-| ![Files](docs/screenshots/files.png) | ![Memory](docs/screenshots/memory.png) | ![Mobile](docs/screenshots/mobile-approvals.png) |
-
-## Architecture
-
-```mermaid
-flowchart LR
-  UI["React app"] -- REST --> API["FastAPI"]
-  API -- SSE --> UI
-  API --> ENG["Workflow engine<br/>(persisted state machine)"]
-  ENG --> POL["Tool policy<br/>+ approval gate"] --> WS[("Project workspace")]
-  ENG --> REG["Router<br/>(mode)"]
-  REG --> GW["Local Agent Gateway"] --> CLI["claude -p · codex exec<br/>(your own login)"]
-  REG --> MAN["Manual Chat"] -.-> WEB["ChatGPT / Claude / Gemini<br/>web apps"]
-  REG --> MOCK["Mock"]
-  REG -.-> API["Paid APIs<br/>(optional, off)"]
-  ENG --> DB[("SQLite: tasks, approvals,<br/>messages, memory, usage")]
-```
-
-```mermaid
-flowchart LR
-  G[Goal] --> PL[Plan] --> EX[Execute tasks] --> RV[Peer review] --> SY[Proposal] --> D{Human decision}
-  EX -. gated action .-> T{Human approval} -. approve / reject / changes .-> EX
-  D -- approve --> R[Report]
-  D -- request changes --> PL
-  D -- reject --> C[Closed]
-```
-
-Orchestration is a small state machine persisted in SQLite rather than LangGraph; the reasons are
-in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md). Details:
-[docs/architecture.md](docs/architecture.md).
-
-## Tech stack
-
-| Layer | Choice |
-| --- | --- |
-| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4, TanStack Query, React Router, Lucide, react-markdown + KaTeX |
-| Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2 |
-| Storage | SQLite (WAL) and a folder per project |
-| Real time | Server-Sent Events |
-| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Antigravity CLI for Gemini (`agy`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
-| Testing | Pytest, Vitest, Testing Library, Playwright |
-| Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose |
+| ![Files](docs/screenshots/files.png) | ![Memory](docs/screenshots/memory.png) | ![Phone](docs/screenshots/mobile-approvals.png) |
 
 ## Quick start
 
@@ -147,7 +112,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open <http://127.0.0.1:8000>. The demo project is created on first start.
+Open <http://127.0.0.1:8000>. A demo project is created on first start.
 
 Without Docker (Python 3.12+, Node.js 22.22+):
 
@@ -172,11 +137,11 @@ waiting shows on the Dock icon. Exports go to Downloads. Server output:
 ## Demo mode
 
 New projects start in **Mock mode** (change with `CORALFISH_DEFAULT_MODE`): no account, no network
-calls, no cost. The Mock provider
-returns deterministic, clearly labelled synthetic output, so the full flow can be tried:
+calls, no cost. The Mock provider returns deterministic, clearly labelled synthetic output, so the full
+flow can be tried:
 
-1. Open the **Demo** project, turn on **Goal** in the conversation drawer, type a goal (for example the
-   one in the demo script below) and send it.
+1. Open the **Demo** project, turn on **Goal** in the conversation drawer, click **Use the demo goal**
+   and send it.
 2. Watch the manager plan, the specialists work, and the workflow pause on a gated file write: its
    card on the canvas waits for you.
 3. Approve or reject on the card, or click its title for the whole request, a note and **Request
@@ -185,6 +150,47 @@ returns deterministic, clearly labelled synthetic output, so the full flow can b
 
 The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggregator-demo.md), and
 [examples/api-walkthrough.sh](examples/api-walkthrough.sh) drives the same flow through the REST API.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React app"] -- REST --> API["FastAPI"]
+  API -- SSE --> UI
+  API --> ENG["Workflow engine<br/>(persisted state machine)"]
+  ENG --> POL["Tool policy<br/>+ approval gate"] --> WS[("Project folder")]
+  ENG --> REG["Router<br/>(mode)"]
+  REG --> GW["Local Agent Gateway"] --> CLI["claude -p · codex exec · agy<br/>(your own login)"]
+  REG --> MAN["Manual Chat"] -.-> WEB["ChatGPT / Claude / Gemini<br/>web apps"]
+  REG --> MOCK["Mock"]
+  REG -.-> API["Paid APIs<br/>(optional, off)"]
+  ENG --> DB[("SQLite: tasks, approvals,<br/>messages, memory, usage")]
+```
+
+```mermaid
+flowchart LR
+  G[Goal] --> PL[Plan] --> EX[Execute tasks] --> RV[Peer review] --> SY[Proposal] --> D{Human decision}
+  EX -. gated action .-> T{Human approval} -. approve / reject / changes .-> EX
+  D -- approve --> R[Report]
+  D -- request changes --> PL
+  D -- reject --> C[Closed]
+```
+
+Orchestration is a small state machine persisted in SQLite rather than LangGraph; the reasons are
+in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md). Details:
+[docs/architecture.md](docs/architecture.md).
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4, TanStack Query, React Router, react-markdown + KaTeX; the canvas is plain DOM with CSS transforms (no canvas library) |
+| Backend | Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2, Alembic |
+| Storage | SQLite (WAL) and a folder per project (`canvas.json` holds the canvas) |
+| Real time | Server-Sent Events |
+| Agents | official CLIs via `asyncio` subprocesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), Antigravity CLI for Gemini (`agy`), Gemini CLI (disabled); optional paid APIs via the official `openai`, `anthropic` and `google-genai` SDKs |
+| Testing | Pytest, Vitest, Testing Library, Playwright |
+| Tooling | Ruff, ESLint, Prettier, GitHub Actions, Docker Compose; a Swift (WKWebView) macOS app |
 
 ## Subscription mode (no API key)
 
@@ -195,11 +201,12 @@ The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggre
    - Gemini: install the [Antigravity CLI](https://antigravity.google/docs/getting-started)
      (`agy`) and sign in with your Google account. (Gemini CLI no longer serves Google One plans and
      stays disabled.)
-2. Open **Settings → Agent Gateway**, check that the CLI is detected and signed in with a
+2. Open **Project settings → Engines**, check that the CLI is detected and signed in with a
    subscription, and click **Run verification probe** (one tiny real call). If the CLI cannot tell
    whether extra paid usage is on, confirm that in the same panel.
-3. Switch the project to **Subscription** and pick a CLI (and optional model alias such as `sonnet`)
-   for each agent on the **Agents** page.
+3. Switch the project to **Subscription** (Project settings → General) and pick a CLI and model for
+   each agent in its sheet (the pencil next to it in the sidebar), or switch the model in place from
+   the conversation drawer.
 
 Verify from the command line, with real calls under your plan:
 
@@ -214,8 +221,10 @@ reviewer caught a sign error in the engineer's reward function and asked for rev
 0.174.0 passed the probe and the full demo workflow on a ChatGPT login (7 calls, 0 failures, 149 s).
 The default cross-vendor team (manager on Claude Code, researcher on Antigravity CLI for Gemini,
 engineer on Codex) completed the full workflow on all three subscriptions (8 calls, 0 failures, 150 s;
-`--cli team`). Vendor terms, CLI flags and
-results: [docs/provider-compatibility.md](docs/provider-compatibility.md).
+`--cli team`). A coding run on a real thesis repository (2026-12-05) had Claude Code write a function
+and two tests on its branch, Coralfish run the suite in the sandbox (92 passed), and two short PPO
+training runs report numbers that match their output files. Vendor terms, CLI flags and results:
+[docs/provider-compatibility.md](docs/provider-compatibility.md).
 
 Coralfish is for personal use on your own machine. It never reads or stores your logins, and the
 subscription adapters switch off in any shared deployment.
@@ -224,10 +233,9 @@ subscription adapters switch off in any shared deployment.
 
 Switch the project to **Manual Chat** (or let Subscription mode fall back for an agent whose CLI is
 not enabled). The conversation drawer shows how many prompts wait; **Open** shows each step's complete
-prompt: copy it into a new chat in
-the suggested web app, paste the whole answer back and click **Import reply**. The workflow
-continues automatically; an answer without the required JSON block is rejected and the prompt goes
-back to the list.
+prompt: copy it into a new chat in the suggested web app, paste the whole answer back and click
+**Import reply**. The workflow continues automatically; an answer without the required JSON block is
+rejected and the prompt stays open.
 
 ## Paid API mode (optional)
 
@@ -242,6 +250,8 @@ project to it asks for explicit consent. DeepSeek was verified live on 2026-12-0
 | --- | --- | --- | --- | --- |
 | Gated action | An agent proposes writing to `documents/`, overwriting a file, or `workspace.write_file` | The backend performs exactly the approved call | The call is never executed; the task continues without it | The task re-runs with your note |
 | Research decision | The manager synthesises the team's results into a recommendation | A report is generated; the decision is saved to memory and `decisions/` | The workflow closes; nothing further runs | The workflow re-plans as a new revision |
+| Permission request | A task needs a capability set to `ask` (read the repository, write code, run tests or an experiment) | The task gets exactly that grant | The task runs without it | — |
+| New agents | The manager proposes agents for a goal | Only the agents you tick join, for this workflow | Nobody joins | — |
 
 Pending approvals survive restarts. While a workflow waits, no step is running, so there is nothing
 to lose.
@@ -250,9 +260,10 @@ to lose.
 
 - Binds to `127.0.0.1`; refuses public interfaces. No authentication yet: do not expose it.
 - Approvals and tool permissions are enforced in the backend; prompts cannot grant permissions.
-- Shell execution is disabled. File access is confined to the project folder (no `..`, no
-  symlinks). A project inside a repository writes only below its own `research/<name>/` folder.
-  Uploaded files are served as downloads only.
+- No shell tool. File access is confined to the project folder (no `..`, no symlinks); an attached
+  repository is read-only, and code is written only in a task's own worktree, checked and committed by
+  Coralfish outside the agent. Tests and experiments run only as commands you named, under
+  `sandbox-exec` with no network. Uploaded files are served as downloads only.
 - External text (files, uploads) is passed to models as untrusted data.
 - API keys stay on the server, are redacted from logs, and are git-ignored. Subscription CLIs get an
   environment without them; Coralfish never reads OAuth tokens or cookies.
@@ -268,9 +279,9 @@ scripts/check.sh --e2e    # plus Playwright end-to-end tests (desktop and mobile
 
 | Suite | Covers |
 | --- | --- |
-| `backend/tests` (Pytest, 100 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports |
-| `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown rendering without raw HTML, metric formatting |
-| `frontend/e2e` (Playwright) | the demo flow through the UI, a rejected gated action, Manual Chat import, the mobile layout |
+| `backend/tests` (Pytest, 257 tests) | Agent Gateway against a fake CLI subprocess (argv safety, key stripping, event parsing, billing guard, plan-limit pause and resume, kill on pause, probe and enablement rules, Manual Chat fallback); Manual Chat mode end to end; full workflow in Mock mode; approve, reject and request changes for both gates; restart recovery; provider failure, retries and retry after failure; iteration, time and revision limits; pause, resume, cancel; project isolation; path traversal and symlinks; tool permissions; secrets in API and logs; paid API off by default, opt-in and consent; chat routing; adapter tests against mocked transports; repository access, worktrees, the job sandbox and permission grants; project folders and the canvas file; agent archive, model allowlist and Manager self-staffing; database migrations |
+| `frontend/src/**/*.test.ts(x)` (Vitest) | SSE cache updates, Markdown without raw HTML, canvas geometry and stale-edit replay, the drawer, sheets (focus, Escape, stacking), status phrases, metric formatting |
+| `frontend/e2e` (Playwright) | the demo flow through the studio, a rejected gated action, Manual Chat import, projects in both placements, the canvas, Agent focus, agent management and staffing, settings, files and code, permissions, an attached repository, the phone layout, old addresses |
 
 The Mock provider proves orchestration, state and UI behaviour. It does not prove that a real model
 follows the output contract; that needs the live verification listed in the roadmap.
@@ -287,14 +298,14 @@ follows the output contract; that needs the live verification listed in the road
 - Agents can read an attached repository over several rounds. Coding tasks (Codex CLI or Claude Code) write code
   on their own branch in a git worktree. Tests and experiments run only as commands the human named,
   in a macOS sandbox (`sandbox-exec`), one at a time; on Linux they do not run (ADR 0008 step 4).
-  Other referenced files are included up front.
 - Memory search is keyword based. PDF text extraction is not implemented.
 - Token budgets are enforced only when the provider reports usage (Mock mode reports none).
 
 ## Roadmap
 
-See [docs/roadmap.md](docs/roadmap.md). Next up: Local Model Mode with Ollama, parallel tasks,
-PDF text extraction, and multi-step tool use.
+See [docs/roadmap.md](docs/roadmap.md). Next up: Local Model Mode with Ollama, multi-step tool use
+beyond repository reads, PDF text extraction, semantic memory search, and parallel experiment runs.
+The redesign behind the current interface is recorded in [docs/redesign-v2.md](docs/redesign-v2.md).
 
 ## Contributing
 
