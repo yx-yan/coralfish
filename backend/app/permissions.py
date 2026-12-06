@@ -52,7 +52,9 @@ CAPABILITIES: dict[str, Capability] = {
     c.name: c
     for c in (
         Capability("repo.read", "Read the attached repository", True, "delegate", ("**",)),
-        Capability("repo.write", "Write code in an isolated worktree (Codex)", True, "ask", ()),
+        Capability(
+            "repo.write", "Write code (Codex or Claude Code); in an opened folder, every agent write", True, "ask", ()
+        ),
         Capability("tests.run", "Run the named test commands in a sandbox", True, "delegate", ("*",)),
         Capability("experiment.run", "Run the named experiments in a sandbox", True, "ask", ("*",)),
         Capability("network", "Network access for commands", False, "off", (), max_level="off"),

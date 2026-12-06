@@ -5,7 +5,7 @@ import { useOverview, useProjects } from "@/lib/queries";
 import type { Project, ProjectOverview } from "@/lib/types";
 import { AgentMark, NeedsDot } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
-import { BranchIcon, FolderIcon } from "@/ui/icons";
+import { BranchIcon, FolderOpenIcon, FolderIcon } from "@/ui/icons";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 import { CanvasThumb } from "./CanvasThumb";
 import { NewProjectSheet } from "./NewProjectSheet";
@@ -13,7 +13,12 @@ import { projectStatus } from "./projectStatus";
 
 function ProjectCard({ p, o, index }: { p: Project; o: ProjectOverview | undefined; index: number }) {
   const agents = o?.agents ?? [];
-  const Icon = p.folder?.placement === "repo" ? BranchIcon : FolderIcon;
+  const Icon =
+    p.folder?.placement === "repo"
+      ? BranchIcon
+      : p.folder?.placement === "folder"
+        ? FolderOpenIcon
+        : FolderIcon;
   const status = projectStatus(o, p.folder);
   return (
     <Link

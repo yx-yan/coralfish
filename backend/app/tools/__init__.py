@@ -4,16 +4,22 @@ Agents only *propose* tool calls in their structured output. The engine runs eve
 `ToolPolicy.evaluate`, and `ToolExecutor.execute` refuses gated calls unless the caller passes
 `approved=True`, which only the approval service does after a human approved that exact call.
 Prompt text can never grant a permission.
+
+In an in-place project (ADR 0011) writes land in the owner's own folder, so the human's `repo.write`
+ceiling decides them: inside a delegated scope a write (or an overwrite) runs at once, otherwise it
+waits for approval, and `off` refuses it. Secret-looking files (`.env`, keys...) are never read or
+written by agents there.
 """
 
 from __future__ import annotations
 
+import fnmatch
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
-from app.services.repo import RepoError, RepoView
+from app.services.repo import RepoError, RepoView, denied
 from app.services.workspace import PROTECTED_DIRS, Workspace, WorkspaceError
 
 
@@ -50,6 +56,7 @@ TOOLS: dict[str, ToolSpec] = {
 class PolicyDecision:
     action: Literal["allow", "approval", "deny"]
     reason: str
+    overwrite: bool = False  # an allowed call may replace an existing file (in-place, delegated scope)
 
 
 class ToolDenied(Exception):
@@ -61,7 +68,14 @@ class ApprovalRequired(Exception):
 
 
 class ToolPolicy:
-    def evaluate(self, tool: str, args: dict[str, Any], agent_tools: list[str], ws: Workspace) -> PolicyDecision:
+    def evaluate(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        agent_tools: list[str],
+        ws: Workspace,
+        ceil: dict[str, dict[str, Any]] | None = None,
+    ) -> PolicyDecision:
         spec = TOOLS.get(tool)
         if spec is None:
             return PolicyDecision("deny", f"Unknown tool '{tool}'.")
@@ -79,6 +93,8 @@ class ToolPolicy:
         except WorkspaceError as e:
             return PolicyDecision("deny", str(e))
         rel = ws.rel(target)
+        if ws.in_place:
+            return self._in_place(tool, args, rel, target.exists(), ceil)
 
         if tool == "workspace.read_file":
             return PolicyDecision("allow", "Reading an authorised workspace file.")
@@ -94,6 +110,24 @@ class ToolPolicy:
         if target.exists():
             return PolicyDecision("approval", f"Overwrites the existing file '{rel}'.")
         return PolicyDecision("approval", f"Writes the formal file '{rel}'.")
+
+    @staticmethod
+    def _in_place(
+        tool: str, args: dict[str, Any], rel: str, exists: bool, ceil: dict[str, dict[str, Any]] | None
+    ) -> PolicyDecision:
+        if denied(rel):
+            return PolicyDecision("deny", f"'{rel}' looks like a secret or git internals; agents never touch it.")
+        if tool == "workspace.read_file":
+            return PolicyDecision("allow", "Reading a file in the project folder.")
+        if not isinstance(args.get("content"), str):
+            return PolicyDecision("deny", "'content' must be a string.")
+        entry = (ceil or {}).get("repo.write") or {"level": "ask", "scope": []}
+        what = f"Overwrites '{rel}' in your folder" if exists else f"Creates '{rel}' in your folder"
+        if entry["level"] == "off":
+            return PolicyDecision("deny", "Writing files is switched off for this project (repo.write).")
+        if entry["level"] == "delegate" and any(fnmatch.fnmatchcase(rel, p) for p in entry["scope"]):
+            return PolicyDecision("allow", f"{what}: inside the delegated scope.", overwrite=True)
+        return PolicyDecision("approval", f"{what}: outside the delegated scope {entry['scope']}.")
 
 
 REPO_READ_TOOLS = ("repo.list", "repo.read_file", "repo.search")
@@ -151,9 +185,16 @@ class ToolExecutor:
         self.policy = policy or ToolPolicy()
 
     def execute(
-        self, tool: str, args: dict[str, Any], agent_tools: list[str], ws: Workspace, *, approved: bool = False
+        self,
+        tool: str,
+        args: dict[str, Any],
+        agent_tools: list[str],
+        ws: Workspace,
+        *,
+        approved: bool = False,
+        ceil: dict[str, dict[str, Any]] | None = None,
     ) -> str:
-        decision = self.policy.evaluate(tool, args, agent_tools, ws)
+        decision = self.policy.evaluate(tool, args, agent_tools, ws, ceil)
         if decision.action == "deny":
             raise ToolDenied(decision.reason)
         if decision.action == "approval" and not approved:
@@ -161,6 +202,7 @@ class ToolExecutor:
         if tool == "workspace.read_file":
             text, truncated = ws.read_text(args["path"], max_bytes=50_000)
             return text + ("\n[truncated]" if truncated else "")
-        overwrite = approved  # an approved call may replace an existing file; an auto call never does
+        # An approved call may replace an existing file; an automatic one only inside a delegated scope.
+        overwrite = approved or decision.overwrite
         rel = ws.write_text(args["path"], args["content"], overwrite=overwrite)
         return f"Wrote {rel}"

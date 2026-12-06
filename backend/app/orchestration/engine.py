@@ -501,6 +501,8 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
             else:
                 parts.append(self._repo_context(repo, (task.input or {}).get("reads", []), allow))
         if not coding_note:
+            in_place = s.get(Project, wf.project_id).placement == "folder"
+            parts.append(prompts.IN_PLACE_LAYOUT if in_place else prompts.FOLDER_LAYOUT)
             parts.append(self._experiment_context(s, wf, task))
         if task.grants:
             parts.append(f"\nYour permissions for this task (set by the platform): {permissions.describe(task.grants)}")

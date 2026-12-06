@@ -32,7 +32,7 @@ from app.models import (
     utcnow,
 )
 from app.services import canvas as canvas_service
-from app.services import commands, export, jobs, serialize, worklog, worktree
+from app.services import commands, export, jobs, serialize, stage, worklog, worktree
 from app.services import projects as folders
 from app.services.context import DEFAULT_LIMITS, AppContext, normalize_limits
 from app.services.jobs import experiment_limits
@@ -123,9 +123,11 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=2000)
     context: str = Field(default="", max_length=20000)
-    placement: Literal["own", "repo"] = "own"
+    placement: Literal["own", "repo", "folder"] = "own"
     repo_path: str | None = Field(default=None, max_length=1000)
     slug: str | None = Field(default=None, max_length=60)
+    # placement "folder" (ADR 0011): the existing folder to open and work in place.
+    folder_path: str | None = Field(default=None, max_length=1000)
 
 
 class ProjectPatch(BaseModel):
@@ -200,7 +202,7 @@ def projects_overview(ctx: Ctx) -> list[dict[str, Any]]:
                         "at": iso(wf.completed_at or wf.updated_at),
                         "has_report": bool(wf.report_path),
                     },
-                    "canvas": folders.canvas_outline(folder) if folder.is_dir() else [],
+                    "canvas": folders.canvas_outline(ctx.canvas_home(p)) if folder.is_dir() else [],
                 }
             )
     return out
@@ -210,11 +212,23 @@ def projects_overview(ctx: Ctx) -> list[dict[str, Any]]:
 def project_folder_preview(
     ctx: Ctx,
     name: str = Query(default="", max_length=120),
-    placement: Literal["own", "repo"] = "own",
+    placement: Literal["own", "repo", "folder"] = "own",
     repo_path: str = Query(default="", max_length=1000),
     slug: str = Query(default="", max_length=60),
+    folder_path: str = Query(default="", max_length=1000),
 ) -> dict[str, Any]:
     try:
+        if placement == "folder":
+            if not folder_path.strip():
+                return {"ok": False, "error": "Choose a folder."}
+            target = folders.check_open_folder(folder_path, data_dir=ctx.settings.data_dir)
+            return {
+                "ok": True,
+                "slug": None,
+                "path": str(target),
+                "display": folders.display_path(target),
+                "git": (target / ".git").is_dir(),
+            }
         if placement == "repo":
             if not repo_path.strip():
                 return {"ok": False, "error": "Choose a repository."}
@@ -232,6 +246,12 @@ def project_folder_preview(
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectCreate, ctx: Ctx) -> dict[str, Any]:
+    if body.placement == "folder":
+        folder = folders.check_open_folder(body.folder_path or "", data_dir=ctx.settings.data_dir)
+        with ctx.tx() as s:
+            return _project_out(
+                ctx, ctx.create_project(s, body.name, body.description, body.context, open_folder=folder)
+            )
     repo_root = _validate_repo(ctx, body.repo_path or "") if body.placement == "repo" else None
     if body.placement == "repo" and repo_root is None:
         raise HTTPException(400, "Choose the repository the project lives in.")
@@ -270,6 +290,9 @@ def relink_project_folder(pid: str, body: FolderRelink, ctx: Ctx) -> dict[str, A
         if p.placement == "repo":
             folders.check_existing(raw, repo_root=Path(p.repo_path or ""))
             folder = raw
+        elif p.placement == "folder":
+            folder = folders.check_open_folder(body.path, data_dir=ctx.settings.data_dir)
+            p.repo_path = str(folder) if (folder / ".git").is_dir() else None  # the folder is its repository
         else:
             folder = raw.resolve()
             for forbidden in (folders.REPO_ROOT.resolve(), ctx.settings.data_dir.resolve()):
@@ -356,6 +379,8 @@ def _validate_repo(ctx: AppContext, raw: str) -> Path | None:
 def _attach_repo(ctx: AppContext, s: Any, p: Project, raw: str) -> None:
     if p.placement == "repo":
         raise HTTPException(400, "This project lives inside its repository; the repository cannot be changed.")
+    if p.placement == "folder":
+        raise HTTPException(400, "This project works in its own folder; that folder is its repository.")
     root = _validate_repo(ctx, raw)
     if root is None:
         if p.repo_path:
@@ -647,7 +672,8 @@ def _folder_or_409(ctx: AppContext, p: Project) -> Path:
 @router.get("/projects/{pid}/canvas")
 def get_canvas(pid: str, ctx: Ctx) -> dict[str, Any]:
     with ctx.project_tx(pid) as (s, p):
-        state = canvas_service.load(_folder_or_409(ctx, p), p.name)
+        _folder_or_409(ctx, p)
+        state = canvas_service.load(ctx.canvas_home(p), p.name)
         return {
             "version": state.version,
             "error": state.error,
@@ -660,7 +686,8 @@ def get_canvas(pid: str, ctx: Ctx) -> dict[str, Any]:
 def put_canvas(pid: str, body: CanvasPut, ctx: Ctx) -> dict[str, Any]:
     """The human moves, resizes, groups or removes cards. Refused when stale (409)."""
     p = _project(ctx, pid)
-    version = canvas_service.replace(_folder_or_409(ctx, p), body.canvas, body.version, p.name)
+    _folder_or_409(ctx, p)
+    version = canvas_service.replace(ctx.canvas_home(p), body.canvas, body.version, p.name)
     ctx.bus.publish(pid, "canvas.updated", {"version": version})
     return {"version": version}
 
@@ -982,6 +1009,9 @@ def list_branches(pid: str, ctx: Ctx) -> list[dict[str, Any]]:
                     "diffstat": code.get("diffstat"),
                     "tests": code.get("tests") or [],
                     "present": Path(code["worktree"]).is_dir(),
+                    "in_place": bool(code.get("stage")),
+                    "applied": code.get("applied") or [],
+                    "conflicts": code.get("conflicts") or [],
                     "removed": bool(code.get("removed")),
                     "created_at": iso(t.created_at),
                 }
@@ -1012,10 +1042,13 @@ def remove_branch(pid: str, tid: str, ctx: Ctx) -> dict[str, Any]:
             raise HTTPException(409, f"The workflow is still {wf.status}. Cancel or finish it first.")
         data = dict(t.output_data or {})
         code = dict(data.get("code") or (t.input or {}).get("code") or {})
-        if not code.get("branch") or not p.repo_path:
+        if not code.get("branch") or not (p.repo_path or code.get("stage")):
             raise HTTPException(404, "This task has no branch.")
         try:
-            done = worktree.remove(Path(p.repo_path), Path(code["worktree"]), code["branch"])
+            if code.get("stage"):  # an in-place task's private copy; the owner's folder is untouched
+                done = stage.remove(Path(code["worktree"]))
+            else:
+                done = worktree.remove(Path(p.repo_path), Path(code["worktree"]), code["branch"])
         except WorktreeError as e:
             raise HTTPException(409, str(e)) from e
         t.output_data = {**data, "code": {**code, "removed": True}}

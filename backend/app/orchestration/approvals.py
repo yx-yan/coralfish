@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
-from app.models import Agent, Approval, Task, Workflow, utcnow
+from app import permissions
+from app.models import Agent, Approval, Project, Task, Workflow, utcnow
 from app.orchestration.common import EngineError
 from app.services import serialize
 from app.services.workspace import WorkspaceError
@@ -114,8 +115,9 @@ class ApprovalsMixin:
         if decision == "approve":
             ws = self.ctx.workspace(a.project_id)
             try:
+                ceil = permissions.ceiling(s.get(Project, a.project_id).permissions)
                 call["result"] = self.ctx.tools.execute(
-                    call["tool"], call["args"], agent.tools if agent else [], ws, approved=True
+                    call["tool"], call["args"], agent.tools if agent else [], ws, approved=True, ceil=ceil
                 )
                 call["state"] = "executed"
                 self.ctx.activity(

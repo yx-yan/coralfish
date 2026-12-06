@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("coralfish.canvas")
 
 FILE = "canvas.json"
-LAST_GOOD = f"{MARKER_DIR}/canvas.last.json"
+LAST_GOOD = "canvas.last.json"
 KINDS = ("goal", "task", "file", "paper", "note", "code", "run", "approval", "board", "sticky")
 MAX_CARDS = 2000
 MAX_COORD = 1_000_000
@@ -115,6 +115,12 @@ def _version(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def _last_good(home: Path) -> Path:
+    """Where the last valid canvas is kept: inside `.coralfish/`, which is `home` itself for an
+    in-place project (ADR 0011) and a subfolder of it otherwise."""
+    return home / LAST_GOOD if home.name == MARKER_DIR else home / MARKER_DIR / LAST_GOOD
+
+
 def load(folder: Path, title: str = "Study", *, mutate: bool = False) -> Loaded:
     path = folder / FILE
     if path.is_symlink():
@@ -133,7 +139,7 @@ def load(folder: Path, title: str = "Study", *, mutate: bool = False) -> Loaded:
         res = Loaded(validate(json.loads(raw.decode("utf-8"))), ver)
     except (ValueError, CanvasError) as e:
         good = empty(title)
-        last = folder / LAST_GOOD
+        last = _last_good(folder)
         if last.is_file():
             try:
                 good = validate(json.loads(last.read_text(encoding="utf-8")))
@@ -150,7 +156,7 @@ def save(folder: Path, canvas: dict[str, Any]) -> str:
     ver = _version(raw)
     path = folder / FILE
     atomic_write(path, text)
-    atomic_write(folder / LAST_GOOD, text)
+    atomic_write(_last_good(folder), text)
     try:
         st = path.stat()
         _CANVAS_CACHE[path] = (st.st_mtime_ns, st.st_size, Loaded(copy.deepcopy(canvas), ver))
@@ -265,6 +271,7 @@ def sync(ctx: AppContext, project_id: str) -> bool:
         folder = ctx.project_folder(p)
         if not folder.is_dir():
             return False
+        folder = ctx.canvas_home(p)
         snap = load(folder, p.name)
         if snap.error:
             return False

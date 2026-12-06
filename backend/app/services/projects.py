@@ -1,4 +1,8 @@
-"""Project folders (ADR 0009): `<projects dir>/<slug>/` ("own") or `<repo>/research/<slug>/` ("repo")."""
+"""Project folders (ADR 0009): `<projects dir>/<slug>/` ("own") or `<repo>/research/<slug>/` ("repo").
+
+ADR 0011 adds "folder": a folder the owner already has, opened as the project and worked on in
+place. Coralfish then writes only its marker, canvas and a `.gitignore` under `.coralfish/`.
+"""
 
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ MARKER_DIR = ".coralfish"
 MARKER = f"{MARKER_DIR}/project.json"
 CANVAS = "canvas.json"
 README = "README.md"
+PLACEMENTS = ("own", "repo", "folder")
 _OUTLINE_CACHE: dict[Path, tuple[int, int, list[dict[str, Any]]]] = {}
 
 
@@ -79,6 +84,38 @@ def check_target(target: Path, *, data_dir: Path, repo_root: Path | None = None)
     if resolved.exists() and (not resolved.is_dir() or any(resolved.iterdir())):
         raise ProjectFolderError(f"{resolved} already exists and is not empty.", 409)
     return resolved
+
+
+def check_open_folder(raw: str, *, data_dir: Path) -> Path:
+    """An existing folder the owner opens as an in-place project (ADR 0011). Refused: anything that is
+    not a real folder, the home folder or a filesystem root, a folder inside `.git`, and any folder
+    that contains or is inside the Coralfish checkout or its data (agents could then read the database)."""
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise ProjectFolderError("Give the absolute path of the folder to open.")
+    target = Path(raw.strip()).expanduser()
+    if not target.is_absolute():
+        raise ProjectFolderError("The folder must be an absolute path.")
+    if target.is_symlink():
+        raise ProjectFolderError(f"{target} is a symbolic link; choose the real folder.", 403)
+    if not target.is_dir():
+        raise ProjectFolderError(f"{target} is not an existing folder.", 404)
+    resolved = target.resolve()
+    if ".git" in resolved.parts or MARKER_DIR in resolved.parts:
+        raise ProjectFolderError("A project folder cannot be inside a .git or .coralfish folder.", 403)
+    if resolved == Path.home().resolve() or resolved == Path(resolved.anchor):
+        raise ProjectFolderError("Choose a project folder, not your home folder or a disk root.", 403)
+    for own in (REPO_ROOT.resolve(), data_dir.resolve()):
+        if resolved == own or resolved.is_relative_to(own) or own.is_relative_to(resolved):
+            raise ProjectFolderError(
+                "This folder is, contains or is inside the Coralfish folder or its data; choose another.", 403
+            )
+    return resolved
+
+
+def canvas_home(folder: Path, placement: str) -> Path:
+    """The folder that holds `canvas.json`: the project folder, or `.coralfish/` for an in-place project
+    so the owner's own files at the root are never mistaken for the canvas."""
+    return folder / MARKER_DIR if placement == "folder" else folder
 
 
 def check_existing(folder: Path, *, repo_root: Path | None = None) -> Path:
@@ -176,6 +213,19 @@ def lay_out(folder: Path, *, project_id: str, name: str, description: str, creat
     _write_marker(folder, marker)
     if not (folder / CANVAS).exists():
         atomic_write(folder / CANVAS, json.dumps(empty_canvas(name), indent=2) + "\n")
+
+
+def lay_out_in_place(folder: Path, *, project_id: str, name: str, created_at: str | None = None) -> None:
+    """Mark an existing folder as an in-place project. Only `.coralfish/` is written; it ignores itself
+    in git so the owner's `git status` stays clean."""
+    marker = {"id": project_id, "placement": "folder", "created_at": created_at or iso(utcnow())}
+    _write_marker(folder, marker)
+    ignore = folder / MARKER_DIR / ".gitignore"
+    if not ignore.exists():
+        atomic_write(ignore, "# Coralfish project data; not part of your files.\n*\n")
+    home = canvas_home(folder, "folder")
+    if not (home / CANVAS).exists():
+        atomic_write(home / CANVAS, json.dumps(empty_canvas(name), indent=2) + "\n")
 
 
 def sync_readme(folder: Path, name: str, description: str) -> bool:

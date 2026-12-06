@@ -65,3 +65,29 @@ test("a refused place is explained before creating", async ({ page }) => {
   await expect(sheet.getByRole("status")).toBeVisible();
   await expect(sheet.getByRole("button", { name: "Create" })).toBeDisabled();
 });
+
+// ADR 0011: open an existing folder and work in it in place.
+test("open an existing folder as a project; its files stay where they are", async ({ page, request }) => {
+  const folder = join(mkdtempSync(join(tmpdir(), "coralfish-e2e-folder-")), "essay");
+  mkdirSync(join(folder, "drafts"), { recursive: true });
+  writeFileSync(join(folder, "drafts", "intro.md"), "# Intro\n");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  const sheet = page.getByRole("dialog", { name: "New project" });
+  await sheet.getByRole("button", { name: /Open a folder/ }).click();
+  await sheet.getByLabel("Folder", { exact: true }).fill(folder);
+  await expect(sheet.getByTestId("folder-tree")).toContainText("your files, as they are");
+  await expect(sheet.getByLabel("Name", { exact: true })).toHaveAttribute("placeholder", "essay");
+  await sheet.getByRole("button", { name: "Create" }).click();
+
+  await expect(page).toHaveURL(/\/p\/prj_/);
+  const pid = page.url().split("/").pop()!;
+  const project = await (await request.get(`/api/projects/${pid}`)).json();
+  expect(project.name).toBe("essay");
+  expect(project.folder.placement).toBe("folder");
+  expect(existsSync(join(folder, ".coralfish", "project.json"))).toBe(true);
+  expect(existsSync(join(folder, "README.md"))).toBe(false);
+  const files = await (await request.get(`/api/projects/${pid}/files`)).json();
+  expect(files.map((f: { path: string }) => f.path)).toContain("drafts/intro.md");
+});

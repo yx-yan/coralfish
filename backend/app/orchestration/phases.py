@@ -33,7 +33,7 @@ from app.orchestration.text import (
     resolve_output_ref,
 )
 from app.providers.base import CodingRun
-from app.services import commands, jobs, serialize, worktree
+from app.services import commands, jobs, serialize, stage, worktree
 from app.services.repo import RepoError, RepoView
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
@@ -491,10 +491,12 @@ class PhasesMixin:
 
     def _repo_for_planning(self, s: Session, project_id: str) -> str:
         """Top-level listing and the README's opening, so the plan can name real files."""
+        project = s.get(Project, project_id)
+        in_place = project.placement == "folder"
         repo = self.ctx.repo(s, project_id)
         if repo is None:
-            return ""
-        ceil = permissions.ceiling(s.get(Project, project_id).permissions)
+            return self._folder_for_planning(project) if in_place else ""
+        ceil = permissions.ceiling(project.permissions)
         read = ceil["repo.read"]
         rule = {
             "delegate": f"every task may read {read['scope']} by default; to narrow a task, request "
@@ -512,8 +514,12 @@ class PhasesMixin:
             f"\nPermission ceiling for repo.read: {read['level']} ({rule}).\nrepo.write (change code): "
             f"{write['level']} ({write_rule}). A task that must change code requests repo.write with exact "
             "path patterns, and must be assigned to a teammate on Codex CLI or Claude Code (Claude Code cannot run "
-            "commands, so give it tests.run as well); the code is written in an isolated "
-            "branch that the human reviews and merges.\n"
+            "commands, so give it tests.run as well); "
+            + (
+                "the project works in the owner's folder in place: checked changes are written straight into it.\n"
+                if in_place
+                else "the code is written in an isolated branch that the human reviews and merges.\n"
+            )
         )
         test_names = sorted((s.get(Project, project_id).repo_settings or {}).get("test_commands") or {})
         tests = ceil["tests.run"]
@@ -550,6 +556,26 @@ class PhasesMixin:
                 pass
         return out
 
+    def _folder_for_planning(self, project: Project) -> str:
+        """An in-place project without git: its files and the write rule, so the plan can name real files."""
+        write = permissions.ceiling(project.permissions)["repo.write"]
+        try:
+            entries = [e for e in self.ctx.workspace(project.id).list() if e.type == "file"]
+        except WorkspaceError:
+            return ""
+        listing = "\n".join(f"{e.path} ({e.size} bytes)" for e in entries[:400])
+        if len(entries) > 400:
+            listing += f"\n[{len(entries) - 400} more files not shown]"
+        name = Path(project.folder_path).name
+        return (
+            f"\nThis project works in place in the owner's folder '{name}': files agents write land there as they "
+            f"are. Writes are {write['level']} (scope {write['scope']}); outside a delegated scope the human "
+            "approves each write. A task that must change code requests repo.write with exact path patterns and "
+            "must be assigned to a teammate on Codex CLI or Claude Code; its checked changes are written straight "
+            "into the folder.\nFiles in the folder:\n"
+            f"{prompts.untrusted(name + '/', listing or '(empty)')}\n"
+        )
+
     def _coding_setup(
         self, s: Session, wf: Workflow, task: Task, agent: Agent, cli_usable: bool
     ) -> tuple[CodingRun | None, str]:
@@ -567,7 +593,8 @@ class PhasesMixin:
             for p in g["scope"]
         ]
         problems = []
-        if not project.repo_path:
+        in_place = project.placement == "folder"
+        if not project.repo_path and not in_place:
             problems.append("no repository is attached")
         cli = effective_cli(agent.cli, agent.role)
         if cli not in CODING_CLIS:
@@ -580,7 +607,21 @@ class PhasesMixin:
             note = "\nThis task may not change code here: " + "; ".join(problems) + ". Describe the changes instead."
             return None, note
         code = dict((task.input or {}).get("code") or {})
-        if not code:
+        if in_place:  # a fresh copy of the folder for every run, so the agent sees its current state
+            branch = worktree.branch_name(wf.id, task.key)
+            where = self.ctx.settings.data_dir / "stages" / project.id / branch.split("/", 1)[1]
+            code = stage.create(Path(project.folder_path), where, branch)
+            task.input = {**(task.input or {}), "code": code}
+            self.ctx.activity(
+                s,
+                wf.project_id,
+                "system",
+                "stage.created",
+                f"{task.key}: working copy of {Path(project.folder_path).name} for the coding agent",
+                workflow_id=wf.id,
+                task_id=task.id,
+            )
+        elif not code:
             base_dir = self.ctx.settings.data_dir / "worktrees" / project.id
             code = worktree.create(Path(project.repo_path), base_dir, worktree.branch_name(wf.id, task.key))
             task.input = {**(task.input or {}), "code": code}
@@ -619,14 +660,24 @@ class PhasesMixin:
             test_line = (
                 "No interpreter is configured for this repository, so you cannot run code: say what should be tested."
             )
-        note = (
-            f"\nYou are a coding agent in a git worktree of '{Path(project.repo_path).name}' on branch "
-            f"`{code['branch']}`. Your working folder is that worktree. Edit only files matching: "
-            f"{', '.join(scope)}. Any other change is discarded and fails the task. {test_line} There is no "
-            "network, nothing outside the worktree can be read, and git does not work here: do not commit, the "
-            "platform commits your changes after checking them. When you are done, describe what you changed and "
-            "end with the JSON block of this reply."
-        )
+        if in_place:
+            note = (
+                f"\nYou are a coding agent working on a copy of the owner's folder '{Path(project.folder_path).name}'. "
+                f"Your working folder is that copy. Edit only files matching: {', '.join(scope)}. Any other change "
+                f"is discarded and fails the task. {test_line} There is no network and nothing outside the copy "
+                "can be read; do not use git. After checking your changes, the platform writes them into the "
+                "owner's folder. When you are done, describe what you changed and end with the JSON block of this "
+                "reply."
+            )
+        else:
+            note = (
+                f"\nYou are a coding agent in a git worktree of '{Path(project.repo_path).name}' on branch "
+                f"`{code['branch']}`. Your working folder is that worktree. Edit only files matching: "
+                f"{', '.join(scope)}. Any other change is discarded and fails the task. {test_line} There is no "
+                "network, nothing outside the worktree can be read, and git does not work here: do not commit, the "
+                "platform commits your changes after checking them. When you are done, describe what you changed "
+                "and end with the JSON block of this reply."
+            )
         names = self._test_commands(project, task)
         if names:
             note += (
@@ -717,6 +768,7 @@ class PhasesMixin:
             code = dict((task.input or {}).get("code") or {})
             wt = Path(code["worktree"])
             msg = f"Coralfish {wf_id} {task.key}: {task.title}"[:200]
+            ws = self.ctx.workspace(project.id) if code.get("stage") else None
 
         def _git_check() -> tuple[dict[str, Any], str]:
             res = worktree.check_and_commit(wt, allow, msg)
@@ -728,12 +780,20 @@ class PhasesMixin:
             return res, stat
 
         result, stat = await asyncio.to_thread(_git_check)
+        if ws is not None and result["files"]:
+            result |= await asyncio.to_thread(stage.apply, wt, code["base"], result["files"], ws)
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             task = s.get(Task, task_id)
             code.update(result, diffstat=stat)
             task.output_data = {**(task.output_data or {}), "code": code}
-            summary = f"{task.key}: {len(result['files'])} file(s) committed on {code['branch']}"
+            if ws is not None:
+                summary = f"{task.key}: {len(result.get('applied', []))} file(s) written to your folder"
+                if result.get("conflicts"):
+                    summary += f", {len(result['conflicts'])} left out (changed meanwhile)"
+                self.ctx.emit(s, wf.project_id, "files.updated", {})
+            else:
+                summary = f"{task.key}: {len(result['files'])} file(s) committed on {code['branch']}"
             if result["rejected"]:
                 summary += f", {len(result['rejected'])} change(s) discarded"
             self.ctx.activity(
@@ -744,7 +804,11 @@ class PhasesMixin:
                 summary,
                 workflow_id=wf_id,
                 task_id=task_id,
-                data={"rejected": result["rejected"], "files": result["files"]},
+                data={
+                    "rejected": result["rejected"],
+                    "files": result["files"],
+                    **({"conflicts": result.get("conflicts", [])} if ws is not None else {}),
+                },
             )
             self.ctx.emit(s, wf.project_id, "task.updated", {"id": task_id})
             rejected = result["rejected"]
@@ -806,11 +870,12 @@ class PhasesMixin:
         data = copy.deepcopy(task.output_data or {})
         calls = data.get("tool_calls", [])
         ws = self.ctx.workspace(wf.project_id)
+        ceil = permissions.ceiling(s.get(Project, wf.project_id).permissions)
         result = "done"
         for i, call in enumerate(calls):
             if call.get("state") != "proposed":
                 continue
-            decision = self.ctx.policy.evaluate(call.get("tool", ""), call.get("args", {}), agent.tools, ws)
+            decision = self.ctx.policy.evaluate(call.get("tool", ""), call.get("args", {}), agent.tools, ws, ceil)
             if decision.action == "deny":
                 call["state"] = "denied"
                 call["error"] = decision.reason
@@ -825,7 +890,7 @@ class PhasesMixin:
                 )
             elif decision.action == "allow":
                 try:
-                    call["result"] = self.ctx.tools.execute(call["tool"], call["args"], agent.tools, ws)
+                    call["result"] = self.ctx.tools.execute(call["tool"], call["args"], agent.tools, ws, ceil=ceil)
                     call["state"] = "executed"
                     self.ctx.activity(
                         s,

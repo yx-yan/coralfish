@@ -28,6 +28,9 @@ export const SunIcon = S(
 );
 export const MoonIcon = S("M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z");
 export const FolderIcon = S("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z");
+export const FolderOpenIcon = S(
+  "M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h12l3.5-7.5A1 1 0 0 0 19.6 10H8.3a1 1 0 0 0-.9.6L3 19",
+);
 export const BranchIcon = S(
   "M6 8.5v7M18 10.5c0 4-6 3-11.5 5.5",
   <>

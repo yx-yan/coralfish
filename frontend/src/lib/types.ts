@@ -19,8 +19,9 @@ export type ProjectFolder = {
   path: string;
   /** The path with the home folder shown as ~. */
   display: string;
-  /** "own": <projects dir>/<slug>; "repo": <repo>/research/<slug>. */
-  placement: "own" | "repo";
+  /** "own": <projects dir>/<slug>; "repo": <repo>/research/<slug>; "folder": an existing folder,
+   * worked on in place (ADR 0011). */
+  placement: "own" | "repo" | "folder";
   slug: string | null;
   exists: boolean;
 };
@@ -469,7 +470,8 @@ export type ProjectOverview = {
 };
 
 export type FolderPreview =
-  { ok: true; slug: string; path: string; display: string } | { ok: false; error: string };
+  | { ok: true; slug: string | null; path: string; display: string; git?: boolean }
+  | { ok: false; error: string };
 
 export type Branch = {
   task_id: string;
@@ -489,6 +491,10 @@ export type Branch = {
   tests: { command: string; status: string; exit_code?: number | null; log_tail?: string }[];
   present: boolean;
   removed: boolean;
+  /** An in-place project (ADR 0011): checked changes were written straight into the folder. */
+  in_place?: boolean;
+  applied?: string[];
+  conflicts?: { path: string; reason: string }[];
   created_at: string;
 };
 
