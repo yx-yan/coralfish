@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import re
 
+from app.services.workspace import AppError
+
 OPEN_TASK = ("backlog", "pending", "in_progress", "waiting_approval", "waiting_job", "blocked")
 MENTION = re.compile(r"@([A-Za-z0-9_-]{2,40})")
 
 
-class EngineError(Exception):
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class EngineError(AppError):
+    pass
 
 
 class Interrupted(Exception):

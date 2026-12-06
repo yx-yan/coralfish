@@ -16,7 +16,6 @@
   --color-ros-line2: var(--ros-line2);
   --color-ros-soft: var(--ros-soft);
   --color-ros-code: var(--ros-code);
-  --color-ros-sticky: var(--ros-sticky);
   --color-ros-mine: var(--ros-mine);
   --color-ros-hover: var(--ros-hover);
   --color-ros-scrim: var(--ros-scrim);
@@ -25,11 +24,6 @@
   --font-ui: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--ros-display);
   --font-code: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
-}
-
-@theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 @layer base {
@@ -68,18 +62,6 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 0;
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-.cursor-blink::after {
-  content: "▍";
-  margin-left: 1px;
-  animation: blink 1s steps(1) infinite;
-  color: var(--color-indigo-500);
 }
 
 .prose-chat blockquote p:first-of-type::before,

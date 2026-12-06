@@ -34,6 +34,7 @@ from app.gateway.compliance import CHECKED_ON, COMPLIANCE, verdict
 from app.gateway.gemini_cli import GeminiCLIAdapter
 from app.gateway.process import ProcessError, run_capture
 from app.providers.base import ChatTurn, GatewayBlocked, ModelRequest, ProviderError
+from app.services.workspace import atomic_write
 
 log = logging.getLogger("coralfish.gateway")
 
@@ -95,10 +96,7 @@ class AgentGateway:
         return {}
 
     def _save(self) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state, indent=2, sort_keys=True))
-        tmp.replace(self.state_path)
+        atomic_write(self.state_path, json.dumps(self.state, indent=2, sort_keys=True))
 
     def _bucket(self, name: str) -> dict[str, Any]:
         return self.state.setdefault(name, {})

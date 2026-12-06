@@ -318,7 +318,9 @@ def run(spec: JobSpec, cancel: threading.Event | None = None) -> JobResult:
             if status:
                 tree.kill()
                 break
-            time.sleep(POLL_S)
+            elapsed = time.monotonic() - start
+            cap = min(1.0, lim.wall_s / 4)
+            time.sleep(POLL_S if elapsed < 2.0 else (min(0.5, cap) if elapsed < 10.0 else cap))
         code = proc.wait()
     stray = tree.kill()  # anything left running in the background, e.g. after setsid
     if status is None:

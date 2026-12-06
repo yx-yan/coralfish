@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from conftest import Harness, start_goal
 
-from app.models import Project
 from app.services import projects as folders
 from app.services.workspace import WORKSPACE_DIRS, WorkspaceError
 
@@ -83,7 +82,6 @@ async def test_own_folder_layout(h: Harness):
         "path": str(folder.resolve()),
         "placement": "own",
         "slug": "battery-wear-study",
-        "legacy": False,
         "exists": True,
     }
     for d in WORKSPACE_DIRS:
@@ -124,15 +122,13 @@ async def test_reserved_files_cannot_be_written_or_deleted(h: Harness):
         "Canvas.JSON",
         ".coralfish/project.json",
         ".Coralfish/x",
-        ".researchos/project.json",
-        ".ResearchOS/x",
     ):
         with pytest.raises(WorkspaceError) as e:
             ws.write_text(rel, "{}", overwrite=True)
         assert e.value.status == 403
     with pytest.raises(WorkspaceError):
         ws.delete("canvas.json")
-    for folder in (".", "./", ".coralfish", ".researchos"):  # an empty folder means context/, where any name is fine
+    for folder in (".", "./", ".coralfish"):  # an empty folder means context/, where any name is fine
         r = await h.client.post(
             f"/api/projects/{p['id']}/files",
             files={"file": ("canvas.json", b"{}")},
@@ -200,55 +196,6 @@ async def test_missing_folder_is_reported_and_can_be_relinked(h: Harness, tmp_pa
     assert ok.status_code == 200, ok.text
     assert ok.json()["folder"]["path"] == str(moved.resolve())
     assert (await h.client.get(f"/api/projects/{p['id']}/files")).status_code == 200
-
-
-# ---- projects from before ADR 0009 --------------------------------------------------------------
-def make_legacy(h: Harness, pid: str) -> Path:
-    with h.ctx.tx() as s:
-        p = s.get(Project, pid)
-        p.folder_path, p.slug = None, None
-    h.ctx.forget_folder(pid)
-    old = h.ctx.settings.workspaces_dir / pid
-    (old / "reports").mkdir(parents=True)
-    (old / "reports" / "r.md").write_text("old report\n")
-    return old
-
-
-async def test_old_workspace_keeps_working_then_is_copied(h: Harness):
-    p = await create(h)
-    old = make_legacy(h, p["id"])
-    info = (await h.get(f"/api/projects/{p['id']}"))["folder"]
-    assert info["legacy"] is True and info["path"] == str(old)
-    assert "reports/r.md" in [f["path"] for f in await h.get(f"/api/projects/{p['id']}/files")]
-    orphan = h.ctx.settings.workspaces_dir / "prj_0123456789ab"
-    orphan.mkdir()
-    states = {e["name"]: e["state"] for e in await h.get("/api/legacy-workspaces")}
-    assert states[p["id"]] == "in_use" and states[orphan.name] == "orphan"
-    r = await h.client.delete(f"/api/legacy-workspaces/{p['id']}", params={"confirm": p["id"]})
-    assert r.status_code == 409  # still in use
-
-    moved = await h.post(f"/api/projects/{p['id']}/folder/move", {"slug": "old-study"})
-    assert moved.status_code == 200, moved.text
-    new = projects_dir(h) / "old-study"
-    assert (new / "reports" / "r.md").read_text() == "old report\n"
-    assert json.loads((new / ".coralfish" / "project.json").read_text())["id"] == p["id"]
-    assert old.is_dir()  # copied, not moved
-    assert {e["name"]: e["state"] for e in await h.get("/api/legacy-workspaces")}[p["id"]] == "moved"
-    await h.post(f"/api/projects/{p['id']}/folder/move", {}, 409)  # already has a folder
-
-    assert (await h.client.delete(f"/api/legacy-workspaces/{p['id']}")).status_code == 400  # no confirmation
-    for name in (p["id"], orphan.name):
-        r = await h.client.delete(f"/api/legacy-workspaces/{name}", params={"confirm": name})
-        assert r.status_code == 204
-    assert not old.exists() and not orphan.exists()
-    assert (await h.client.delete("/api/legacy-workspaces/..", params={"confirm": ".."})).status_code in (404, 405)
-
-
-async def test_move_waits_for_open_workflows(h: Harness):
-    pid = await h.project_id()
-    make_legacy(h, pid)
-    await start_goal(h, pid)  # stops at the plan approval
-    await h.post(f"/api/projects/{pid}/folder/move", {}, 409)
 
 
 # ---- reveal -------------------------------------------------------------------------------------

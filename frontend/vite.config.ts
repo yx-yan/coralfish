@@ -3,8 +3,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-// Legacy RESEARCHOS_BACKEND_URL fallback kept for compatibility after the rename to Coralfish.
-const backend = process.env.CORALFISH_BACKEND_URL ?? process.env.RESEARCHOS_BACKEND_URL ?? "http://127.0.0.1:8000";
+const backend = process.env.CORALFISH_BACKEND_URL ?? "http://127.0.0.1:8000";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

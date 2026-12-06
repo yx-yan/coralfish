@@ -28,6 +28,7 @@ log = logging.getLogger("coralfish.migrate")
 BASELINE = "0001"
 KEEP_BACKUPS = 5
 MIGRATIONS = Path(__file__).parent / "migrations"
+_HEAD: str | None = None
 
 
 def alembic_config() -> Config:
@@ -37,7 +38,11 @@ def alembic_config() -> Config:
 
 
 def head() -> str:
-    return ScriptDirectory.from_config(alembic_config()).get_current_head()
+    global _HEAD
+    if _HEAD is None:
+        _HEAD = ScriptDirectory.from_config(alembic_config()).get_current_head()
+    assert _HEAD is not None
+    return _HEAD
 
 
 def current(engine: Engine) -> str | None:
@@ -104,8 +109,14 @@ def _legacy_fixup(engine: Engine) -> None:
 
 def migrate(engine: Engine, db_path: Path) -> dict[str, Any]:
     """Bring the database to the latest schema. Returns what was done, for the log."""
-    cfg = alembic_config()
     target = head()
+    with engine.connect() as conn:
+        try:
+            if conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == target:
+                return {"action": "none", "revision": target}
+        except Exception:  # noqa: BLE001 - table does not exist yet
+            pass
+    cfg = alembic_config()
     tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
     if not tables:
         _upgrade(engine, cfg)

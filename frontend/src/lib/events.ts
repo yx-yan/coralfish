@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { keys } from "./queries";
-import type { Message } from "./types";
+import type { CanvasState, Message } from "./types";
 
 type ServerEvent = { type: string; data: Record<string, unknown> };
 
@@ -31,7 +31,11 @@ export function upsertMessage(list: Message[] | undefined, m: Message): Message[
 
 export function appendDelta(list: Message[] | undefined, id: string, text: string): Message[] | undefined {
   if (!list) return list;
-  return list.map((m) => (m.id === id ? { ...m, content: m.content + text } : m));
+  const i = list.findIndex((m) => m.id === id);
+  if (i === -1) return list;
+  const next = list.slice();
+  next[i] = { ...next[i], content: next[i].content + text };
+  return next;
 }
 
 export function applyEvent(qc: QueryClient, pid: string, ev: ServerEvent) {
@@ -52,29 +56,101 @@ export function applyEvent(qc: QueryClient, pid: string, ev: ServerEvent) {
     qc.invalidateQueries({ queryKey: keys.projects });
     return;
   }
+  if (ev.type === "canvas.updated" && typeof ev.data.version === "string") {
+    const cur = qc.getQueryData<CanvasState>(keys.of(pid, "canvas"));
+    if (cur?.version === ev.data.version) return;
+  }
   for (const what of INVALIDATE[ev.type] ?? []) qc.invalidateQueries({ queryKey: [what, pid] });
 }
 
-/** Subscribes to the project's SSE stream. On reconnect everything is refetched (the DB is the truth). */
+/** Subscribes to the project's SSE stream, coalescing rapid deltas per frame and invalidation bursts. */
 export function useProjectEvents(pid: string | undefined) {
   const qc = useQueryClient();
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (!pid) return;
     const es = new EventSource(`/api/projects/${pid}/events`);
+    let hadError = false;
+    const pendingDeltas = new Map<string, string>();
+    let rafId = 0;
+    const pendingKeys = new Set<string>();
+    let invTimer = 0;
+
+    const flushDeltas = () => {
+      rafId = 0;
+      if (!pendingDeltas.size) return;
+      const batch = Array.from(pendingDeltas.entries());
+      pendingDeltas.clear();
+      qc.setQueryData<Message[]>(keys.of(pid, "messages"), (old) => {
+        if (!old) return old;
+        let next = old;
+        for (const [id, text] of batch) next = appendDelta(next, id, text) ?? next;
+        return next;
+      });
+    };
+
+    const flushInvalidations = () => {
+      invTimer = 0;
+      for (const what of pendingKeys) qc.invalidateQueries({ queryKey: [what, pid] });
+      pendingKeys.clear();
+    };
+
+    const scheduleInvalidation = (names: string[]) => {
+      for (const n of names) pendingKeys.add(n);
+      if (!invTimer) invTimer = window.setTimeout(flushInvalidations, 40);
+    };
+
     es.onopen = () => {
       setConnected(true);
-      qc.invalidateQueries();
-    };
-    es.onerror = () => setConnected(false);
-    es.onmessage = (e) => {
-      try {
-        applyEvent(qc, pid, JSON.parse(e.data) as ServerEvent);
-      } catch {
-        /* ignore malformed event */
+      if (hadError) {
+        hadError = false;
+        qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === pid || q.queryKey[0] === "projects" });
       }
     };
-    return () => es.close();
+    es.onerror = () => {
+      hadError = true;
+      setConnected(false);
+    };
+    es.onmessage = (e) => {
+      let ev: ServerEvent;
+      try {
+        ev = JSON.parse(e.data) as ServerEvent;
+      } catch {
+        return;
+      }
+      if (ev.type === "message.delta") {
+        const id = String(ev.data.id);
+        pendingDeltas.set(id, (pendingDeltas.get(id) ?? "") + String(ev.data.text));
+        if (!rafId) rafId = requestAnimationFrame(flushDeltas);
+        return;
+      }
+      if (ev.type === "message.created" || ev.type === "message.updated") {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          flushDeltas();
+        }
+        qc.setQueryData<Message[]>(keys.of(pid, "messages"), (old) =>
+          upsertMessage(old, ev.data as unknown as Message),
+        );
+        if (ev.type === "message.updated") scheduleInvalidation(["agent-status", "worklog"]);
+        return;
+      }
+      if (ev.type === "project.updated") {
+        qc.invalidateQueries({ queryKey: keys.projects });
+        return;
+      }
+      if (ev.type === "canvas.updated" && typeof ev.data.version === "string") {
+        const cur = qc.getQueryData<CanvasState>(keys.of(pid, "canvas"));
+        if (cur?.version === ev.data.version) return;
+      }
+      const targets = INVALIDATE[ev.type];
+      if (targets) scheduleInvalidation(targets);
+    };
+    return () => {
+      es.close();
+      if (rafId) cancelAnimationFrame(rafId);
+      if (invTimer) clearTimeout(invTimer);
+    };
   }, [pid, qc]);
   return connected;
 }

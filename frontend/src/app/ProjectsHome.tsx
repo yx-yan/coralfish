@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { agentLook } from "@/lib/agentLook";
-import { useAgents, useOverview, useProjects } from "@/lib/queries";
+import { useOverview, useProjects } from "@/lib/queries";
 import type { Project, ProjectOverview } from "@/lib/types";
 import { AgentMark, NeedsDot } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
@@ -12,7 +12,7 @@ import { NewProjectSheet } from "./NewProjectSheet";
 import { projectStatus } from "./projectStatus";
 
 function ProjectCard({ p, o, index }: { p: Project; o: ProjectOverview | undefined; index: number }) {
-  const { data: agents } = useAgents(p.id);
+  const agents = o?.agents ?? [];
   const Icon = p.folder?.placement === "repo" ? BranchIcon : FolderIcon;
   const status = projectStatus(o, p.folder);
   return (
@@ -34,23 +34,21 @@ function ProjectCard({ p, o, index }: { p: Project; o: ProjectOverview | undefin
           </div>
         )}
         <div className="mt-4 flex min-h-[22px] items-center gap-1">
-          {(agents ?? [])
-            .filter((a) => a.enabled)
-            .map((a) => (
-              <AgentMark
-                key={a.id}
-                {...agentLook(a.position, a.color)}
-                size={22}
-                label={a.name}
-                status={
-                  o?.needs_you && o.needs_agent_position === a.position
-                    ? "needs"
-                    : a.status === "working"
-                      ? "working"
-                      : "idle"
-                }
-              />
-            ))}
+          {agents.map((a) => (
+            <AgentMark
+              key={a.id}
+              {...agentLook(a.position, a.color)}
+              size={22}
+              label={a.name}
+              status={
+                o?.needs_you && o.needs_agent_position === a.position
+                  ? "needs"
+                  : a.status === "working"
+                    ? "working"
+                    : "idle"
+              }
+            />
+          ))}
           {status && (
             <span
               data-testid="project-status"

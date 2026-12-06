@@ -1,36 +1,30 @@
-import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router";
-import { AgentFocus } from "./app/focus/AgentFocus";
-import { AppLayout } from "./app/AppLayout";
+import { lazy, Suspense } from "react";
+import { Navigate, Outlet, Route, Routes } from "react-router";
 import { ProjectsHome } from "./app/ProjectsHome";
-import { StudioShell } from "./app/StudioShell";
-import { UiKit } from "./app/UiKit";
+import { useTheme } from "./theme/useTheme";
 
-/** Old addresses keep working: `/next/...` (the v2 preview) and the classic pages `/p/:pid/<page>`,
- * which now live in the studio's sheets. A classic file link opens the Files sheet at that file. */
-function FromNext() {
-  const { pathname, search } = useLocation();
-  return <Navigate to={(pathname.replace(/^\/next/, "") || "/") + search} replace />;
-}
+const StudioShell = lazy(() => import("./app/StudioShell").then((m) => ({ default: m.StudioShell })));
+const AgentFocus = lazy(() => import("./app/focus/AgentFocus").then((m) => ({ default: m.AgentFocus })));
 
-function FromClassic() {
-  const { pid } = useParams();
-  const [params] = useSearchParams();
-  const page = useLocation().pathname.split("/")[3];
-  const file = page === "files" ? `?file=${encodeURIComponent(params.get("path") ?? "")}` : "";
-  return <Navigate to={`/p/${pid}${file}`} replace />;
+function Layout() {
+  useTheme();
+  return (
+    <div className="h-dvh bg-ros-bg font-ui text-[14.5px] text-ros-ink antialiased">
+      <Suspense fallback={<div className="h-full bg-ros-bg" />}>
+        <Outlet />
+      </Suspense>
+    </div>
+  );
 }
 
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      <Route element={<Layout />}>
         <Route index element={<ProjectsHome />} />
-        <Route path="kit" element={<UiKit />} />
         <Route path="p/:pid" element={<StudioShell />} />
         <Route path="p/:pid/a/:aid" element={<AgentFocus />} />
       </Route>
-      <Route path="/p/:pid/*" element={<FromClassic />} />
-      <Route path="/next/*" element={<FromNext />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

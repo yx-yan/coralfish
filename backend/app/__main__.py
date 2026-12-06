@@ -22,8 +22,7 @@ def _is_loopback(host: str) -> bool:
 
 def main() -> None:
     s = Settings()
-    # CORALFISH_CONTAINER (or legacy RESEARCHOS_CONTAINER) allows non-loopback bind inside Docker.
-    in_container = os.environ.get("CORALFISH_CONTAINER") == "1" or os.environ.get("RESEARCHOS_CONTAINER") == "1"
+    in_container = os.environ.get("CORALFISH_CONTAINER") == "1"
     if not _is_loopback(s.host) and not in_container:
         sys.exit(
             f"Refusing to bind to {s.host}: Coralfish has no authentication yet and must not be exposed "

@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if tries > 200 {
                 return self.fail("The server did not answer within 60 seconds.", detail: "See \(self.logURL.path).")
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.waitForServer(tries: tries + 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { self.waitForServer(tries: tries + 1) }
         }
     }
 
@@ -153,10 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let html = """
         <html><head><meta charset="utf-8"><style>
         body{font:14px -apple-system,sans-serif;display:flex;align-items:center;justify-content:center;
-        height:100vh;margin:0;color:#3f3f46;background:#fafafa}
-        @media(prefers-color-scheme:dark){body{background:#09090b;color:#d4d4d8}}
+        height:100vh;margin:0;color:#141414;background:#f3f0e8}
+        @media(prefers-color-scheme:dark){body{background:#0c0c0d;color:#ececec}}
         .box{text-align:center;max-width:560px} h1{font-size:17px;font-weight:600;margin:16px 0 6px}
-        .logo{width:56px;height:56px;border-radius:12px;background:#4f46e5;margin:auto}
+        .logo{width:56px;height:56px;border-radius:14px;background:#d14f3b;margin:auto}
         p{color:#71717a;line-height:1.5} .err h1{color:#dc2626}
         </style></head><body><div class="box \(error ? "err" : "")"><div class="logo"></div>
         <h1>\(esc(title))</h1><p>\(esc(detail))</p></div></body></html>

@@ -22,8 +22,6 @@ export type ProjectFolder = {
   /** "own": <projects dir>/<slug>; "repo": <repo>/research/<slug>. */
   placement: "own" | "repo";
   slug: string | null;
-  /** Still in the pre-ADR 0009 workspace under the data folder. */
-  legacy: boolean;
   exists: boolean;
 };
 
@@ -464,6 +462,7 @@ export type ProjectOverview = {
   needs_you: number;
   needs_agent_position: number | null;
   needs_agent_color: string | null;
+  agents?: { id: string; name: string; position: number; color: string; status: string }[];
   workflow: { status: WorkflowStatus; at: string; has_report: boolean } | null;
   /** Root-board cards of canvas.json: layout only. */
   canvas: { x: number; y: number; w: number; h: number; kind: string }[];

@@ -310,7 +310,7 @@ class PhasesMixin:
                     )
                     assert isinstance(result, prompts.TaskResult)
                     if coding is not None:
-                        self._commit_code(wf_id, task_id)  # raises AgentCallFailed on a rejected change
+                        await self._commit_code(wf_id, task_id)  # raises AgentCallFailed on a rejected change
                         await self._run_tests(wf_id, task_id)
                         break
                     state, next_prompt = self._start_experiments(wf_id, task_id, agent_id, result, visible, msg_id)
@@ -721,8 +721,8 @@ class PhasesMixin:
             )
             self.ctx.emit(s, project_id, "task.updated", {"id": task_id})
 
-    def _commit_code(self, wf_id: str, task_id: str) -> None:
-        """Check the worktree from outside the sandbox and commit what the task was allowed to change."""
+    async def _commit_code(self, wf_id: str, task_id: str) -> None:
+        """Check the worktree outside the sandbox and commit allowed changes (off the event loop)."""
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             task = s.get(Task, task_id)
@@ -730,14 +730,21 @@ class PhasesMixin:
             allow = permissions.path_checker(task.grants, permissions.ceiling(project.permissions), "repo.write")
             code = dict((task.input or {}).get("code") or {})
             wt = Path(code["worktree"])
-            result = worktree.check_and_commit(wt, allow, f"Coralfish {wf_id} {task.key}: {task.title}"[:200])
+            msg = f"Coralfish {wf_id} {task.key}: {task.title}"[:200]
+
+        def _git_check() -> tuple[dict[str, Any], str]:
+            res = worktree.check_and_commit(wt, allow, msg)
             stat, _ = worktree.diff(wt, code["base"])
-            # A task resumed after its code was committed (a restart during its tests) changes nothing
-            # new; the commits already on its branch still count.
             head = worktree.git(wt, "rev-parse", "HEAD").strip()
             committed = worktree.git(wt, "diff", "--name-only", f"{code['base']}..HEAD").split()
-            result = {**result, "commit": result["commit"] or (head if head != code["base"] else None)}
-            result["files"] = list(dict.fromkeys([*result["files"], *committed]))
+            res = {**res, "commit": res["commit"] or (head if head != code["base"] else None)}
+            res["files"] = list(dict.fromkeys([*res["files"], *committed]))
+            return res, stat
+
+        result, stat = await asyncio.to_thread(_git_check)
+        with self.ctx.tx() as s:
+            wf = s.get(Workflow, wf_id)
+            task = s.get(Task, task_id)
             code.update(result, diffstat=stat)
             task.output_data = {**(task.output_data or {}), "code": code}
             summary = f"{task.key}: {len(result['files'])} file(s) committed on {code['branch']}"
@@ -760,7 +767,6 @@ class PhasesMixin:
             listing = "; ".join(f"{r['path']} ({r['reason']})" for r in rejected[:10])
             raise AgentCallFailed(f"Code check failed, discarded: {listing}. Allowed changes stay on the branch.")
         if not changed:
-            # Review and a proposal built on a coding task that changed nothing would only waste calls.
             raise AgentCallFailed("The coding agent finished without changing any file in its worktree.")
 
     def _run_reads(
@@ -963,9 +969,11 @@ class PhasesMixin:
         return True
 
     def _observed(self, s: Session, tasks: list[Task]) -> str:
-        """What Coralfish itself saw happen for these tasks: committed code, the tests it ran and the
-        experiment runs, with their real outcomes. Written by the platform, so a reviewer or the manager
-        can tell what was observed from what an agent says it did."""
+        """What Coralfish itself saw happen for these tasks: committed code, tests and experiment runs."""
+        jobs_by_task: dict[str | None, list[Job]] = {}
+        if tasks:
+            for j in s.scalars(select(Job).where(Job.task_id.in_([t.id for t in tasks])).order_by(Job.created_at)):
+                jobs_by_task.setdefault(j.task_id, []).append(j)
         lines = []
         for t in tasks:
             code = (t.output_data or {}).get("code") or {}
@@ -984,7 +992,7 @@ class PhasesMixin:
                         f"  - tests `{x['command']}` run by Coralfish on that branch: {x['status']} ({detail})"
                         + (f", {summary}" if summary else "")
                     )
-            for j in s.scalars(select(Job).where(Job.task_id == t.id).order_by(Job.created_at)):
+            for j in jobs_by_task.get(t.id, ()):
                 args = ", ".join(f"{k}={v}" for k, v in (j.args or {}).items())
                 outcome = j.status + (f", exit code {j.exit_code}" if j.exit_code is not None else "")
                 if j.duration_s is not None:
@@ -998,8 +1006,6 @@ class PhasesMixin:
         )
 
     def _review_sources(self, s: Session, wf: Workflow) -> tuple[dict[str, RepoView], Any]:
-        """What a reviewer may read: the attached repository ('' key) and each coding task's branch (by
-        task key), with the project's default repo.read permission. ({}, None) when reading is off."""
         project = s.get(Project, wf.project_id)
         allow = permissions.path_checker(None, permissions.ceiling(project.permissions), "repo.read")
         repo = self.ctx.repo(s, wf.project_id)
@@ -1009,7 +1015,7 @@ class PhasesMixin:
         for t in self._current_tasks(s, wf):
             code = (t.output_data or {}).get("code") or {}
             if code.get("commit") and Path(code["worktree"]).is_dir():
-                sources[t.key] = RepoView(code["worktree"])
+                sources[t.key] = self.ctx.repo_for_path(code["worktree"])
         return sources, allow
 
     def _review_read_offer(self, s: Session, wf: Workflow, tasks: list[Task]) -> str:

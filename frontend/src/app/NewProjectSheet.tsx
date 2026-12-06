@@ -79,8 +79,8 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
   const [inRepo, setInRepo] = useState(false);
   const [repo, setRepo] = useState("");
   const [slug, setSlug] = useState("");
-  const { data: settings } = useSettings();
-  const { data: projects } = useProjects();
+  const { data: settings } = useSettings(open);
+  const { data: projects } = useProjects(open);
   const knownRepos = useMemo(
     () => [...new Set((projects ?? []).map((p) => p.repo_path).filter((r): r is string => !!r))],
     [projects],

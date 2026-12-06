@@ -1,5 +1,4 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes } from "react";
-import { Link, type LinkProps } from "react-router";
+import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const variants = {
@@ -15,30 +14,24 @@ const sizes = {
 export type ButtonVariant = keyof typeof variants;
 export type ButtonSize = keyof typeof sizes;
 
-const buttonClass = (variant: ButtonVariant = "quiet", size: ButtonSize = "md", className?: string) =>
-  cn(
-    "inline-flex shrink-0 items-center font-medium transition-[opacity,background-color,transform] active:scale-[.97]",
-    "disabled:pointer-events-none disabled:opacity-50",
-    variants[variant],
-    sizes[size],
-    className,
-  );
-
 export function Button({
-  variant,
-  size,
+  variant = "quiet",
+  size = "md",
   className,
   type = "button",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
-  return <button type={type} className={buttonClass(variant, size, className)} {...props} />;
-}
-
-export function ButtonLink({
-  variant,
-  size,
-  className,
-  ...props
-}: LinkProps & AnchorHTMLAttributes<HTMLAnchorElement> & { variant?: ButtonVariant; size?: ButtonSize }) {
-  return <Link className={buttonClass(variant, size, className)} {...props} />;
+  return (
+    <button
+      type={type}
+      className={cn(
+        "inline-flex shrink-0 items-center font-medium transition-[opacity,background-color,transform] active:scale-[.97]",
+        "disabled:pointer-events-none disabled:opacity-50",
+        variants[variant],
+        sizes[size],
+        className,
+      )}
+      {...props}
+    />
+  );
 }

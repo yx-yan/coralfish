@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { Button } from "./Button";
+import { CloseIcon } from "./icons";
 
 /** Open sheets, newest last: Escape and Tab belong to the top one. */
 const stack: object[] = [];
@@ -14,6 +16,8 @@ export function Sheet({
   open,
   onClose,
   label,
+  title,
+  subtitle,
   children,
   className,
   placement = "center",
@@ -21,6 +25,8 @@ export function Sheet({
   open: boolean;
   onClose: () => void;
   label: string;
+  title?: string;
+  subtitle?: string;
   children: ReactNode;
   className?: string;
   placement?: "center" | "bottom";
@@ -94,7 +100,24 @@ export function Sheet({
           className,
         )}
       >
-        {children}
+        {title !== undefined ? (
+          <div className="relative max-h-[84vh] overflow-y-auto p-5 sm:p-7">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="absolute top-2 right-2"
+              aria-label="Close"
+              onClick={onClose}
+            >
+              <CloseIcon />
+            </Button>
+            {title && <h2 className="font-display text-[24px] leading-tight font-normal">{title}</h2>}
+            {subtitle && <p className="mt-1 text-[13.5px] text-ros-muted">{subtitle}</p>}
+            <div className={title ? "mt-5" : "pt-7"}>{children}</div>
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>,
     document.body,

@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-# The folders every project has (ADR 0009). Projects from before ADR 0009 may also have code/; it is
-# left alone. Code lives in the attached repository and in task worktrees, never here.
 WORKSPACE_DIRS = (
     "context",
     "literature",
@@ -26,22 +25,58 @@ WORKSPACE_DIRS = (
     "documents",
     "decisions",
 )
-# Formal documents (e.g. thesis chapters). Agent writes here always need human approval.
 PROTECTED_DIRS = frozenset({"documents"})
-# Owned by Coralfish itself (ADR 0009): the canvas layout and the project marker. Nothing that goes
-# through the workspace (agents, uploads) may write or delete them. Compared case-insensitively
-# because macOS file systems usually are. `.researchos` stays reserved as the legacy marker name.
-RESERVED_NAMES = frozenset({"canvas.json", ".coralfish", ".researchos"})
+RESERVED_NAMES = frozenset({"canvas.json", ".coralfish"})
 TEXT_SUFFIXES = frozenset(
     {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
 )
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 
 
-class WorkspaceError(Exception):
+class AppError(Exception):
+    """Domain error with an HTTP status code, handled uniformly at the API boundary."""
+
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+class WorkspaceError(AppError):
+    pass
+
+
+def atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def confined_resolve(
+    root: Path,
+    rel: str,
+    *,
+    allow_root: bool = False,
+    err_cls: type[AppError] = WorkspaceError,
+    label: str = "project workspace",
+) -> tuple[Path, list[str]]:
+    if not isinstance(rel, str) or "\x00" in rel or (not allow_root and not rel.strip()):
+        raise err_cls(f"A relative {label} path is required.")
+    p = PurePosixPath(rel.strip().replace("\\", "/"))
+    if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
+        raise err_cls(f"Path is outside the {label}.", 403)
+    parts = [part for part in p.parts if part not in ("", ".")]
+    if not parts and not allow_root:
+        raise err_cls(f"A relative {label} path is required.")
+    cur = root
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise err_cls(f"Symbolic links are not allowed in the {label}.", 403)
+    resolved = cur.resolve()
+    if resolved != root and not resolved.is_relative_to(root):
+        raise err_cls(f"Path is outside the {label}.", 403)
+    return cur, parts
 
 
 @dataclass
@@ -71,22 +106,7 @@ class Workspace:
 
     # -------------------------------------------------------------------------------------------
     def resolve(self, rel: str) -> Path:
-        if not isinstance(rel, str) or not rel.strip() or "\x00" in rel:
-            raise WorkspaceError("A relative workspace path is required.")
-        p = PurePosixPath(rel.strip().replace("\\", "/"))
-        if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
-            raise WorkspaceError("Path is outside the project workspace.", 403)
-        parts = [part for part in p.parts if part not in ("", ".")]
-        if not parts:
-            raise WorkspaceError("A relative workspace path is required.")
-        cur = self.root
-        for part in parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise WorkspaceError("Symbolic links are not allowed in the workspace.", 403)
-        resolved = cur.resolve()
-        if resolved != self.root and not resolved.is_relative_to(self.root):
-            raise WorkspaceError("Path is outside the project workspace.", 403)
+        cur, _ = confined_resolve(self.root, rel, err_cls=WorkspaceError, label="project workspace")
         return cur
 
     def rel(self, path: Path) -> str:
@@ -108,7 +128,7 @@ class Workspace:
             dirnames[:] = sorted(n for n in dirnames if not (d / n).is_symlink() and not n.startswith("."))
             for n in dirnames:
                 st = (d / n).stat()
-                out.append(FileEntry(self.rel(d / n), "dir", 0, _mtime(st.st_mtime)))
+                out.append(FileEntry(self.rel(d / n), "dir", 0, _mtime(st.st_mtime)))  # noqa: PERF401
             for n in sorted(filenames):
                 f = d / n
                 if f.is_symlink() or n.startswith("."):

@@ -63,6 +63,10 @@ def build(ctx: AppContext, s: Session, wf: Workflow) -> str:
         s.scalars(select(Task).where(Task.workflow_id == wf.id, Task.revision == wf.revision).order_by(Task.created_at))
     )
     keys = {t.id: t.key for t in tasks}
+    jobs_by_task: dict[str | None, list[Job]] = {}
+    if tasks:
+        for j in s.scalars(select(Job).where(Job.task_id.in_([t.id for t in tasks])).order_by(Job.created_at)):
+            jobs_by_task.setdefault(j.task_id, []).append(j)
     messages = list(s.scalars(select(Message).where(Message.workflow_id == wf.id).order_by(Message.created_at)))
     calls = list(s.scalars(select(ModelCall).where(ModelCall.workflow_id == wf.id).order_by(ModelCall.created_at)))
     simulated = bool(calls) and all(c.simulated for c in calls)
@@ -175,7 +179,7 @@ def build(ctx: AppContext, s: Session, wf: Workflow) -> str:
             add("")
             add("\n".join(f"- {q}" for q in data["open_questions"]))
         _code(add, t, data.get("code") or {})
-        _runs(add, s, t)
+        _runs(add, jobs_by_task.get(t.id, ()))
 
     # ---- review, decision, report ----------------------------------------------------------------
     reviews = [m for m in messages if m.kind == "review" and m.status == "complete"]
@@ -302,8 +306,7 @@ def _code(add: Any, t: Task, code: dict[str, Any]) -> None:
             add(_fence(x["log_tail"][-LOG_CHARS:], "text"))
 
 
-def _runs(add: Any, s: Session, t: Task) -> None:
-    jobs = list(s.scalars(select(Job).where(Job.task_id == t.id).order_by(Job.created_at)))
+def _runs(add: Any, jobs: Any) -> None:
     if not jobs:
         return
     add("")
