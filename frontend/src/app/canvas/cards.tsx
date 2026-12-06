@@ -193,7 +193,10 @@ function ApprovalBody({
       >
         {s(v.title)}
       </ApprovalDetails>
-      <div className="mt-1 line-clamp-2 text-[12.5px] text-ros-muted">{s(v.action)}</div>
+      {/* One line: a two-line title plus two lines here overflowed the card into the decision bar. */}
+      <div className="mt-1 truncate text-[12.5px] text-ros-muted" title={plain(s(v.action))}>
+        {plain(s(v.action))}
+      </div>
       <DecisionBar
         pending={pending}
         busy={decide.isPending}

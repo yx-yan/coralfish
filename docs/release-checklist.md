@@ -28,7 +28,7 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 
 ## Release
 
-- [ ] Confirm CI is green on `main`.
+- [x] Confirm CI is green on `main` (2026-12-06).
 - [x] Verify at least one live provider with a real key (DeepSeek, 2026-12-04).
-- [ ] Tag `v0.1.0` and publish a GitHub release from `docs/releases/v0.1.0.md`.
+- [x] Tag `v0.1.0` and publish a GitHub release from `docs/releases/v0.1.0.md` (2026-12-06).
 - [x] **(owner)** If this is a numbered showcase project, add it to the projects ledger and site (No. 010).

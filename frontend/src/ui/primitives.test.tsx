@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentLook } from "@/lib/agentLook";
 import { AgentMark } from "./AgentMark";
 import { Peek } from "./Peek";
+import { Popover } from "./Popover";
 import { Sheet } from "./Sheet";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -164,5 +165,56 @@ describe("Sheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     fireEvent.click(screen.getByTestId("sheet-scrim"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Popover", () => {
+  it("closes on Escape after focus fell to the body, and returns focus to its button", () => {
+    render(
+      <Popover trigger="Model" label="Model for Scout">
+        <button type="button">Use</button>
+      </Popover>,
+    );
+    const trigger = screen.getByRole("button", { name: "Model for Scout" });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Model for Scout" })).toBeTruthy();
+    (document.activeElement as HTMLElement | null)?.blur(); // a clicked control re-rendered
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Model for Scout" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("leaves Escape alone while another control has focus", () => {
+    render(
+      <>
+        <Popover trigger="Model" label="Model for Scout">
+          <span>panel</span>
+        </Popover>
+        <input aria-label="elsewhere" />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Model for Scout" }));
+    const other = screen.getByLabelText("elsewhere");
+    other.focus();
+    fireEvent.keyDown(other, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Model for Scout" })).toBeTruthy();
+  });
+
+  it("inside a sheet, Escape closes the popover first, then the sheet", () => {
+    const onClose = vi.fn();
+    render(
+      <Sheet open onClose={onClose} label="Agent" title="Agent">
+        <Popover trigger="Model" label="Model for Scout">
+          <button type="button">Use</button>
+        </Popover>
+      </Sheet>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Model for Scout" }));
+    screen.getByRole("button", { name: "Use" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Model for Scout" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
   });
 });
