@@ -4,6 +4,7 @@ import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, CanvasCard, CardView, ProposedAgent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
+import { ApprovalDetails } from "../approvals/ApprovalDetails";
 import { useDecide } from "../useDecide";
 import { WorkflowControls } from "../WorkflowControls";
 import { workflowPhrase } from "../workflowPhrase";
@@ -157,7 +158,13 @@ function ApprovalBody({
   return (
     <div className="flex h-full flex-col">
       <Author agent={agent} />
-      <div className="mt-2 line-clamp-2 font-display text-[18px] leading-snug break-words">{s(v.title)}</div>
+      <ApprovalDetails
+        pid={pid}
+        id={s(v.id)}
+        className="mt-2 line-clamp-2 text-left font-display text-[18px] leading-snug break-words underline-offset-4 hover:underline"
+      >
+        {s(v.title)}
+      </ApprovalDetails>
       <div className="mt-1 line-clamp-2 text-[12.5px] text-ros-muted">{s(v.action)}</div>
       <div className="mt-auto flex items-center gap-2 pt-3" data-nodrag>
         {pending ? (

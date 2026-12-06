@@ -5,6 +5,7 @@ import { api, p } from "@/lib/api";
 import type { WorkStep } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/Button";
+import { ApprovalDetails } from "../approvals/ApprovalDetails";
 import { useDecide } from "../useDecide";
 
 function Diff({ pid, taskId }: { pid: string; taskId: string }) {
@@ -58,6 +59,13 @@ function Decide({ pid, id }: { pid: string; id: string }) {
       >
         Reject
       </Button>
+      <ApprovalDetails
+        pid={pid}
+        id={id}
+        className="min-h-9 px-2 text-[13px] text-ros-muted hover:text-ros-ink"
+      >
+        Details
+      </ApprovalDetails>
     </div>
   );
 }

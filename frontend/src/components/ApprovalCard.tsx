@@ -40,7 +40,11 @@ export function ApprovalCard({
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject" | "request_changes") =>
       api.post<Approval>(p(pid, `/approvals/${a.id}/decision`), { decision, note }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["approvals", pid] }),
+    // The same records as the v2 decision buttons (`useDecide`): the canvas and logs show approvals too.
+    onSuccess: () => {
+      for (const k of ["approvals", "canvas", "worklog", "agent-status", "agents"])
+        qc.invalidateQueries({ queryKey: [k, pid] });
+    },
   });
   const pending = a.status === "pending";
 

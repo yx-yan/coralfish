@@ -1,21 +1,33 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+const openPermissions = async (page: Page) => {
+  await page.getByRole("button", { name: "Project settings" }).click();
+  const sheet = page.getByRole("dialog", { name: "Project settings" });
+  await sheet
+    .getByRole("navigation", { name: "Settings sections" })
+    .getByRole("button", { name: "Permissions" })
+    .click();
+  return sheet;
+};
 
 test("the human sets the permission ceiling; network stays locked off", async ({ page, request }) => {
   const [project] = await (await request.get("/api/projects")).json();
   const pid = project.id as string;
   try {
-    await page.goto(`/p/${pid}/settings`);
-    await expect(page.getByLabel("network level")).toBeDisabled();
-    await expect(page.getByLabel("experiment.run level")).toBeEnabled(); // usable since ADR 0008 step 4
-    await expect(page.getByLabel("repo.write level")).toBeEnabled();
-    await page.getByLabel("repo.read level").selectOption("ask");
-    await page.getByLabel("repo.read scope").fill("src/**\nreports/**");
-    await page.getByRole("button", { name: "Save permissions" }).click();
+    await page.goto(`/next/p/${pid}`);
+    let sheet = await openPermissions(page);
+    await expect(sheet.getByLabel("network level")).toBeDisabled();
+    await expect(sheet.getByLabel("experiment.run level")).toBeEnabled(); // usable since ADR 0008 step 4
+    await expect(sheet.getByLabel("repo.write level")).toBeEnabled();
+    await sheet.getByLabel("repo.read level").selectOption("ask");
+    await sheet.getByLabel("repo.read scope").fill("src/**\nreports/**");
+    await sheet.getByRole("button", { name: "Save permissions" }).click();
     await expect
       .poll(async () => (await (await request.get(`/api/projects/${pid}`)).json()).permissions["repo.read"])
       .toEqual({ level: "ask", scope: ["src/**", "reports/**"] });
     await page.reload();
-    await expect(page.getByLabel("repo.read level")).toHaveValue("ask");
+    sheet = await openPermissions(page);
+    await expect(sheet.getByLabel("repo.read level")).toHaveValue("ask");
   } finally {
     await request.patch(`/api/projects/${pid}`, {
       data: { permissions: { "repo.read": { level: "delegate", scope: ["**"] } } },

@@ -1,3 +1,4 @@
+import { useProjectAttention } from "@/app/useProjectAttention";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
@@ -8,6 +9,10 @@ import { FilesSheet } from "./files/FilesSheet";
 import { ProjectSettingsSheet } from "./settings/ProjectSettingsSheet";
 import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
 import { Canvas } from "./canvas/Canvas";
+import { CardList } from "./canvas/CardList";
+import { MobileStrip } from "./studio/MobileStrip";
+import { useWide } from "@/lib/useWide";
+import { Sheet } from "@/ui/Sheet";
 import { AgentSidebar } from "./studio/AgentSidebar";
 import { Drawer } from "./studio/Drawer";
 
@@ -16,6 +21,7 @@ import { Drawer } from "./studio/Drawer";
 export function StudioShell() {
   const pid = useParams().pid ?? "";
   useProjectEvents(pid);
+  useProjectAttention(pid);
   const { data: projects } = useProjects();
   const project = projects?.find((p) => p.id === pid);
   const { data: allAgents } = useAgents(pid);
@@ -31,10 +37,82 @@ export function StudioShell() {
   const [file, setFile] = useState<string | null | undefined>(undefined);
   const [codeOpen, setCodeOpen] = useState(false);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
+  const wide = useWide();
+  // Phones: the drawer is a bottom sheet, opened from the bar at the bottom or an agent's mark.
+  const [talk, setTalk] = useState(false);
   const showWaiting = () => {
     const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
     if (ref) setJumpTo({ ref, at: Date.now() });
+    setTalk(false);
   };
+  const openThread = (t: string) => {
+    setPicked(t);
+    setTalk(true);
+  };
+  const needs = (status ?? []).filter((s) => s.status === "needs").length;
+  const sheets = (
+    <>
+      <AgentSheet
+        pid={pid}
+        open={sheet !== null}
+        // The latest copy, so a model switched in the drawer shows in an open sheet.
+        agent={sheet?.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
+        onClose={() => setSheet(null)}
+      />
+      <ProjectSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <FilesSheet path={file} onClose={() => setFile(undefined)} />
+      <CodeSheet open={codeOpen} onClose={() => setCodeOpen(false)} />
+    </>
+  );
+
+  if (!wide)
+    return (
+      <div className="flex h-dvh flex-col">
+        <MobileStrip
+          projectName={project?.name ?? ""}
+          agents={agents}
+          status={status}
+          onThread={openThread}
+          onNewAgent={() => setSheet({ agent: null })}
+          onFiles={() => setFile(null)}
+          onCode={() => setCodeOpen(true)}
+          onSettings={() => setSettingsOpen(true)}
+        />
+        <CardList
+          pid={pid}
+          agents={agents}
+          jumpTo={jumpTo}
+          onAsk={openThread}
+          onOpenFile={setFile}
+          onOpenRuns={() => setCodeOpen(true)}
+        />
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 flex justify-center p-4">
+          <button
+            type="button"
+            onClick={() => openThread("team")}
+            className="pointer-events-auto flex min-h-12 w-full max-w-md items-center gap-2 rounded-full border border-ros-line bg-ros-card px-5 text-left text-ros-muted shadow-ros"
+          >
+            <span className="flex-1 truncate">Message the team</span>
+            {needs > 0 && <span className="text-[13px] font-medium text-ros-ink">{needs} waiting</span>}
+          </button>
+        </div>
+        <Sheet open={talk} onClose={() => setTalk(false)} label="Conversation" placement="bottom">
+          <Drawer
+            pid={pid}
+            mode={project?.mode}
+            thread={thread}
+            onThread={setPicked}
+            agents={agents}
+            status={status}
+            messages={messages}
+            onShowWaiting={showWaiting}
+            onClose={() => setTalk(false)}
+          />
+        </Sheet>
+        {sheets}
+      </div>
+    );
+
   return (
     <div className="flex h-full min-h-[600px]">
       <AgentSidebar
@@ -70,16 +148,7 @@ export function StudioShell() {
         messages={messages}
         onShowWaiting={showWaiting}
       />
-      <AgentSheet
-        pid={pid}
-        open={sheet !== null}
-        // The latest copy, so a model switched in the drawer shows in an open sheet.
-        agent={sheet?.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
-        onClose={() => setSheet(null)}
-      />
-      <ProjectSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <FilesSheet path={file} onClose={() => setFile(undefined)} />
-      <CodeSheet open={codeOpen} onClose={() => setCodeOpen(false)} />
+      {sheets}
     </div>
   );
 }

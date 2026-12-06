@@ -2,23 +2,28 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
+/** Open sheets, newest last: Escape and Tab belong to the top one. */
+const stack: object[] = [];
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /** A modal panel over a scrim: Escape and the scrim close it, Tab stays inside, focus returns to
- * where it was when the sheet closes. */
+ * where it was when the sheet closes. `bottom`: slides up from the bottom edge (phones). */
 export function Sheet({
   open,
   onClose,
   label,
   children,
   className,
+  placement = "center",
 }: {
   open: boolean;
   onClose: () => void;
   label: string;
   children: ReactNode;
   className?: string;
+  placement?: "center" | "bottom";
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -30,35 +35,47 @@ export function Sheet({
     if (!open) return;
     const before = document.activeElement as HTMLElement | null;
     const el = panel.current;
+    const token = {};
+    stack.push(token);
     (el?.querySelector<HTMLElement>(FOCUSABLE) ?? el)?.focus();
+    // On the document, not the panel: a button that disappears after a click (Approve) drops focus to
+    // the body, and Escape must still close the sheet. Only the top sheet reacts.
     const onKey = (e: KeyboardEvent) => {
+      if (stack.at(-1) !== token || !el) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         close.current();
-      } else if (e.key === "Tab" && el) {
+      } else if (e.key === "Tab") {
         const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE));
         if (!items.length) return e.preventDefault();
         const first = items[0];
         const last = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        const inside = el.contains(document.activeElement);
+        if (!inside || (e.shiftKey && document.activeElement === first)) {
           e.preventDefault();
-          last.focus();
+          (e.shiftKey ? last : first).focus();
         } else if (!e.shiftKey && document.activeElement === last) {
           e.preventDefault();
           first.focus();
         }
       }
     };
-    el?.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
     return () => {
-      el?.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
+      stack.splice(stack.indexOf(token), 1);
       before?.focus?.();
     };
   }, [open]);
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-4 py-[8vh]">
+    <div
+      className={cn(
+        "fixed inset-0 z-50 flex justify-center",
+        placement === "bottom" ? "items-end" : "items-start overflow-y-auto px-4 py-[8vh]",
+      )}
+    >
       <div
         className="absolute inset-0 bg-ros-scrim"
         data-testid="sheet-scrim"
@@ -72,7 +89,8 @@ export function Sheet({
         aria-label={label}
         tabIndex={-1}
         className={cn(
-          "ros-in relative w-full max-w-3xl rounded-[26px] bg-ros-card font-ui text-ros-ink shadow-ros outline-none",
+          "ros-in relative w-full max-w-3xl bg-ros-card font-ui text-ros-ink shadow-ros outline-none",
+          placement === "bottom" ? "rounded-t-[26px]" : "rounded-[26px]",
           className,
         )}
       >
