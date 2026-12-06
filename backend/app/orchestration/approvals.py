@@ -167,7 +167,7 @@ class ApprovalsMixin:
             + f"\n\n## Risk ({a.risk_level})\n\n{a.risk}\n\n## Human note\n\n{note or '(none)'}\n"
         )
         try:
-            ws.write_text(f"decisions/{stamp}-{a.id}.md", record)
+            ws.write_record("decisions", f"{stamp}-{a.id}.md", record)
             self.ctx.emit(s, a.project_id, "files.updated", {})
         except WorkspaceError:
             log.warning("could not write decision record for %s", a.id)

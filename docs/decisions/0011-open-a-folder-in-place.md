@@ -26,6 +26,9 @@ agents work on those files directly.
 - Coralfish writes only `.coralfish/`: `project.json` (id, placement), `canvas.json` (the canvas;
   a `canvas.json` at the folder root stays the owner's file) and a `.gitignore` containing `*`, so
   `git status` stays clean. No README and no fixed subfolders.
+- Platform records (final reports and decision records) go to `.coralfish/reports/` and
+  `.coralfish/decisions/` (`Workspace.write_record`), not into the owner's files. The app still
+  shows them; agents cannot write there.
 - If the folder is a git repository, it is also the project's attached repository (read tools and
   the planning listing). It cannot be detached or swapped.
 
@@ -73,3 +76,13 @@ Coralfish never runs git in the owner's folder: nothing is committed, staged or 
   so uncommitted changes in the folder are not part of them. A folder without git has no
   experiments.
 - Tests: `backend/tests/test_in_place.py`, `frontend/e2e/projects.spec.ts`.
+
+## Verification
+
+Real run on 2026-12-06 with Claude Code 2.1.335 (claude.ai subscription; manager on sonnet, engineer
+on haiku): a temporary git folder with a wrong divisor in `src/calc.py` was opened in place. The
+workflow completed in 5 calls (41 s, all billed to the subscription). The manager requested
+`repo.write` for `src/calc.py`, which the delegated ceiling granted; the fix was written into the
+folder with no conflicts or rejected changes; `HEAD` and the branches were unchanged; `git status`
+showed only ` M src/calc.py`; `.env` was not copied to the agent. That run wrote `reports/` and
+`decisions/` into the folder, which led to moving them under `.coralfish/`.

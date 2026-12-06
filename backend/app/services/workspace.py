@@ -32,6 +32,8 @@ WORKSPACE_DIRS = (
 PROTECTED_DIRS = frozenset({"documents"})
 RESERVED_NAMES = frozenset({"canvas.json", ".coralfish"})
 IN_PLACE_RESERVED = frozenset({".coralfish"})
+RECORD_DIRS = ("reports", "decisions")
+IN_PLACE_RECORDS = ".coralfish"
 # Folders a listing of an in-place workspace skips: installed dependencies and caches.
 SKIP_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages"})
 MAX_LIST_ENTRIES = 5_000
@@ -136,6 +138,17 @@ class Workspace:
             raise WorkspaceError(f"'{rel}' is managed by Coralfish and cannot be changed here.", 403)
         if any(part.lower() == ".git" for part in rel.split("/")):
             raise WorkspaceError(f"'{rel}' is inside a .git folder and cannot be changed.", 403)
+
+    def write_record(self, kind: str, name: str, content: str) -> str:
+        """Write a platform record (a report or a decision). An in-place project keeps them in
+        `.coralfish/<kind>/`, which git ignores, so the owner's folder only holds their own work."""
+        if kind not in RECORD_DIRS:
+            raise WorkspaceError(f"Unknown record folder '{kind}'.")
+        if not self.in_place:
+            return self.write_text(f"{kind}/{name}", content, overwrite=True)
+        rel = f"{IN_PLACE_RECORDS}/{kind}/{sanitize_filename(name)}"
+        atomic_write(self.resolve(rel), content)
+        return rel
 
     # -------------------------------------------------------------------------------------------
     def list(self) -> list[FileEntry]:

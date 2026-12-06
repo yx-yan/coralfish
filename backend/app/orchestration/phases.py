@@ -1299,7 +1299,7 @@ class PhasesMixin:
             wf = s.get(Workflow, wf_id)
             ws = self.ctx.workspace(project_id)
             visible += self._code_section(s, wf)
-            path = ws.write_text(f"reports/report-{wf_id}-r{wf.revision}.md", visible, overwrite=True)
+            path = ws.write_record("reports", f"report-{wf_id}-r{wf.revision}.md", visible)
             wf.report_path = path
             wf.status = "completed"
             wf.phase = "done"

@@ -220,3 +220,40 @@ async def test_a_coding_task_edits_the_folder_in_place(tmp_path, repo_dir, monke
         assert branch["in_place"] and branch["applied"] == ["src/pkg/model.py"]
         diff = await h.get(f"/api/projects/{pid}/tasks/{branch['task_id']}/diff")
         assert "+    return x" in diff["diff"]
+
+
+# ---- platform records stay out of the owner's files -----------------------------------------------
+def test_records_go_under_coralfish_in_place(tmp_path: Path, plain_dir: Path):
+    own = Workspace(tmp_path / "own")
+    own.ensure()
+    assert own.write_record("reports", "r.md", "x") == "reports/r.md"
+    ws = Workspace(plain_dir, in_place=True)
+    assert ws.write_record("reports", "r.md", "x") == ".coralfish/reports/r.md"
+    assert ws.write_record("decisions", "d.md", "y") == ".coralfish/decisions/d.md"
+    assert ws.read_text(".coralfish/reports/r.md")[0] == "x"
+    with pytest.raises(WorkspaceError):
+        ws.write_record("../x", "r.md", "x")
+    with pytest.raises(WorkspaceError):  # agents still cannot write there
+        ws.write_text(".coralfish/reports/r.md", "forged", overwrite=True)
+
+
+async def test_a_workflow_in_place_keeps_reports_and_decisions_in_coralfish(h: Harness, plain_dir: Path):
+    from conftest import pending, start_goal
+
+    pid = (await open_folder(h, plain_dir))["id"]
+    wid = await start_goal(h, pid)
+    for _ in range(5):
+        gates = await pending(h, pid)
+        if not gates:
+            break
+        for g in gates:
+            await h.post(f"/api/projects/{pid}/approvals/{g['id']}/decision", {"decision": "approve"}, 200)
+        await h.idle()
+    wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
+    assert wf["status"] == "completed", wf
+    assert wf["report_path"].startswith(".coralfish/reports/")
+    assert any((plain_dir / ".coralfish" / "decisions").iterdir())
+    assert not (plain_dir / "reports").exists() and not (plain_dir / "decisions").exists()
+    files = {f["path"] for f in await h.get(f"/api/projects/{pid}/files")}
+    content = await h.get(f"/api/projects/{pid}/files/content?path={wf['report_path']}")
+    assert content and not any(f.startswith(".coralfish") for f in files)
