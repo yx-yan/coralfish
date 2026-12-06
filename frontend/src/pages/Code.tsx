@@ -157,18 +157,21 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
   );
 }
 
-export function CodePage() {
+/** `embedded`: inside the studio's Code & runs sheet, without the page header. */
+export function CodePage({ embedded = false }: { embedded?: boolean }) {
   const pid = usePid();
   const project = useProject();
   const { data: branches } = useBranches(pid);
   const { data: jobs } = useJobs(pid);
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      <PageHeader
-        title="Code & runs"
-        description="Branches written by coding agents, and every test or experiment run. Coralfish never merges: you do, with git."
-      />
-      <div className="space-y-6 p-4 sm:p-6">
+    <div className={embedded ? "" : "flex h-full flex-col overflow-y-auto"}>
+      {!embedded && (
+        <PageHeader
+          title="Code & runs"
+          description="Branches written by coding agents, and every test or experiment run. Coralfish never merges: you do, with git."
+        />
+      )}
+      <div className={embedded ? "space-y-6" : "space-y-6 p-4 sm:p-6"}>
         <Section title="Branches">
           <div className="space-y-3 p-4">
             {!project?.repo_path && <p className="text-sm text-zinc-500">No repository is attached.</p>}
