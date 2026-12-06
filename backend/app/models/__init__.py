@@ -85,6 +85,9 @@ class Agent(Timestamped, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(20), default="idle")
+    # Set when the human removes an agent that has history: it is kept (and disabled) for the record,
+    # hidden from the team. An agent without history is deleted instead.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Workflow(Timestamped, Base):

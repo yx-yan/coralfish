@@ -212,6 +212,16 @@ written with a preview, writes waiting for approval with the decision, refusals)
 tests run on its branches, its jobs, other approvals, and its live and upcoming tasks. Timed steps come
 in order; tasks still to do come last.
 
+**Removing agents.** `DELETE /projects/{pid}/agents/{aid}` archives an agent that has history (messages
+by it or in its thread, tasks, approvals, Manual requests, jobs or model calls): `archived_at` is set and
+it is disabled, so it leaves the team, the roster and the status list but its records stay readable.
+An agent without history is deleted. Removal is refused (409) while the agent works, has a decision or
+Manual prompt waiting, holds unfinished tasks in an active workflow, or is the last enabled manager.
+`POST .../restore` brings an archived agent back; archived agents are edited only after a restore.
+Positions are never reused, so every agent keeps its mark. `config/cli_models.json` lists the models
+offered per CLI (exposed as `cli_models` in `/settings`); the human may still type any id that passes the
+format check, while Manager proposals (ADR 0010) will be held to the list (`agents.model_allowed`).
+
 **Canvas.** `services/canvas.py` keeps `canvas.json` (layout only: boards, cards with a `ref`, edges,
 and `hidden` refs the human removed). After every transaction that changes workflows, tasks,
 approvals, jobs or files, `AppContext.sync_canvas` adds cards for work that has none: each workflow's

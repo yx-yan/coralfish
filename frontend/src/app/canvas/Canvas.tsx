@@ -301,7 +301,7 @@ export function Canvas({
                 width: c.w,
                 height: c.h,
                 animationDelay: `${Math.min(i, 12) * 0.03}s`,
-                color: pending ? toneColor(agentLook(author?.position ?? 3).tone) : undefined,
+                color: pending ? toneColor(agentLook(author?.position ?? 3, author?.color).tone) : undefined,
               }}
             >
               <div className="h-full overflow-hidden text-ros-ink">
@@ -327,7 +327,7 @@ export function Canvas({
           );
         })}
         {cursors.map(({ a, card }) => {
-          const tone = agentLook(a.position).tone;
+          const tone = agentLook(a.position, a.color).tone;
           return (
             <div
               key={a.id}

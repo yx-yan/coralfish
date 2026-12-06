@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { engineLabel } from "@/components/agent";
 import { useProjectEvents } from "@/lib/events";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import { useAgentStatus, useAgents, useMessages, useProjects, useWorklog } from "@/lib/queries";
 import type { WorkStep } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
+import { Button } from "@/ui/Button";
+import { PencilIcon } from "@/ui/icons";
+import { AgentSheet } from "../agents/AgentSheet";
+import { ModelSwitcher } from "../agents/ModelSwitcher";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 import { Drawer } from "../studio/Drawer";
 import { StepDetail } from "./StepDetail";
@@ -37,10 +40,11 @@ export function AgentFocus() {
   const [wid, setWid] = useState<string | null>(null);
   const { data: log } = useWorklog(pid, aid, wid);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState(false);
   if (!agent)
     return <div className="p-10 text-ros-muted">{allAgents ? "This agent is not in the project." : ""}</div>;
 
-  const look = agentLook(agent.position);
+  const look = agentLook(agent.position, agent.color);
   const color = toneColor(look.tone);
   const mine = status?.find((s) => s.id === aid);
   const steps = log?.steps ?? [];
@@ -72,7 +76,12 @@ export function AgentFocus() {
                 a.id === aid && "bg-ros-hover",
               )}
             >
-              <AgentMark {...agentLook(a.position)} size={26} label={a.name} status={st?.status ?? "idle"} />
+              <AgentMark
+                {...agentLook(a.position, a.color)}
+                size={26}
+                label={a.name}
+                status={st?.status ?? "idle"}
+              />
             </Link>
           );
         })}
@@ -87,9 +96,26 @@ export function AgentFocus() {
               <h1 className="font-display text-[32px] leading-tight font-medium tracking-tight">
                 {agent.name}
               </h1>
-              <div className="mt-1 text-ros-muted">{engineLabel(agent, project?.mode)}</div>
+              <ModelSwitcher pid={pid} agent={agent} mode={project?.mode} className="mt-1 text-ros-muted" />
             </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="ml-auto"
+              aria-label={`Edit ${agent.name}`}
+              onClick={() => setEditing(true)}
+            >
+              <PencilIcon />
+            </Button>
           </header>
+          <AgentSheet
+            pid={pid}
+            agent={agent}
+            open={editing}
+            onClose={() => {
+              setEditing(false);
+            }}
+          />
 
           {log?.workflow && (
             <div className="ros-in mt-7 [animation-delay:.06s]">

@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { engineLabel } from "@/components/agent";
+import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { Markdown } from "@/components/Markdown";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
@@ -54,7 +54,7 @@ function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
         {m.content}
       </div>
     );
-  const look = agentLook(agent?.position ?? 0);
+  const look = agentLook(agent?.position ?? 0, agent?.color);
   const typing = m.status === "streaming" && !m.content;
   return (
     <div data-testid="drawer-message" data-author={agent?.handle ?? "agent"} title={clock(m.created_at)}>
@@ -110,9 +110,15 @@ export function Drawer({
   const [goal, setGoal] = useState(false);
   // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
   // it comes back only if sending failed.
+  const qc = useQueryClient();
   const send = useMutation({
     mutationFn: (body: { content: string; mode: "goal" | "chat" }) =>
       api.post(p(pid, "/messages"), { ...body, thread }),
+    // Events are only notifications: one sent before the stream is open is missed, so refetch.
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["messages", pid] });
+      qc.invalidateQueries({ queryKey: ["agent-status", pid] });
+    },
     onError: (_e, body) => setText((t) => t || body.content),
   });
   const submit = (e?: FormEvent) => {
@@ -150,10 +156,17 @@ export function Drawer({
             <Button variant="ghost" size="icon" aria-label="Back to team" onClick={() => onThread("team")}>
               ←
             </Button>
-            <AgentMark {...agentLook(current.position)} size={22} />
+            <AgentMark {...agentLook(current.position, current.color)} size={22} />
             <div className="min-w-0">
               <div className="truncate font-medium">{current.name}</div>
-              <div className="truncate text-xs text-ros-muted">{engineLabel(current, mode)}</div>
+              <ModelSwitcher
+                pid={pid}
+                agent={current}
+                mode={mode}
+                className="text-xs text-ros-muted"
+                // The drawer sits at the right edge: start the panel at the drawer's left padding.
+                panelClassName="-left-[86px] w-[320px]"
+              />
             </div>
             {openWork && (
               <Link

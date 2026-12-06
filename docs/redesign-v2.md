@@ -1,6 +1,6 @@
 # ResearchOS v2 redesign: plan and handoff
 
-- Status: **Steps 0-7 and rename R1-R3 done. Next: step 8 (Agent management).**
+- Status: **Steps 0-8 and rename R1-R3 done. Next: step 9 (Manager self-staffing).**
   See the progress table at the end.
 - Date: 2026-12-06
 - Owner decisions were made in a design session with Claude Code on 2026-12-06.
@@ -457,6 +457,6 @@ depend on keep working through a fallback, so nothing the owner already has brea
 | R1 | done | #39 | rename in the repository (section 11): env vars, DB rename, `.coralfish/` marker, `coralfish/` branches, `coralfish.notify` storage key, `Coralfish.app` + `AppIcon.icns`, favicon, packages, docs and fallback tests |
 | R2 | done | | GitHub renamed to `yx-yan/coralfish` (description + topics updated), remote and local folder renamed to `coralfish`, `setup.sh` re-run, `Coralfish.app` installed, real DB auto-renamed to `data/coralfish.db` with all 6 projects intact |
 | R3 | done | yanx-website#29 | `PROJECTS.md`, `CLAUDE.md`, and `yanx-website` PR #29 for project 010 |
-| 8 | not started | | after the rename |
+| 8 | done | #40 | `DELETE /agents/{aid}` archives an agent with history (else deletes), refused while it works, waits for the human, holds unfinished tasks or is the last manager; `POST .../restore`; `archived_at` (migration 0005); positions never reused. `config/cli_models.json` allowlist (from `claude --help`, `codex debug models`, `agy models`, 2026-12-06) in `/settings`, `model_allowed()` for step 9. Agent sheet (name, role, runs on with ready dots, model chips + free id, colour stored as `tone-N`, what it does, Instructions with handle and system prompt, Archive, Restore under New agent); `ModelSwitcher` in the drawer header and Agent focus; "+ New agent" and an edit button per sidebar row; a grey dot when the CLI cannot run in Subscription mode (the engine still falls back to Manual Chat, as before). Tools and paid-API settings stay in the classic Agents page until step 10. |
 | 9 | not started | | |
 | 10 | not started | | |

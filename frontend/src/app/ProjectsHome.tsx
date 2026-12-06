@@ -40,7 +40,7 @@ function ProjectCard({ p, o, index }: { p: Project; o: ProjectOverview | undefin
             .map((a) => (
               <AgentMark
                 key={a.id}
-                {...agentLook(a.position)}
+                {...agentLook(a.position, a.color)}
                 size={22}
                 label={a.name}
                 status={

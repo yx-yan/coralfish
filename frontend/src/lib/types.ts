@@ -102,6 +102,8 @@ export type Agent = {
   enabled: boolean;
   position: number;
   status: "idle" | "working";
+  /** Set when archived: kept for history, hidden from the team. */
+  archived_at: string | null;
 };
 
 export type WorkflowStatus =
@@ -423,6 +425,8 @@ export type AppSettings = {
   allow_paid_api: boolean;
   deployment: "personal" | "shared";
   cli_choices: CliId[];
+  /** Models offered per CLI (config/cli_models.json); any other id that passes the format check works too. */
+  cli_models: Record<CliId, { id: string; label: string }[]>;
   providers: ProviderStatus[];
   tools: { name: string; description: string; risk: string }[];
   capabilities: Capability[];
@@ -441,6 +445,7 @@ export type ProjectOverview = {
   id: string;
   needs_you: number;
   needs_agent_position: number | null;
+  needs_agent_color: string | null;
   workflow: { status: WorkflowStatus; at: string; has_report: boolean } | null;
   /** Root-board cards of canvas.json: layout only. */
   canvas: { x: number; y: number; w: number; h: number; kind: string }[];

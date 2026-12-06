@@ -14,6 +14,7 @@ const ov = (o: Partial<ProjectOverview>): ProjectOverview => ({
   id: "prj_1",
   needs_you: 0,
   needs_agent_position: null,
+  needs_agent_color: null,
   workflow: null,
   canvas: [],
   ...o,

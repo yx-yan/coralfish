@@ -8,9 +8,42 @@ really hand work to each other; an agent whose CLI is not enabled gets a Manual 
 
 from __future__ import annotations
 
+import json
+from functools import cache
+from pathlib import Path
 from typing import Any
 
+from app.config import REPO_ROOT
+
 CLI_CHOICES = ("claude_code", "codex_cli", "antigravity_cli", "gemini_cli", "manual")
+CLI_MODELS_FILE = REPO_ROOT / "config" / "cli_models.json"
+
+
+@cache
+def cli_models(path: Path = CLI_MODELS_FILE) -> dict[str, list[dict[str, str]]]:
+    """The model allowlist per CLI (`config/cli_models.json`): the choices the Agent sheet offers and
+    the only models a Manager proposal may use (ADR 0010). A missing or malformed file means no
+    allowlisted models, never an error."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("clis", {})
+    except (OSError, ValueError, AttributeError):
+        raw = {}
+    out: dict[str, list[dict[str, str]]] = {}
+    for cli in CLI_CHOICES:
+        items = raw.get(cli) if isinstance(raw, dict) else None
+        out[cli] = [
+            {"id": str(m["id"]), "label": str(m.get("label") or m["id"])}
+            for m in (items if isinstance(items, list) else [])
+            if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]
+        ]
+    return out
+
+
+def model_allowed(cli: str, model: str | None) -> bool:
+    """True for the CLI's own default (no model) or a model on the CLI's allowlist."""
+    return model is None or any(m["id"] == model for m in cli_models().get(cli, []))
+
+
 # For agents created before the `cli` column existed.
 DEFAULT_CLI_BY_ROLE = {"manager": "claude_code", "researcher": "antigravity_cli", "reviewer": "codex_cli"}
 
