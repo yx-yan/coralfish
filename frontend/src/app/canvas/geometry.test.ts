@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CanvasDoc } from "@/lib/types";
-import { boardAt, boardPath, edgePath, fit, rebase, withoutCard, zoomAt } from "./geometry";
+import { boardAt, boardPath, edgePath, fit, rebase, saveWithReplay, withoutCard, zoomAt } from "./geometry";
 
 const card = (x: number, y: number, w = 100, h = 50, extra = {}) => ({
   kind: "task" as const,
@@ -103,5 +103,64 @@ describe("rebase", () => {
     const out = rebase(base, mine, latest);
     expect(out.cards.a.x).toBe(5);
     expect(out.cards.b.w).toBe(300);
+  });
+});
+
+describe("saveWithReplay", () => {
+  const STALE = new Error("stale");
+  const doc = (cards: CanvasDoc["cards"], hidden: string[] = []): CanvasDoc => ({
+    v: 1,
+    boards: { root: { title: "Study" } },
+    cards,
+    edges: [],
+    hidden,
+  });
+  const base = doc({ a: card(0, 0, 100, 50, { ref: "task:a" }) });
+  const mine = withoutCard(base, "a"); // the human removed the card
+  // The backend keeps placing cards: each read returns one more, and the first `stale` writes are refused.
+  const server = (stale: number) => {
+    let version = 0;
+    const puts: CanvasDoc[] = [];
+    const io = {
+      put: async (v: string, canvas: CanvasDoc) => {
+        puts.push(canvas);
+        if (puts.length <= stale || v !== `v${version}`) throw STALE;
+        return { version: `v${++version}` };
+      },
+      get: async () => {
+        version++;
+        return {
+          version: `v${version}`,
+          canvas: doc({ ...base.cards, [`n${version}`]: card(0, 100 * version) }),
+        };
+      },
+      isStale: (e: unknown) => e === STALE,
+      wait: async () => {},
+    };
+    return { io, puts };
+  };
+
+  it("saves directly when the version is current", async () => {
+    const { io, puts } = server(0);
+    const out = await saveWithReplay(io, "v0", base, mine);
+    expect(out.rebased).toBe(false);
+    expect(puts).toHaveLength(1);
+  });
+
+  it("keeps the human's removal when the canvas moves several times before the replay lands", async () => {
+    const { io, puts } = server(3); // the first save and two replays are refused
+    const out = await saveWithReplay(io, "v0", base, mine);
+    expect(out.rebased).toBe(true);
+    expect(puts).toHaveLength(4);
+    expect(out.canvas.hidden).toEqual(["task:a"]);
+    expect(out.canvas.cards.a).toBeUndefined();
+    expect(Object.keys(out.canvas.cards)).toEqual(["n3"]); // the backend's newest card is kept
+  });
+
+  it("gives up after the replay limit and on other errors", async () => {
+    await expect(saveWithReplay(server(10).io, "v0", base, mine, 3)).rejects.toBe(STALE);
+    const boom = new Error("network");
+    const io = { ...server(0).io, put: async () => Promise.reject(boom) };
+    await expect(saveWithReplay(io, "v0", base, mine)).rejects.toBe(boom);
   });
 });

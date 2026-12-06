@@ -14,7 +14,7 @@ import {
   edgePath,
   fit,
   onBoard,
-  rebase,
+  saveWithReplay,
   type View,
   withoutCard,
   zoomAt,
@@ -80,24 +80,18 @@ export function Canvas({
   }, [loaded]);
 
   const save = useMutation({
-    // The backend adds cards while agents work, so a save can be stale (409). Then the human's change is
-    // replayed once onto the newest canvas instead of being dropped.
-    mutationFn: async (next: CanvasDoc) => {
-      const base = data?.canvas;
-      try {
-        const res = await api.put<{ version: string }>(p(pid, "/canvas"), { version, canvas: next });
-        return { version: res.version, canvas: next, rebased: false };
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 409) || !base) throw e;
-        const latest = await api.get<CanvasState>(p(pid, "/canvas"));
-        const merged = rebase(base, next, latest.canvas);
-        const res = await api.put<{ version: string }>(p(pid, "/canvas"), {
-          version: latest.version,
-          canvas: merged,
-        });
-        return { version: res.version, canvas: merged, rebased: true };
-      }
-    },
+    // A stale save (409) is replayed onto the newest canvas, a few times if the workflow keeps moving it.
+    mutationFn: (next: CanvasDoc) =>
+      saveWithReplay(
+        {
+          put: (v, canvas) => api.put<{ version: string }>(p(pid, "/canvas"), { version: v, canvas }),
+          get: () => api.get<CanvasState>(p(pid, "/canvas")),
+          isStale: (e) => e instanceof ApiError && e.status === 409,
+        },
+        version,
+        data?.canvas,
+        next,
+      ),
     onSuccess: ({ rebased, ...saved }) => {
       qc.setQueryData<CanvasState>(["canvas", pid, null], (old) => (old ? { ...old, ...saved } : old));
       // Cards the backend added meanwhile need their views.
