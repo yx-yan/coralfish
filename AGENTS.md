@@ -35,7 +35,7 @@ backend/app/
   providers/                ModelProvider interface, router (registry.py: mode -> backend), mock, optional
                             paid API adapters (openai/+deepseek/+compatible, anthropic, gemini), prices
   tools/__init__.py         tool catalogue, ToolPolicy, ToolExecutor (the approval gate)
-  services/workspace.py     confined per-project file access
+  services/workspace.py     confined per-project file access; PDFs read as text via services/pdftext.py
   services/repo.py          RepoView: read-only, confined view of an attached git repository (ADR 0008)
   services/worktree.py      coding-task worktrees: create, check and commit outside the sandbox
   services/stage.py         in-place projects (ADR 0011): copy the folder for a coding run, write checked changes back

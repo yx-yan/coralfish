@@ -36,7 +36,10 @@ def file_content(pid: str, path: str, ctx: Ctx) -> dict[str, Any]:
             raise HTTPException(404, "File not found.")
         return {"path": ws.rel(target), "text": None, "binary": True, "size": target.stat().st_size}
     text, truncated = ws.read_text(path)
-    return {"path": ws.rel(target), "text": text, "truncated": truncated, "binary": False}
+    out = {"path": ws.rel(target), "text": text, "truncated": truncated, "binary": False}
+    if target.suffix.lower() == ".pdf":
+        out["extracted"] = True  # text taken from the PDF; the original is a download
+    return out
 
 
 @router.get("/projects/{pid}/files/raw")

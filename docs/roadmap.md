@@ -75,6 +75,10 @@ under a permission ceiling set by the human; the manager may only grant permissi
   log, agent management (archive, model allowlist, in-place model switch), Manager self-staffing
   (ADR 0010), Project settings in one sheet, and a phone layout. The first UI's pages were removed;
   their panels live on in the sheets and old addresses redirect.
+- PDF text (2026-12-06): a PDF in the project folder reads as its text layer with `--- page N ---`
+  markers (pdfminer.six, which restores word spaces in LaTeX output; at most 300 pages and 2M
+  characters, cached per file version), for agent file reads, referenced files, the Files preview and
+  card previews. Scanned PDFs return a note instead of empty text; no OCR.
 - Workflow export (2026-12-05): one Markdown file per workflow, built from stored records only
   (plan, task outputs with verification status, code and tests, experiment runs, reviews, decision,
   report, every model call, timeline, diffs), with machine paths hidden; download or save to Files.
@@ -84,7 +88,6 @@ under a permission ceiling set by the human; the manager may only grant permissi
 - Multi-turn tool calling beyond repository reads (read rounds exist for an attached repository; ADR 0008).
 - Per-agent spending caps and per-provider rate limiting.
 - Semantic memory search (embeddings, `sqlite-vec`), memory summarisation.
-- Text extraction from PDF uploads for agent context.
 - Authentication and multi-user access control before any non-local deployment.
 - Ollama preset and a local-model setup guide (Local Model Mode).
 - Paid API adapters (optional extension): verify OpenAI, Anthropic and Gemini APIs live only if

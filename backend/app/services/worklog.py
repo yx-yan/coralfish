@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from app.services.context import AppContext
 
 PREVIEW = 1500
-TEXT = (".md", ".txt", ".csv", ".json", ".py", ".tex", ".yaml", ".yml", ".toml")
+TEXT = (".md", ".txt", ".csv", ".json", ".py", ".tex", ".yaml", ".yml", ".toml", ".pdf")
 
 _MESSAGE_TITLE = {
     "plan": "Planned the work",
