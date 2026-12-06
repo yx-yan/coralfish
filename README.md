@@ -12,10 +12,12 @@ Codex and Gemini, has their work reviewed, and brings you a recommendation. Ever
 plain file in the project folder; every consequential step waits for your approval, enforced in the
 backend rather than asked for in a prompt.
 
-![The studio: agents on the left, their work as cards on the canvas, the team conversation on the right; the workflow is paused on a gated file write](docs/screenshots/chat.png)
+![Demo: a goal is sent, the manager plans and two agents work in parallel, a gated file write waits for approval, the research decision is approved with a note, and the report opens from the project folder](docs/screenshots/demo.gif)
 
-> All screenshots come from a real run of this repository in Mock mode, where agent output is
-> simulated and labelled as such.
+> The demo and all screenshots come from a real run of this repository in Mock mode, where agent
+> output is simulated and labelled as such (the demo plays at 2x; `scripts/demo-video.sh` records it).
+
+![The studio: agents on the left, their work as cards on the canvas, the team conversation on the right; the workflow is paused on a gated file write](docs/screenshots/chat.png)
 
 **Contents:** [Why](#why-coralfish) · [Features](#features) · [Quick start](#quick-start) ·
 [Modes](#subscription-mode-no-api-key) · [Architecture](#architecture) · [Security](#security-model) ·
