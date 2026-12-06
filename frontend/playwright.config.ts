@@ -31,6 +31,11 @@ export default defineConfig({
       CORALFISH_PORT: String(port),
       CORALFISH_MOCK_DELAY_MS: process.env.E2E_MOCK_DELAY_MS ?? "2",
       CORALFISH_FRONTEND_DIST: join(process.cwd(), "dist"),
+      // Never a vendor CLI installed on this machine: every run sees the same "not installed" state.
+      CORALFISH_CLAUDE_BIN: join(dataDir, "no-cli", "claude"),
+      CORALFISH_CODEX_BIN: join(dataDir, "no-cli", "codex"),
+      CORALFISH_GEMINI_BIN: join(dataDir, "no-cli", "gemini"),
+      CORALFISH_ANTIGRAVITY_BIN: join(dataDir, "no-cli", "agy"),
     },
   },
 });

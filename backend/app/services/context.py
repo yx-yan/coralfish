@@ -225,8 +225,9 @@ class AppContext:
         repo_root: Path | None = None,
         slug: str | None = None,
         open_folder: Path | None = None,
+        mode: str | None = None,
     ) -> Project:
-        mode = self.settings.default_mode
+        mode = mode or self.settings.default_mode
         if mode == "live" and not self.settings.allow_paid_api:
             mode = "mock"
         if open_folder is not None:

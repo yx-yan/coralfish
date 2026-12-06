@@ -266,3 +266,33 @@ async def test_settings_tell_where_projects_go_and_the_default_team(h: Harness):
     s = await h.get("/api/settings")
     assert s["projects_dir"] == folders.display_path(projects_dir(h))
     assert [a["role"] for a in s["default_team"]] == ["manager", "researcher", "reviewer"]
+
+
+async def test_create_in_subscription_mode_moves_agents_to_the_cli_set_up_here(h: Harness, monkeypatch):
+    async def usable(cli):
+        return (cli == "codex_cli", "not set up")
+
+    monkeypatch.setattr(h.ctx.gateway, "usable", usable)
+    r = await h.post("/api/projects", {"name": "Thesis", "mode": "subscription"}, 201)
+    pid = r.json()["id"]
+    assert r.json()["mode"] == "subscription"
+    agents = await h.get(f"/api/projects/{pid}/agents")
+    assert {a["cli"] for a in agents} == {"codex_cli"}  # manager (Claude) and researcher (Antigravity) moved
+    manager = next(a for a in agents if a["role"] == "manager")
+    assert manager["cli_model"] is None  # Claude's model id does not carry over to Codex
+    activity = await h.get(f"/api/projects/{pid}/activity")
+    assert any("will run on OpenAI Codex CLI" in e["summary"] for e in activity)
+
+
+async def test_create_in_subscription_mode_needs_a_ready_cli(h: Harness):
+    r = await h.post("/api/projects", {"name": "Nothing set up", "mode": "subscription"}, 400)
+    assert "No subscription CLI is ready" in r.json()["detail"]
+    names = [p["name"] for p in await h.get("/api/projects")]
+    assert "Nothing set up" not in names
+
+
+async def test_create_in_mock_mode_keeps_the_default_team(h: Harness):
+    r = await h.post("/api/projects", {"name": "Offline", "mode": "mock"}, 201)
+    assert r.json()["mode"] == "mock"
+    clis = [a["cli"] for a in await h.get(f"/api/projects/{r.json()['id']}/agents")]
+    assert clis == ["claude_code", "antigravity_cli", "codex_cli"]

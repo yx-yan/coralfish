@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shlex
 from pathlib import Path
 from typing import Any, Literal
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 
 from app import permissions
-from app.agents import CLI_CHOICES, DEFAULT_AGENTS, cli_models
+from app.agents import CLI_CHOICES, DEFAULT_AGENTS, cli_models, effective_cli
 from app.api.deps import (
     Ctx,
     _project,
@@ -90,6 +91,8 @@ class ProjectCreate(BaseModel):
     slug: str | None = Field(default=None, max_length=60)
     # placement "folder" (ADR 0011): the existing folder to open and work in place.
     folder_path: str | None = Field(default=None, max_length=1000)
+    # None: the configured default mode. Paid API mode is chosen in Settings, never at creation.
+    mode: Literal["mock", "subscription", "manual"] | None = None
 
 
 class ProjectPatch(BaseModel):
@@ -207,21 +210,52 @@ def project_folder_preview(
 
 
 @router.post("/projects", status_code=201)
-def create_project(body: ProjectCreate, ctx: Ctx) -> dict[str, Any]:
+async def create_project(body: ProjectCreate, ctx: Ctx) -> dict[str, Any]:
+    ready: list[str] = []
+    if body.mode == "subscription":
+        ready = [c for c in CLI_CHOICES if c != "manual" and (await ctx.gateway.usable(c))[0]]
+        if not ready:
+            raise HTTPException(
+                400,
+                "No subscription CLI is ready yet: install one, sign in and verify it (Get started on the "
+                "Projects page), or start this project in Mock mode.",
+            )
+    return await asyncio.to_thread(_create_project, ctx, body, ready)
+
+
+def _create_project(ctx: AppContext, body: ProjectCreate, ready: list[str]) -> dict[str, Any]:
     if body.placement == "folder":
         folder = folders.check_open_folder(body.folder_path or "", data_dir=ctx.settings.data_dir)
         with ctx.tx() as s:
-            return _project_out(
-                ctx, ctx.create_project(s, body.name, body.description, body.context, open_folder=folder)
-            )
+            p = ctx.create_project(s, body.name, body.description, body.context, open_folder=folder, mode=body.mode)
+            _staff_on_ready_clis(ctx, s, p, ready)
+            return _project_out(ctx, p)
     repo_root = _validate_repo(ctx, body.repo_path or "") if body.placement == "repo" else None
     if body.placement == "repo" and repo_root is None:
         raise HTTPException(400, "Choose the repository the project lives in.")
     with ctx.tx() as s:
-        p = ctx.create_project(s, body.name, body.description, body.context, repo_root=repo_root, slug=body.slug)
+        p = ctx.create_project(
+            s, body.name, body.description, body.context, repo_root=repo_root, slug=body.slug, mode=body.mode
+        )
         if repo_root is not None:
             _apply_repo(ctx, s, p, repo_root)
+        _staff_on_ready_clis(ctx, s, p, ready)
         return _project_out(ctx, p)
+
+
+def _staff_on_ready_clis(ctx: AppContext, s: Any, p: Project, ready: list[str]) -> None:
+    """A new Subscription project: agents of the default team whose CLI is not set up on this Mac move to
+    the first one that is, so the first goal does not fall back to Manual Chat."""
+    if not ready:
+        return
+    moved = []
+    for a in s.scalars(select(Agent).where(Agent.project_id == p.id).order_by(Agent.position)):
+        if effective_cli(a.cli, a.role) not in ready:
+            a.cli, a.cli_model = ready[0], None
+            moved.append(a.name)
+    if moved:
+        label = ctx.gateway.adapters[ready[0]].label
+        ctx.activity(s, p.id, "system", "agents.cli", f"{', '.join(moved)} will run on {label}, the CLI set up here")
 
 
 @router.get("/projects/{pid}")

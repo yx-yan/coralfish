@@ -205,12 +205,13 @@ in [ADR 0001](docs/decisions/0001-custom-state-machine-instead-of-langgraph.md).
    - Gemini: install the [Antigravity CLI](https://antigravity.google/docs/getting-started)
      (`agy`) and sign in with your Google account. (Gemini CLI no longer serves Google One plans and
      stays disabled.)
-2. Open **Project settings → Engines**, check that the CLI is detected and signed in with a
-   subscription, and click **Run verification probe** (one tiny real call). If the CLI cannot tell
-   whether extra paid usage is on, confirm that in the same panel.
-3. Switch the project to **Subscription** (Project settings → General) and pick a CLI and model for
-   each agent in its sheet (the pencil next to it in the sidebar), or switch the model in place from
-   the conversation drawer.
+2. **Get started** on the Projects page shows each CLI's next step (install, sign in, verify). Click
+   **Verify** (or **Engines** at the top) and **Run verification probe** (one tiny real call). If the
+   CLI cannot tell whether extra paid usage is on, confirm that in the same panel.
+3. Create a project with **Runs on: Your subscriptions** (the default once a CLI is ready). Agents of
+   the default team whose CLI is not set up on your Mac move to one that is. For an existing project,
+   switch to **Subscription** in Project settings → General. Pick a CLI and model per agent in its sheet
+   (the pencil next to it in the sidebar), or switch the model in place from the conversation drawer.
 
 Verify from the command line, with real calls under your plan:
 

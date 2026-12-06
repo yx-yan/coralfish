@@ -5,9 +5,11 @@ import { useOverview, useProjects } from "@/lib/queries";
 import type { Project, ProjectOverview } from "@/lib/types";
 import { AgentMark, NeedsDot } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
+import { Button } from "@/ui/Button";
 import { BranchIcon, FolderOpenIcon, FolderIcon } from "@/ui/icons";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 import { CanvasThumb } from "./CanvasThumb";
+import { EnginesSheet, GetStarted } from "./GetStarted";
 import { NewProjectSheet } from "./NewProjectSheet";
 import { projectStatus } from "./projectStatus";
 
@@ -89,6 +91,7 @@ export function ProjectsHome() {
   const { data: projects, error } = useProjects();
   const { data: overview } = useOverview();
   const [sheet, setSheet] = useState(false);
+  const [engines, setEngines] = useState(false);
   const byId = Object.fromEntries((overview ?? []).map((o) => [o.id, o]));
   const line = summary(overview);
   return (
@@ -96,13 +99,17 @@ export function ProjectsHome() {
       <header className="flex items-center gap-3">
         <BrandMark size={24} />
         <span className="font-semibold tracking-tight">Coralfish</span>
-        <ThemeToggle className="ml-auto" />
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setEngines(true)}>
+          Engines
+        </Button>
+        <ThemeToggle />
       </header>
       <h1 className="ros-in mt-14 font-display text-[44px] leading-none font-normal tracking-tight">
         Projects
       </h1>
       <p className="ros-in mt-3 min-h-[22px] text-[15px] text-ros-muted [animation-delay:.05s]">{line}</p>
       {error && <p className="mt-6 text-ros-muted">Cannot reach the backend.</p>}
+      <GetStarted projects={projects} onEngines={() => setEngines(true)} />
       <div className="mt-9 grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-6">
         {projects?.map((p, i) => (
           <ProjectCard key={p.id} p={p} o={byId[p.id]} index={i} />
@@ -120,6 +127,7 @@ export function ProjectsHome() {
         </button>
       </div>
       <NewProjectSheet open={sheet} onClose={() => setSheet(false)} />
+      <EnginesSheet open={engines} onClose={() => setEngines(false)} />
     </div>
   );
 }
