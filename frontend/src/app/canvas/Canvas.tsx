@@ -47,6 +47,8 @@ export function Canvas({
   const { data } = useCanvas(pid);
   const qc = useQueryClient();
   const viewport = useRef<HTMLElement>(null);
+  const rectRef = useRef({ left: 0, top: 0 });
+  const nudgeTimer = useRef(0);
   const current = useRef<View>({ x: 0, y: 0, z: 1 }); // the view the wheel handler starts from
   const [board, setBoard] = useState("root");
   const [views, setViews] = useState<Record<string, View>>({});
@@ -64,9 +66,17 @@ export function Canvas({
   useEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    const syncRect = () => {
+      const r = el.getBoundingClientRect();
+      rectRef.current = { left: r.left, top: r.top };
+      setBox({ w: el.clientWidth, h: el.clientHeight });
+    };
+    const ro = new ResizeObserver(syncRect);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
+    };
   }, [loaded]);
 
   const save = useMutation({
@@ -160,10 +170,10 @@ export function Canvas({
 
   const cards = onBoard(doc, board);
   const ids = new Set(cards.map(([id]) => id));
-  const toCanvas = (clientX: number, clientY: number) => {
-    const r = viewport.current!.getBoundingClientRect();
-    return { x: (clientX - r.left - v.x) / v.z, y: (clientY - r.top - v.y) / v.z };
-  };
+  const toCanvas = (clientX: number, clientY: number) => ({
+    x: (clientX - rectRef.current.left - v.x) / v.z,
+    y: (clientY - rectRef.current.top - v.y) / v.z,
+  });
   const withCard = (id: string, c: CanvasCard): CanvasDoc => ({ ...doc, cards: { ...doc.cards, [id]: c } });
 
   const onCardDown = (e: RPointerEvent, id: string) => {
@@ -214,7 +224,10 @@ export function Canvas({
   };
   const nudge = (id: string, dx: number, dy: number) => {
     const c = doc.cards[id];
-    commit(withCard(id, { ...c, x: c.x + dx, y: c.y + dy }));
+    const next = withCard(id, { ...c, x: c.x + dx, y: c.y + dy });
+    edit(next);
+    if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
+    nudgeTimer.current = window.setTimeout(() => save.mutate(next), 200);
   };
   const addBoard = () => {
     const bid = `b_${Math.random().toString(36).slice(2, 8)}`;
@@ -322,13 +335,12 @@ export function Canvas({
                 }
               }}
               className={cn(
-                "group ros-in absolute rounded-[18px] bg-ros-card p-4 shadow-ros outline-none focus-visible:ring-2 focus-visible:ring-ros-line2",
+                "group ros-in absolute top-0 left-0 rounded-[18px] bg-ros-card p-4 shadow-ros outline-none focus-visible:ring-2 focus-visible:ring-ros-line2",
                 drag?.id === id ? "z-20 cursor-grabbing" : "cursor-grab",
                 pending && "ros-ask",
               )}
               style={{
-                left: c.x,
-                top: c.y,
+                translate: `${c.x}px ${c.y}px`,
                 width: c.w,
                 height: c.h,
                 animationDelay: `${Math.min(i, 12) * 0.03}s`,
@@ -367,8 +379,8 @@ export function Canvas({
               data-testid="agent-cursor"
               data-agent={a.handle}
               aria-hidden="true"
-              className="pointer-events-none absolute z-30 flex items-start gap-0.5 transition-[left,top] duration-700 ease-out motion-reduce:transition-none"
-              style={{ left: card.x + card.w - 34, top: card.y - 12 }}
+              className="pointer-events-none absolute top-0 left-0 z-30 flex items-start gap-0.5 transition-transform duration-700 ease-out motion-reduce:transition-none"
+              style={{ transform: `translate3d(${card.x + card.w - 34}px, ${card.y - 12}px, 0)` }}
             >
               <svg viewBox="0 0 16 16" width="16" height="16">
                 <path d="M1 1l13 5.5-5.5 1.8L6.8 14z" style={{ fill: toneColor(tone) }} />

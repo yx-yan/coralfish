@@ -1,13 +1,9 @@
-"""Shared project memory.
-
-A deliberately simple store: rows in SQLite, keyword scoring in Python. `MemoryStore.search` is the
-single retrieval entry point, so a vector index can replace it later without touching callers.
-Every item carries a verification status so agents can tell human-confirmed facts from guesses.
-"""
+"""Shared project memory: SQLite rows with cached keyword scoring and verification labels."""
 
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,10 +19,22 @@ STATUS_LABEL = {
 }
 _WORD = re.compile(r"[a-z0-9]{3,}")
 _STOP = frozenset({"the", "and", "for", "with", "that", "this", "from", "are", "into", "how", "what"})
+_TERM_CACHE: dict[str, tuple[datetime | None, frozenset[str]]] = {}
 
 
-def _terms(text: str) -> set[str]:
-    return {w for w in _WORD.findall(text.lower()) if w not in _STOP}
+def _terms(text: str) -> frozenset[str]:
+    return frozenset(w for w in _WORD.findall(text.lower()) if w not in _STOP)
+
+
+def _item_terms(it: MemoryItem) -> frozenset[str]:
+    cached = _TERM_CACHE.get(it.id)
+    if cached is not None and cached[0] == it.updated_at:
+        return cached[1]
+    toks = _terms(f"{it.title} {it.content}")
+    if len(_TERM_CACHE) > 20_000:
+        _TERM_CACHE.clear()
+    _TERM_CACHE[it.id] = (it.updated_at, toks)
+    return toks
 
 
 class MemoryStore:
@@ -43,16 +51,12 @@ class MemoryStore:
         workflow_id: str | None = None,
         task_id: str | None = None,
     ) -> MemoryItem:
-        if kind not in KINDS:
-            kind = "finding"
-        if status not in STATUSES:
-            status = "unverified"
         item = MemoryItem(
             project_id=project_id,
-            kind=kind,
+            kind=kind if kind in KINDS else "finding",
             title=title[:200],
             content=content,
-            status=status,
+            status=status if status in STATUSES else "unverified",
             source=source,
             workflow_id=workflow_id,
             task_id=task_id,
@@ -62,31 +66,37 @@ class MemoryStore:
         return item
 
     def search(
-        self, s: Session, project_id: str, query: str = "", *, kind: str | None = None, limit: int = 50
+        self,
+        s: Session,
+        project_id: str,
+        query: str = "",
+        *,
+        kind: str | None = None,
+        exclude_kind: str | None = None,
+        limit: int = 50,
     ) -> list[MemoryItem]:
-        stmt = select(MemoryItem).where(MemoryItem.project_id == project_id)
+        stmt = select(MemoryItem).where(MemoryItem.project_id == project_id).order_by(MemoryItem.created_at.desc())
         if kind:
             stmt = stmt.where(MemoryItem.kind == kind)
-        items = list(s.scalars(stmt.order_by(MemoryItem.created_at.desc())))
+        if exclude_kind:
+            stmt = stmt.where(MemoryItem.kind != exclude_kind)
         terms = _terms(query)
         if not terms:
-            return items[:limit]
+            return list(s.scalars(stmt.limit(limit)))
         scored = []
-        for it in items:
-            hay = _terms(f"{it.title} {it.content}")
-            score = len(terms & hay)
+        for it in s.scalars(stmt):
+            score = len(terms & _item_terms(it))
             if score:
-                # Human-confirmed facts rank above guesses at equal relevance.
                 scored.append((score + (0.5 if it.status == "confirmed" else 0), it))
         scored.sort(key=lambda x: x[0], reverse=True)
         return [it for _, it in scored[:limit]]
 
     def context_for(self, s: Session, project_id: str, query: str, limit: int = 8) -> str:
-        """Project context is always included; other memory is retrieved by relevance."""
         ctx = self.search(s, project_id, kind="project_context", limit=5)
-        rel = [m for m in self.search(s, project_id, query, limit=limit + 5) if m.kind != "project_context"]
-        lines = []
-        for m in ctx + rel[:limit]:
-            body = m.content if len(m.content) < 800 else m.content[:800] + " ..."
-            lines.append(f"- [{STATUS_LABEL[m.status]}] ({m.kind}) {m.title}: {body}")
+        rel = self.search(s, project_id, query, exclude_kind="project_context", limit=limit)
+        lines = [
+            f"- [{STATUS_LABEL[m.status]}] ({m.kind}) {m.title}: "
+            f"{m.content if len(m.content) < 800 else m.content[:800] + ' ...'}"
+            for m in ctx + rel
+        ]
         return "\n".join(lines) if lines else "(no project memory yet)"

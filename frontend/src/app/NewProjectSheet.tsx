@@ -8,7 +8,7 @@ import type { FolderPreview, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { Button } from "@/ui/Button";
-import { BranchIcon, CloseIcon, FolderIcon } from "@/ui/icons";
+import { BranchIcon, CloseIcon, FolderIcon, FolderOpenIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
 
 const LAYOUT = [
@@ -63,8 +63,15 @@ function Place({
   );
 }
 
+type Placement = "own" | "repo" | "folder";
+
+const baseName = (path: string) => path.trim().replace(/\/+$/, "").split("/").pop() ?? "";
+
 /** Tree lines for the "On your Mac" preview. */
-function tree(preview: FolderPreview & { ok: true }, inRepo: boolean): string[] {
+function tree(preview: FolderPreview & { ok: true }, placement: Placement): string[] {
+  if (placement === "folder")
+    return [`${preview.display}/`, "  your files, as they are", "  .coralfish/   (added)"];
+  const inRepo = placement === "repo";
   const parts = preview.display.split("/");
   const slug = parts.pop() ?? "";
   if (!inRepo) return [`${parts.join("/")}/`, `  ${slug}/`, ...LAYOUT.map((n) => `    ${n}`)];
@@ -76,40 +83,46 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [context, setContext] = useState("");
-  const [inRepo, setInRepo] = useState(false);
+  const [placement, setPlacement] = useState<Placement>("own");
+  const inRepo = placement === "repo";
+  const inPlace = placement === "folder";
   const [repo, setRepo] = useState("");
+  const [folder, setFolder] = useState("");
   const [slug, setSlug] = useState("");
-  const { data: settings } = useSettings();
-  const { data: projects } = useProjects();
+  const { data: settings } = useSettings(open);
+  const { data: projects } = useProjects(open);
   const knownRepos = useMemo(
     () => [...new Set((projects ?? []).map((p) => p.repo_path).filter((r): r is string => !!r))],
     [projects],
   );
 
-  const q = useDebounced({ name, inRepo, repo, slug });
+  const q = useDebounced({ name, placement, repo, slug, folder });
   const params = new URLSearchParams({
     name: q.name,
-    placement: q.inRepo ? "repo" : "own",
+    placement: q.placement,
     repo_path: q.repo,
     slug: q.slug,
+    folder_path: q.folder,
   });
   const { data: preview } = useQuery({
     queryKey: ["folder-preview", params.toString()],
     queryFn: () => api.get<FolderPreview>(`/api/projects/folder-preview?${params}`),
-    enabled: open && !!(q.name.trim() || q.slug),
+    enabled: open && (q.placement === "folder" ? !!q.folder.trim() : !!(q.name.trim() || q.slug)),
   });
+  const projectName = name.trim() || (inPlace ? baseName(folder) : "");
 
   const qc = useQueryClient();
   const navigate = useNavigate();
   const create = useMutation({
     mutationFn: () =>
       api.post<Project>("/api/projects", {
-        name: name.trim(),
+        name: projectName,
         description: description.trim(),
         context: context.trim(),
-        placement: inRepo ? "repo" : "own",
+        placement,
         repo_path: inRepo ? repo.trim() : null,
-        slug: slug.trim() || null,
+        slug: inPlace ? null : slug.trim() || null,
+        folder_path: inPlace ? folder.trim() : null,
       }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
@@ -119,12 +132,13 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
       setDescription("");
       setContext("");
       setSlug("");
+      setFolder("");
       navigate(`/p/${p.id}`);
     },
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim() && !create.isPending) create.mutate();
+    if (projectName && !create.isPending) create.mutate();
   };
 
   return (
@@ -153,30 +167,58 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={120}
-              required
+              required={!inPlace}
+              placeholder={inPlace ? baseName(folder) : ""}
               className="h-11 rounded-xl border border-ros-line bg-ros-bg px-3.5 text-[16px] outline-none focus:border-ros-line2"
             />
           </div>
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-[12.5px] text-ros-muted">Where it lives</legend>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2.5">
               <Place
-                on={!inRepo}
-                onClick={() => setInRepo(false)}
+                on={inPlace}
+                onClick={() => setPlacement("folder")}
+                icon={<FolderOpenIcon size={20} />}
+                title="Open a folder"
+                hint="Edit your files"
+              />
+              <Place
+                on={placement === "own"}
+                onClick={() => setPlacement("own")}
                 icon={<FolderIcon size={20} />}
                 title="Its own folder"
                 hint={settings ? `In ${settings.projects_dir}` : ""}
               />
               <Place
                 on={inRepo}
-                onClick={() => setInRepo(true)}
+                onClick={() => setPlacement("repo")}
                 icon={<BranchIcon size={20} />}
                 title="Inside a repo"
-                hint="Code changes on branches"
+                hint="Code on branches"
               />
             </div>
           </fieldset>
+
+          {inPlace && (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="np-folder" className="text-[12.5px] text-ros-muted">
+                Folder
+              </label>
+              <input
+                id="np-folder"
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+                placeholder="/Users/you/Documents/my-project"
+                className="h-11 rounded-xl border border-ros-line bg-ros-bg px-3.5 font-code text-[13px] outline-none focus:border-ros-line2"
+              />
+              <p className="text-[12.5px] leading-relaxed text-ros-muted">
+                Agents read and write the files in this folder. By default they may write anywhere in it;
+                narrow that in Settings → Permissions (repo.write). Code changes are checked before they are
+                written. Nothing is committed.
+              </p>
+            </div>
+          )}
 
           {inRepo && (
             <div className="flex flex-col gap-2">
@@ -256,7 +298,7 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
             <Button
               type="submit"
               variant="primary"
-              disabled={!name.trim() || create.isPending || preview?.ok === false}
+              disabled={!projectName || create.isPending || preview?.ok === false}
             >
               Create
             </Button>
@@ -273,26 +315,28 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
               data-testid="folder-tree"
               className="mt-3.5 font-code text-[12.5px] leading-[1.9] break-all whitespace-pre-wrap"
             >
-              {tree(preview, inRepo).join("\n")}
+              {tree(preview, placement).join("\n")}
             </pre>
           ) : preview && !preview.ok ? (
             <p role="status" className="mt-3.5 text-[13px] leading-relaxed text-ros-muted">
               {preview.error}
             </p>
           ) : null}
-          <div className="mt-6 flex flex-col gap-2">
-            <label htmlFor="np-slug" className="text-[12.5px] text-ros-muted">
-              Folder name
-            </label>
-            <input
-              id="np-slug"
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder={preview?.ok ? preview.slug : ""}
-              maxLength={60}
-              className="h-10 rounded-xl border border-ros-line bg-ros-card px-3 font-code text-[12.5px] outline-none focus:border-ros-line2"
-            />
-          </div>
+          {!inPlace && (
+            <div className="mt-6 flex flex-col gap-2">
+              <label htmlFor="np-slug" className="text-[12.5px] text-ros-muted">
+                Folder name
+              </label>
+              <input
+                id="np-slug"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder={preview?.ok ? (preview.slug ?? "") : ""}
+                maxLength={60}
+                className="h-10 rounded-xl border border-ros-line bg-ros-card px-3 font-code text-[12.5px] outline-none focus:border-ros-line2"
+              />
+            </div>
+          )}
         </aside>
       </div>
     </Sheet>

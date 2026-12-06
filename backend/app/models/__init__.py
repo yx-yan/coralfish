@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -51,8 +51,9 @@ class Project(Timestamped, Base):
     # {"python": abs path, "prefixes": [sys.prefix, sys.base_prefix], "pythonpath": [repo-relative]}.
     repo_settings: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True, default=dict)
     # Where the project's files live (ADR 0009). placement "own": <projects dir>/<slug>; "repo":
-    # <repo_path>/research/<slug>. folder_path None: a project from before ADR 0009 whose files are
-    # still in <data dir>/workspaces/<id> (it keeps working there until the human moves it).
+    # <repo_path>/research/<slug>; "folder" (ADR 0011): an existing folder worked on in place.
+    # folder_path None: a project from before ADR 0009 whose files are still in
+    # <data dir>/workspaces/<id> (it keeps working there until the human moves it).
     slug: Mapped[str | None] = mapped_column(String(60), nullable=True, default=None)
     placement: Mapped[str] = mapped_column(String(10), default="own", server_default="own")
     folder_path: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
@@ -132,7 +133,9 @@ class Task(Timestamped, Base):
     revision: Mapped[int] = mapped_column(Integer, default=0)
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
-    assignee_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    assignee_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     # backlog | pending | in_progress | waiting_approval | blocked | completed | failed | cancelled
     status: Mapped[str] = mapped_column(String(20), default="backlog")
     priority: Mapped[str] = mapped_column(String(10), default="medium")
@@ -151,12 +154,15 @@ class Task(Timestamped, Base):
 
 class Approval(Timestamped, Base):
     __tablename__ = "approvals"
+    __table_args__ = (Index("ix_approvals_project_status", "project_id", "status"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("apr"))
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
-    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
-    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     # decision: a research decision proposed by the manager; tool: a gated tool call.
     kind: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(200))
@@ -176,13 +182,21 @@ class Approval(Timestamped, Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        Index("ix_messages_project_thread_created", "project_id", "thread", "created_at"),
+        Index("ix_messages_project_agent_status_created", "project_id", "agent_id", "status", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("msg"))
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
-    workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), nullable=True)
-    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
+    workflow_id: Mapped[str | None] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
     author_type: Mapped[str] = mapped_column(String(10))  # user | agent | system
-    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     # chat | goal | plan | task_output | review | proposal | report | event
     kind: Mapped[str] = mapped_column(String(20), default="chat")
     content: Mapped[str] = mapped_column(Text, default="")
@@ -230,9 +244,9 @@ class ModelCall(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
-    workflow_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    workflow_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     task_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    agent_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(80))
     purpose: Mapped[str] = mapped_column(String(30))
@@ -259,12 +273,17 @@ class ManualRequest(Timestamped, Base):
     """
 
     __tablename__ = "manual_requests"
+    __table_args__ = (Index("ix_manual_requests_project_status", "project_id", "status"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("man"))
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
-    workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), nullable=True)
-    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
-    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    workflow_id: Mapped[str | None] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     purpose: Mapped[str] = mapped_column(String(30))
     kind: Mapped[str] = mapped_column(String(20), default="chat")  # message kind of the eventual reply
     target: Mapped[str] = mapped_column(String(80), default="")  # suggested web app
@@ -290,8 +309,10 @@ class Job(Timestamped, Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: new_id("job"))
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     workflow_id: Mapped[str | None] = mapped_column(ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
-    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True)
-    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     kind: Mapped[str] = mapped_column(String(20), default="experiment")
     round: Mapped[int] = mapped_column(Integer, default=1)
     command: Mapped[str] = mapped_column(String(40))
@@ -302,7 +323,7 @@ class Job(Timestamped, Base):
     branch: Mapped[str | None] = mapped_column(String(200), nullable=True)
     out_dir: Mapped[str] = mapped_column(Text)
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    status: Mapped[str] = mapped_column(String(20), default="queued")
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     approval_id: Mapped[str | None] = mapped_column(String, nullable=True)
     exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -1,7 +1,5 @@
-"""Local Agent Gateway: runs the vendors' official CLIs under the user's own subscription login."""
+"""Local Agent Gateway: runs agents on the vendors' official CLIs under the user's own login."""
 
 from app.gateway.gateway import AgentGateway
 
-CLI_IDS = ("claude_code", "codex_cli", "antigravity_cli", "gemini_cli")
-
-__all__ = ["CLI_IDS", "AgentGateway"]
+__all__ = ["AgentGateway"]

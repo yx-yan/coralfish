@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "@/ui/icons";
 import { api } from "@/lib/api";
 import { useGateway } from "@/lib/queries";
 import type { GatewayAdapter, GatewayStatus } from "@/lib/types";

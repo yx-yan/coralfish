@@ -1,36 +1,20 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Agent } from "@/lib/types";
-import { answeredBy } from "./agent";
+import { engineLabel } from "./agent";
 import { Meter } from "./PlanUsage";
 
 const agent = { cli: "codex_cli", cli_model: null, provider: "deepseek", model: "x" } as unknown as Agent;
 
-describe("answeredBy", () => {
-  it("uses what was recorded with the message, not the agent's current settings", () => {
-    const a = answeredBy(
-      { provider: "claude_code", model: "sonnet", via: "subscription" },
-      agent,
-      "subscription",
+describe("engineLabel", () => {
+  it("describes what answers for each project mode", () => {
+    expect(engineLabel(agent, "mock")).toBe("Simulated");
+    expect(engineLabel(agent, "manual")).toBe("Manual Chat");
+    expect(engineLabel(agent, "subscription")).toBe("Codex CLI");
+    expect(engineLabel({ ...agent, cli: "claude_code", cli_model: "sonnet" }, "subscription")).toBe(
+      "Claude Code · sonnet",
     );
-    expect(a.label).toBe("Claude Code · sonnet");
-    expect(a.tone).toBe("amber");
-    expect(a.title).toContain("via your subscription");
-  });
-  it("hides a CLI's default model label and marks relayed replies", () => {
-    expect(
-      answeredBy(
-        { provider: "codex_cli", model: "codex_cli default", via: "subscription" },
-        agent,
-        "subscription",
-      ).label,
-    ).toBe("Codex CLI");
-    expect(answeredBy({ provider: "manual", via: "manual" }, agent, "subscription").tone).toBe("violet");
-  });
-  it("falls back to the agent's settings for older messages", () => {
-    const a = answeredBy({}, agent, "subscription");
-    expect(a.label).toBe("Codex CLI");
-    expect(a.tone).toBe("zinc");
+    expect(engineLabel(agent, "live")).toBe("DeepSeek · x");
   });
 });
 

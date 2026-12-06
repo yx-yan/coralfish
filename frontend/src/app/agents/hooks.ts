@@ -5,8 +5,8 @@ import type { Agent, CliId } from "@/lib/types";
 
 /** Whether each CLI can run work now: enabled in the Agent Gateway (installed, signed in on a
  * subscription, allowed). Manual Chat always can. Unknown while the gateway status loads. */
-export function useCliReady(): Partial<Record<CliId, { ready: boolean; reason: string }>> {
-  const { data } = useGateway();
+export function useCliReady(enabled = true): Partial<Record<CliId, { ready: boolean; reason: string }>> {
+  const { data } = useGateway(enabled);
   if (!data) return {};
   const out: Partial<Record<CliId, { ready: boolean; reason: string }>> = {
     manual: { ready: true, reason: "You relay the prompt" },

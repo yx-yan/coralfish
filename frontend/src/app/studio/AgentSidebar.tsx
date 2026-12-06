@@ -70,7 +70,7 @@ function AgentRow({
   onSelect: () => void;
   onEdit: () => void;
 }) {
-  const ready = useCliReady()[a.cli];
+  const ready = useCliReady(mode === "subscription")[a.cli];
   // Subscription mode only: a CLI that cannot run now falls back to Manual Chat.
   const offline = mode === "subscription" && ready !== undefined && !ready.ready;
   const look = agentLook(a.position, a.color);

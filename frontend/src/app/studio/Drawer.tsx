@@ -1,22 +1,33 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link } from "react-router";
 import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { WorkflowControls } from "@/app/WorkflowControls";
 import { workflowPhrase } from "@/app/workflowPhrase";
-import { useFiles, useManual, useWorkflows } from "@/lib/queries";
-import { Popover } from "@/ui/Popover";
-import { ManualSheet } from "./ManualSheet";
 import { Markdown } from "@/components/Markdown";
-import { Link } from "react-router";
-import { api, p } from "@/lib/api";
 import { agentLook, toneColor } from "@/lib/agentLook";
+import { api, p } from "@/lib/api";
+import { useFiles, useManual, useMessages, useWorkflows } from "@/lib/queries";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
 import { clock, cn, DEMO_GOAL } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { Button } from "@/ui/Button";
 import { Chip } from "@/ui/Chip";
 import { ArrowUpIcon, CloseIcon, PlusIcon } from "@/ui/icons";
+import { Popover } from "@/ui/Popover";
+import { Sheet } from "@/ui/Sheet";
 
+const Manual = lazy(() => import("@/app/panels/Manual").then((m) => ({ default: m.ManualPanel })));
 const LONG = 700;
 
 function AgentText({ m }: { m: Message }) {
@@ -40,7 +51,7 @@ function AgentText({ m }: { m: Message }) {
   );
 }
 
-function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
+const MessageView = memo(function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
   if (m.author_type === "system")
     return (
       <div data-testid="drawer-event" className="flex items-start gap-2 text-[12.5px] text-ros-muted">
@@ -91,63 +102,30 @@ function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
       )}
     </div>
   );
-}
+});
 
-export function Drawer({
+/** Isolated composer so keystrokes never re-render the message list or Markdown trees. */
+const DrawerComposer = memo(function DrawerComposer({
   pid,
   mode,
   thread,
-  onThread,
-  agents,
-  status,
-  messages,
-  onShowWaiting,
-  openWork = true,
-  onClose,
+  current,
 }: {
   pid: string;
   mode: Mode | undefined;
   thread: string;
-  onThread: (t: string) => void;
-  agents: Agent[];
-  status: AgentStatus[] | undefined;
-  messages: Message[] | undefined;
-  onShowWaiting: () => void;
-  /** Link an agent thread to that agent's work log (off on the work log itself). */
-  openWork?: boolean;
-  /** Set when the drawer is a bottom sheet (phones): full width, with a close button. */
-  onClose?: () => void;
+  current: Agent | undefined;
 }) {
-  const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
-  const current = thread === "team" ? undefined : byId[thread];
-  const shown = useMemo(
-    () => (messages ?? []).filter((m) => (m.thread ?? "team") === thread),
-    [messages, thread],
-  );
-  const needs = (status ?? []).filter((s) => s.status === "needs").length;
-  const { data: workflows } = useWorkflows(pid);
-  const latest = workflows?.[0];
-  const live = latest && !["completed", "cancelled"].includes(latest.status) ? latest : undefined;
-  // Manual Chat prompts waiting to be relayed: all of them in the team thread, one agent's in its thread.
-  const { data: manual } = useManual(pid);
-  const relay = (manual ?? []).filter(
-    (r) => r.status === "pending" && (!current || r.agent_id === current.id),
-  ).length;
-  const [manualOpen, setManualOpen] = useState(false);
-
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
-  // Workspace files the message points the agents to (at most 5, as the backend allows).
   const [refs, setRefs] = useState<string[]>([]);
-  const { data: allFiles } = useFiles(pid);
+  const [filesWanted, setFilesWanted] = useState(false);
+  const { data: allFiles } = useFiles(pid, filesWanted);
   const fileOptions = (allFiles ?? []).filter((f) => f.type === "file");
-  // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
-  // it comes back only if sending failed.
   const qc = useQueryClient();
   const send = useMutation({
     mutationFn: (body: { content: string; mode: "goal" | "chat"; files: string[] }) =>
       api.post(p(pid, "/messages"), { ...body, thread }),
-    // Events are only notifications: one sent before the stream is open is missed, so refetch.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["messages", pid] });
       qc.invalidateQueries({ queryKey: ["agent-status", pid] });
@@ -172,6 +150,164 @@ export function Drawer({
       submit();
     }
   };
+  return (
+    <>
+      {(refs.length > 0 || (goal && !current && !text && mode === "mock")) && (
+        <div className="mx-5 mb-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
+          {refs.map((f) => (
+            <span
+              key={f}
+              className="inline-flex items-center gap-1 rounded-md bg-ros-soft py-0.5 pr-0.5 pl-2 font-code text-[11.5px]"
+            >
+              {f}
+              <button
+                type="button"
+                aria-label={`Remove ${f}`}
+                onClick={() => setRefs(refs.filter((x) => x !== f))}
+                className="flex h-6 w-6 items-center justify-center rounded text-ros-muted hover:text-ros-ink"
+              >
+                <CloseIcon size={10} />
+              </button>
+            </span>
+          ))}
+          {goal && !current && !text && mode === "mock" && (
+            <button
+              type="button"
+              data-testid="demo-goal"
+              onClick={() => setText(DEMO_GOAL)}
+              className="text-ros-muted underline-offset-4 hover:text-ros-ink hover:underline"
+            >
+              Use the demo goal
+            </button>
+          )}
+        </div>
+      )}
+      <form
+        onSubmit={submit}
+        className="mx-4 mt-2 mb-[18px] flex items-end gap-2 rounded-[18px] border border-ros-line bg-ros-card p-1.5 pl-2"
+      >
+        {!current && (
+          <Chip
+            selected={goal}
+            onClick={() => setGoal(!goal)}
+            className="h-9 shrink-0"
+            title="Start a workflow"
+          >
+            Goal
+          </Chip>
+        )}
+        <Popover
+          label="Reference a workspace file"
+          className="shrink-0 self-center"
+          panelClassName="top-auto bottom-[calc(100%+14px)] -left-2 w-[300px] p-1.5"
+          trigger={
+            <span
+              onPointerDown={() => setFilesWanted(true)}
+              onClick={() => setFilesWanted(true)}
+              className="flex h-9 w-7 items-center justify-center text-ros-muted"
+            >
+              <PlusIcon size={16} />
+            </span>
+          }
+        >
+          <div className="max-h-64 overflow-y-auto">
+            {fileOptions.length === 0 && (
+              <p className="px-2.5 py-2 text-[12.5px] text-ros-muted">No files yet. Add them in Files.</p>
+            )}
+            {fileOptions.map((f) => {
+              const on = refs.includes(f.path);
+              return (
+                <button
+                  key={f.path}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={!on && refs.length >= 5}
+                  onClick={() => setRefs(on ? refs.filter((x) => x !== f.path) : [...refs, f.path])}
+                  className={cn(
+                    "block min-h-9 w-full truncate rounded-lg px-2.5 text-left font-code text-[12px] hover:bg-ros-hover disabled:opacity-50",
+                    on && "bg-ros-hover text-ros-ink",
+                  )}
+                >
+                  {f.path}
+                </button>
+              );
+            })}
+          </div>
+        </Popover>
+        <label htmlFor="drawer-input" className="sr-only">
+          {current ? `Message ${current.name}` : "Message the team"}
+        </label>
+        <textarea
+          id="drawer-input"
+          rows={1}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKey}
+          placeholder={
+            goal ? "What should the team find out?" : current ? `Message ${current.name}` : "Message the team"
+          }
+          className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-[14.5px] outline-none placeholder:text-ros-muted"
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          size="icon"
+          aria-label="Send"
+          disabled={!text.trim() || send.isPending}
+          className="h-9 w-9 rounded-full"
+        >
+          <ArrowUpIcon />
+        </Button>
+      </form>
+      {send.error && (
+        <p role="alert" className="-mt-3 mb-3 px-5 text-[12.5px] text-[var(--ros-agent-4)]">
+          {(send.error as Error).message}
+        </p>
+      )}
+    </>
+  );
+});
+
+export function Drawer({
+  pid,
+  mode,
+  thread,
+  onThread,
+  agents,
+  status,
+  messages: propMessages,
+  onShowWaiting,
+  openWork = true,
+  onClose,
+}: {
+  pid: string;
+  mode: Mode | undefined;
+  thread: string;
+  onThread: (t: string) => void;
+  agents: Agent[];
+  status: AgentStatus[] | undefined;
+  messages?: Message[] | undefined;
+  onShowWaiting: () => void;
+  openWork?: boolean;
+  onClose?: () => void;
+}) {
+  const { data: fetchedMessages } = useMessages(pid, propMessages === undefined);
+  const messages = propMessages ?? fetchedMessages;
+  const byId = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a])), [agents]);
+  const current = thread === "team" ? undefined : byId[thread];
+  const shown = useMemo(
+    () => (messages ?? []).filter((m) => (m.thread ?? "team") === thread),
+    [messages, thread],
+  );
+  const needs = (status ?? []).filter((s) => s.status === "needs").length;
+  const { data: workflows } = useWorkflows(pid);
+  const latest = workflows?.[0];
+  const live = latest && !["completed", "cancelled"].includes(latest.status) ? latest : undefined;
+  const { data: manual } = useManual(pid);
+  const relay = (manual ?? []).filter(
+    (r) => r.status === "pending" && (!current || r.agent_id === current.id),
+  ).length;
+  const [manualOpen, setManualOpen] = useState(false);
 
   const scroller = useRef<HTMLDivElement>(null);
   const last = shown.at(-1);
@@ -206,7 +342,6 @@ export function Drawer({
                 agent={current}
                 mode={mode}
                 className="text-xs text-ros-muted"
-                // The drawer sits at the right edge: start the panel at the drawer's left padding.
                 panelClassName="-left-[86px] w-[320px]"
               />
             </div>
@@ -267,7 +402,20 @@ export function Drawer({
           </Button>
         </div>
       )}
-      <ManualSheet open={manualOpen} onClose={() => setManualOpen(false)} agentId={current?.id} />
+      <Sheet
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+        label="Manual Chat"
+        title="Manual Chat"
+        subtitle="Copy a prompt into the web app, paste the whole reply back, and import it. The workflow continues automatically."
+        className="max-w-3xl"
+      >
+        {manualOpen && (
+          <Suspense fallback={null}>
+            <Manual agentId={current?.id} />
+          </Suspense>
+        )}
+      </Sheet>
 
       <div
         ref={scroller}
@@ -280,114 +428,7 @@ export function Drawer({
         ))}
       </div>
 
-      {(refs.length > 0 || (goal && !current && !text && mode === "mock")) && (
-        <div className="mx-5 mb-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
-          {refs.map((f) => (
-            <span
-              key={f}
-              className="inline-flex items-center gap-1 rounded-md bg-ros-soft py-0.5 pr-0.5 pl-2 font-code text-[11.5px]"
-            >
-              {f}
-              <button
-                type="button"
-                aria-label={`Remove ${f}`}
-                onClick={() => setRefs(refs.filter((x) => x !== f))}
-                className="flex h-6 w-6 items-center justify-center rounded text-ros-muted hover:text-ros-ink"
-              >
-                <CloseIcon size={10} />
-              </button>
-            </span>
-          ))}
-          {goal && !current && !text && mode === "mock" && (
-            <button
-              type="button"
-              data-testid="demo-goal"
-              onClick={() => setText(DEMO_GOAL)}
-              className="text-ros-muted underline-offset-4 hover:text-ros-ink hover:underline"
-            >
-              Use the demo goal
-            </button>
-          )}
-        </div>
-      )}
-      <form
-        onSubmit={submit}
-        className="mx-4 mt-2 mb-[18px] flex items-end gap-2 rounded-[18px] border border-ros-line bg-ros-card p-1.5 pl-2"
-      >
-        {!current && (
-          <Chip
-            selected={goal}
-            onClick={() => setGoal(!goal)}
-            className="h-9 shrink-0"
-            title="Start a workflow"
-          >
-            Goal
-          </Chip>
-        )}
-        <Popover
-          label="Reference a workspace file"
-          className="shrink-0 self-center"
-          panelClassName="top-auto bottom-[calc(100%+14px)] -left-2 w-[300px] p-1.5"
-          trigger={
-            <span className="flex h-9 w-7 items-center justify-center text-ros-muted">
-              <PlusIcon size={16} />
-            </span>
-          }
-        >
-          <div className="max-h-64 overflow-y-auto">
-            {fileOptions.length === 0 && (
-              <p className="px-2.5 py-2 text-[12.5px] text-ros-muted">No files yet. Add them in Files.</p>
-            )}
-            {fileOptions.map((f) => {
-              const on = refs.includes(f.path);
-              return (
-                <button
-                  key={f.path}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={!on && refs.length >= 5}
-                  onClick={() => setRefs(on ? refs.filter((x) => x !== f.path) : [...refs, f.path])}
-                  className={cn(
-                    "block min-h-9 w-full truncate rounded-lg px-2.5 text-left font-code text-[12px] hover:bg-ros-hover disabled:opacity-50",
-                    on && "bg-ros-hover text-ros-ink",
-                  )}
-                >
-                  {f.path}
-                </button>
-              );
-            })}
-          </div>
-        </Popover>
-        <label htmlFor="drawer-input" className="sr-only">
-          {current ? `Message ${current.name}` : "Message the team"}
-        </label>
-        <textarea
-          id="drawer-input"
-          rows={1}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={
-            goal ? "What should the team find out?" : current ? `Message ${current.name}` : "Message the team"
-          }
-          className="max-h-40 min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-[14.5px] outline-none placeholder:text-ros-muted"
-        />
-        <Button
-          type="submit"
-          variant="primary"
-          size="icon"
-          aria-label="Send"
-          disabled={!text.trim() || send.isPending}
-          className="h-9 w-9 rounded-full"
-        >
-          <ArrowUpIcon />
-        </Button>
-      </form>
-      {send.error && (
-        <p role="alert" className="-mt-3 mb-3 px-5 text-[12.5px] text-[var(--ros-agent-4)]">
-          {(send.error as Error).message}
-        </p>
-      )}
+      <DrawerComposer pid={pid} mode={mode} thread={thread} current={current} />
     </section>
   );
 }

@@ -1,23 +1,25 @@
-import { useProjectAttention } from "@/app/useProjectAttention";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
+import { useProjectAttention } from "@/app/useProjectAttention";
 import { useProjectEvents } from "@/lib/events";
+import { useAgentStatus, useAgents, useProjects } from "@/lib/queries";
 import type { Agent } from "@/lib/types";
-import { AgentSheet } from "./agents/AgentSheet";
-import { CodeSheet } from "./code/CodeSheet";
-import { FilesSheet } from "./files/FilesSheet";
-import { ProjectSettingsSheet } from "./settings/ProjectSettingsSheet";
-import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
-import { Canvas } from "./canvas/Canvas";
-import { CardList } from "./canvas/CardList";
-import { MobileStrip } from "./studio/MobileStrip";
 import { useWide } from "@/lib/useWide";
 import { Sheet } from "@/ui/Sheet";
+import { Canvas } from "./canvas/Canvas";
+import { CardList } from "./canvas/CardList";
 import { AgentSidebar } from "./studio/AgentSidebar";
 import { Drawer } from "./studio/Drawer";
+import { MobileStrip } from "./studio/MobileStrip";
 
-/** The project studio (docs/redesign-v2.md): agent sidebar with three status levels, the canvas (step
- * 6) and the conversation drawer with the team thread and one thread per agent. */
+const AgentSheet = lazy(() => import("./agents/AgentSheet").then((m) => ({ default: m.AgentSheet })));
+const ProjectSettingsSheet = lazy(() =>
+  import("./settings/ProjectSettingsSheet").then((m) => ({ default: m.ProjectSettingsSheet })),
+);
+const Files = lazy(() => import("./panels/Files").then((m) => ({ default: m.FilesPanel })));
+const Code = lazy(() => import("./panels/Code").then((m) => ({ default: m.CodePanel })));
+
+/** The project studio (docs/redesign-v2.md): agent sidebar, canvas and conversation drawer. */
 export function StudioShell() {
   const pid = useParams().pid ?? "";
   useProjectEvents(pid);
@@ -26,15 +28,11 @@ export function StudioShell() {
   const project = projects?.find((p) => p.id === pid);
   const { data: allAgents } = useAgents(pid);
   const { data: status } = useAgentStatus(pid);
-  const { data: messages } = useMessages(pid);
   const agents = (allAgents ?? []).filter((a) => a.enabled);
   const [picked, setPicked] = useState("team");
   const thread = picked === "team" || agents.some((a) => a.id === picked) ? picked : "team";
-  // The Agent sheet: closed, a new agent (null) or one agent.
   const [sheet, setSheet] = useState<{ agent: Agent | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // The Files sheet, in the URL so any link can open it (`?file=` the folder, `?file=<path>` one file):
-  // closed (undefined), the folder (null) or one file.
   const [params, setParams] = useSearchParams();
   const file = params.has("file") ? params.get("file") || null : undefined;
   const setFile = (f: string | null | undefined) =>
@@ -50,7 +48,6 @@ export function StudioShell() {
   const [codeOpen, setCodeOpen] = useState(false);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
   const wide = useWide();
-  // Phones: the drawer is a bottom sheet, opened from the bar at the bottom or an agent's mark.
   const [talk, setTalk] = useState(false);
   const showWaiting = () => {
     const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
@@ -63,18 +60,36 @@ export function StudioShell() {
   };
   const needs = (status ?? []).filter((s) => s.status === "needs").length;
   const sheets = (
-    <>
-      <AgentSheet
-        pid={pid}
-        open={sheet !== null}
-        // The latest copy, so a model switched in the drawer shows in an open sheet.
-        agent={sheet?.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
-        onClose={() => setSheet(null)}
-      />
-      <ProjectSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <FilesSheet path={file} onClose={() => setFile(undefined)} />
-      <CodeSheet open={codeOpen} onClose={() => setCodeOpen(false)} />
-    </>
+    <Suspense fallback={null}>
+      {sheet !== null && (
+        <AgentSheet
+          pid={pid}
+          open
+          agent={sheet.agent ? (agents.find((a) => a.id === sheet.agent?.id) ?? sheet.agent) : null}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {settingsOpen && <ProjectSettingsSheet open onClose={() => setSettingsOpen(false)} />}
+      <Sheet
+        open={file !== undefined}
+        onClose={() => setFile(undefined)}
+        label="Files"
+        title="Files"
+        className="max-w-5xl"
+      >
+        {file !== undefined && <Files initialPath={file ?? undefined} />}
+      </Sheet>
+      <Sheet
+        open={codeOpen}
+        onClose={() => setCodeOpen(false)}
+        label="Code & runs"
+        title="Code & runs"
+        subtitle="Branches written by coding tasks, tests run by Coralfish, and sandboxed experiments."
+        className="max-w-5xl"
+      >
+        {codeOpen && <Code />}
+      </Sheet>
+    </Suspense>
   );
 
   if (!wide)
@@ -116,7 +131,6 @@ export function StudioShell() {
             onThread={setPicked}
             agents={agents}
             status={status}
-            messages={messages}
             onShowWaiting={showWaiting}
             onClose={() => setTalk(false)}
           />
@@ -156,7 +170,6 @@ export function StudioShell() {
         onThread={setPicked}
         agents={agents}
         status={status}
-        messages={messages}
         onShowWaiting={showWaiting}
       />
       {sheets}

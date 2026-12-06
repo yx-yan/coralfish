@@ -64,11 +64,3 @@ export function MemoryStatusBadge({ status }: { status: MemoryItem["status"] }) 
 }
 
 export const PRIORITY_TONE: Record<string, Tone> = { high: "red", medium: "amber", low: "zinc" };
-
-export function SimulatedBadge() {
-  return (
-    <Badge tone="violet" className="uppercase tracking-wide">
-      Simulated
-    </Badge>
-  );
-}

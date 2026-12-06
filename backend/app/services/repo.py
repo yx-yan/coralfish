@@ -1,15 +1,4 @@
-"""Read-only view of a local git repository attached to a project (ADR 0008, step 1).
-
-Coralfish never copies, moves or writes the repository. Agents see only the files that git itself
-would show: tracked files plus untracked files that are not ignored (`git ls-files --cached --others
---exclude-standard`). Ignored data and run outputs (for example `runs/`) are therefore invisible.
-On top of that, secrets patterns and `.git/` are always hidden, symbolic links are never followed,
-and binary files are not read.
-
-Every path goes through `RepoView.resolve`, with the same rules as `Workspace.resolve`: relative
-paths only, no `..`, no NUL bytes, no symbolic link anywhere along the path, and the resolved
-target must stay inside the repository.
-"""
+"""Read-only view of a local git repository attached to a project (ADR 0008, step 1)."""
 
 from __future__ import annotations
 
@@ -18,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import time
 from collections.abc import Callable
@@ -25,7 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-# Never shown to agents, even when tracked by git.
+from app.services.workspace import AppError, confined_resolve
+
 DENY_PATTERNS = (
     ".git",
     ".env",
@@ -43,14 +34,16 @@ DENY_PATTERNS = (
     "credentials*",
     "*secret*",
 )
-MAX_FILE_BYTES = 1_000_000  # larger files are not searched
+_DENY_RE = re.compile("|".join(fnmatch.translate(p) for p in DENY_PATTERNS), re.IGNORECASE)
+MAX_FILE_BYTES = 1_000_000
 LIST_CACHE_S = 5.0
+COMMAND_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+MAX_COMMANDS = 10
+MAX_DATA_DIRS = 5
 
 
-class RepoError(Exception):
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class RepoError(AppError):
+    pass
 
 
 @dataclass
@@ -61,12 +54,10 @@ class RepoEntry:
 
 
 def denied(rel: str) -> bool:
-    """True when any part of the path matches a secrets pattern or is `.git`."""
-    return any(fnmatch.fnmatch(part.lower(), pat) for part in PurePosixPath(rel).parts for pat in DENY_PATTERNS)
+    return any(_DENY_RE.match(part) for part in rel.replace("\\", "/").split("/") if part)
 
 
 def validate_repo_path(raw: str) -> Path:
-    """The path a human may attach: an absolute, existing git working tree without symlinked root."""
     if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
         raise RepoError("Give the absolute path of a local git repository.")
     p = Path(os.path.expanduser(raw.strip()))
@@ -81,8 +72,6 @@ def validate_repo_path(raw: str) -> Path:
 
 
 def validate_python(raw: str) -> dict[str, Any]:
-    """The interpreter a human sets for coding tasks: absolute, executable, and runnable. Its
-    `sys.prefix` and `sys.base_prefix` become the only extra folders the sandbox may read."""
     if not isinstance(raw, str) or not raw.strip() or "\x00" in raw or any(c in raw for c in '"\\\n'):
         raise RepoError("Give the absolute path of a Python interpreter.")
     p = Path(os.path.expanduser(raw.strip()))
@@ -101,7 +90,7 @@ def validate_python(raw: str) -> dict[str, Any]:
         raise RepoError(f"Could not run that interpreter: {e}") from e
     prefixes = list(dict.fromkeys(str(Path(x).resolve()) for x in (prefix, base_prefix)))
     for x in prefixes:
-        if Path(x) == Path.home() or Path(x) == Path("/"):
+        if Path(x) in (Path.home(), Path("/")):
             raise RepoError(f"The interpreter's prefix {x} is too broad to grant read access to.")
     return {"python": str(p), "prefixes": prefixes, "version": version.split()[0]}
 
@@ -120,16 +109,7 @@ def validate_pythonpath(raw: list[str], repo_root: Path) -> list[str]:
     return out
 
 
-COMMAND_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-MAX_COMMANDS = 10
-MAX_DATA_DIRS = 5
-
-
 def validate_test_commands(raw: dict[str, str]) -> dict[str, list[str]]:
-    """Test commands a human names for jobs (ADR 0008 step 4): {name: command line}. A line is split
-    like a shell would split it, but never run by a shell. `{python}` (the project's interpreter) is
-    the only placeholder and may only start the command; anything else must be an absolute path to an
-    executable. Agents choose a name, never the arguments."""
     if not isinstance(raw, dict) or len(raw) > MAX_COMMANDS:
         raise RepoError(f"Give at most {MAX_COMMANDS} test commands, each as name: command line.")
     out: dict[str, list[str]] = {}
@@ -156,8 +136,6 @@ def validate_test_commands(raw: dict[str, str]) -> dict[str, list[str]]:
 
 
 def validate_data_dirs(raw: list[str], forbidden: list[Path]) -> list[str]:
-    """Folders outside the repository that jobs may read (data sets). Never the home folder or a
-    folder above it, a hidden folder in it (credentials live there), or Coralfish's own data."""
     if not isinstance(raw, list) or len(raw) > MAX_DATA_DIRS:
         raise RepoError(f"Give at most {MAX_DATA_DIRS} data folders.")
     home = Path.home().resolve()
@@ -185,15 +163,15 @@ class RepoView:
     def __init__(self, root: str | Path):
         self.root = Path(root).resolve()
         self._files: list[str] | None = None
+        self._files_set: frozenset[str] = frozenset()
+        self._sizes: dict[str, int] = {}
         self._files_at = 0.0
 
     @property
     def name(self) -> str:
         return self.root.name
 
-    # ---- which files exist -------------------------------------------------------------------
     def files(self) -> list[str]:
-        """Visible files (relative POSIX paths), sorted. Cached for a few seconds."""
         if self._files is not None and time.monotonic() - self._files_at < LIST_CACHE_S:
             return self._files
         try:
@@ -207,36 +185,46 @@ class RepoView:
             ).stdout
         except (OSError, subprocess.SubprocessError) as e:
             raise RepoError(f"Could not list the repository with git: {e}", 500) from e
-        names = {n.decode("utf-8", errors="replace") for n in out.split(b"\0") if n}
-        visible = []
-        for rel in names:
-            if denied(rel):
+        root_str = str(self.root)
+        dir_ok: dict[str, bool] = {"": True}
+
+        def safe_dir(rel_dir: str) -> bool:
+            if rel_dir in dir_ok:
+                return dir_ok[rel_dir]
+            parent, _, _ = rel_dir.rpartition("/")
+            ok = safe_dir(parent) and not os.path.islink(f"{root_str}/{rel_dir}")
+            dir_ok[rel_dir] = ok
+            return ok
+
+        visible: list[str] = []
+        sizes: dict[str, int] = {}
+        seen: set[str] = set()
+        for raw_name in out.split(b"\0"):
+            if not raw_name:
+                continue
+            rel = raw_name.decode("utf-8", errors="replace")
+            if rel in seen or ".." in rel.split("/") or denied(rel):
+                continue
+            seen.add(rel)
+            parent, _, _ = rel.rpartition("/")
+            if not safe_dir(parent):
                 continue
             try:
-                p = self.resolve(rel)
-            except RepoError:
+                st = os.lstat(f"{root_str}/{rel}")
+            except OSError:
                 continue
-            if p.is_file():
+            if stat.S_ISREG(st.st_mode):
                 visible.append(rel)
-        self._files = sorted(visible)
+                sizes[rel] = st.st_size
+        visible.sort()
+        self._files = visible
+        self._files_set = frozenset(visible)
+        self._sizes = sizes
         self._files_at = time.monotonic()
         return self._files
 
     def resolve(self, rel: str) -> Path:
-        if not isinstance(rel, str) or "\x00" in rel:
-            raise RepoError("A relative repository path is required.")
-        p = PurePosixPath(rel.strip().replace("\\", "/"))
-        if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
-            raise RepoError("Path is outside the repository.", 403)
-        parts = [part for part in p.parts if part not in ("", ".")]
-        cur = self.root
-        for part in parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise RepoError("Symbolic links in the repository are not followed.", 403)
-        resolved = cur.resolve()
-        if resolved != self.root and not resolved.is_relative_to(self.root):
-            raise RepoError("Path is outside the repository.", 403)
+        cur, parts = confined_resolve(self.root, rel, allow_root=True, err_cls=RepoError, label="repository")
         if parts and denied("/".join(parts)):
             raise RepoError("This path is hidden from agents (git internals or secrets).", 403)
         return cur
@@ -244,12 +232,9 @@ class RepoView:
     def _norm(self, rel: str) -> str:
         return "/".join(part for part in PurePosixPath(rel.strip().replace("\\", "/")).parts if part not in ("", "."))
 
-    # ---- reading -------------------------------------------------------------------------------
     def list(
         self, prefix: str = "", limit: int = 300, allow: Callable[[str], bool] | None = None
     ) -> tuple[list[RepoEntry], bool]:
-        """Direct children of a folder: sub-folders and files. Returns (entries, truncated).
-        `allow` limits the files considered (a task's read scope)."""
         self.resolve(prefix or ".")
         base = self._norm(prefix)
         lead = f"{base}/" if base else ""
@@ -262,7 +247,7 @@ class RepoView:
             if "/" in rest:
                 dirs.setdefault(lead + rest.split("/", 1)[0], None)
             else:
-                entries.append(RepoEntry(f, "file", (self.root / f).stat().st_size))
+                entries.append(RepoEntry(f, "file", self._sizes.get(f, 0)))
         if base and not dirs and not entries:
             raise RepoError("Folder not found (or nothing visible in it).", 404)
         out = [RepoEntry(d, "dir", 0) for d in dirs] + entries
@@ -273,7 +258,8 @@ class RepoView:
     ) -> tuple[str, bool]:
         norm = self._norm(rel)
         path = self.resolve(rel)
-        if norm not in set(self.files()):
+        self.files()
+        if norm not in self._files_set:
             raise RepoError("File not found, or ignored by git and therefore not visible.", 404)
         if allow is not None and not allow(norm):
             raise RepoError("This file is outside the task's read permission.", 403)
@@ -286,32 +272,56 @@ class RepoView:
     def search(
         self, query: str, path_glob: str = "", limit: int = 50, allow: Callable[[str], bool] | None = None
     ) -> tuple[list[str], bool]:
-        """Fixed-string, case-insensitive search. Returns ('path:line: text' lines, truncated)."""
         if not isinstance(query, str) or not query.strip() or len(query) > 200:
             raise RepoError("Search needs a query of 1-200 characters.")
-        needle = query.strip().lower()
+        needle = query.strip()
+        self.files()
+        try:
+            proc = subprocess.run(
+                ["git", "grep", "-F", "-i", "-I", "-n", "--untracked", "-e", needle],
+                cwd=self.root,
+                capture_output=True,
+                timeout=30,
+                check=False,
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"},
+            )
+        except (OSError, subprocess.SubprocessError):
+            proc = None
         hits: list[str] = []
-        for f in self.files():
+        if proc is not None and proc.returncode in (0, 1):
+            for raw_line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+                parts = raw_line.split(":", 2)
+                if len(parts) < 3:
+                    continue
+                f, lineno, text = parts
+                if f not in self._files_set or self._sizes.get(f, 0) > MAX_FILE_BYTES:
+                    continue
+                if (path_glob and not fnmatch.fnmatch(f, path_glob)) or (allow is not None and not allow(f)):
+                    continue
+                hits.append(f"{f}:{lineno}: {text.strip()[:200]}")
+                if len(hits) > limit:
+                    return hits[:limit], True
+            return hits, False
+        needle_low = needle.lower()
+        for f in self._files or []:
+            if self._sizes.get(f, 0) > MAX_FILE_BYTES:
+                continue
             if (path_glob and not fnmatch.fnmatch(f, path_glob)) or (allow is not None and not allow(f)):
                 continue
-            p = self.root / f
             try:
-                if p.stat().st_size > MAX_FILE_BYTES:
-                    continue
-                raw = p.read_bytes()
+                raw = (self.root / f).read_bytes()
             except OSError:
                 continue
             if b"\0" in raw[:8192]:
                 continue
             for i, line in enumerate(raw.decode("utf-8", errors="replace").splitlines(), 1):
-                if needle in line.lower():
+                if needle_low in line.lower():
                     hits.append(f"{f}:{i}: {line.strip()[:200]}")
                     if len(hits) > limit:
                         return hits[:limit], True
         return hits, False
 
     def folders(self, depth: int = 2, allow: Callable[[str], bool] | None = None) -> str:
-        """Folders down to `depth` levels with their file counts: a short map for later read rounds."""
         counts: dict[str, int] = {}
         files = [f for f in self.files() if allow is None or allow(f)]
         for f in files:
@@ -323,12 +333,10 @@ class RepoView:
         return "\n".join([f"./ ({top} files)", *(f"{k} ({n} files)" for k, n in sorted(counts.items()))])
 
     def tree(self, max_chars: int = 12_000, allow: Callable[[str], bool] | None = None) -> str:
-        """Every visible file with its size, one per line, for prompts. Agents can then name the files
-        they need in their first read round instead of listing folders round by round."""
         lines, used = [], 0
         files = [f for f in self.files() if allow is None or allow(f)]
         for i, f in enumerate(files):
-            line = f"{f} ({_size(self.root / f)})"
+            line = f"{f} ({_fmt_size(self._sizes.get(f, -1))})"
             if used + len(line) + 1 > max_chars:
                 lines.append(f"... {len(files) - i} more files: use repo.list")
                 break
@@ -337,9 +345,7 @@ class RepoView:
         return "\n".join(lines)
 
 
-def _size(path: Path) -> str:
-    try:
-        n = path.stat().st_size
-    except OSError:
+def _fmt_size(n: int) -> str:
+    if n < 0:
         return "?"
     return f"{n} B" if n < 1024 else f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"

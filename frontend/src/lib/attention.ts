@@ -13,19 +13,10 @@ export function titleFor(count: number, base: string): string {
 }
 
 const KEY = "coralfish.notify";
-// Legacy localStorage key before the rename to Coralfish; read once and moved.
-const LEGACY_KEY = "researchos.notify";
 const supported = () => typeof window !== "undefined" && "Notification" in window;
 
 export function readNotifyPref(storage: Storage = localStorage): string | null {
-  const current = storage.getItem(KEY);
-  if (current !== null) return current;
-  const legacy = storage.getItem(LEGACY_KEY);
-  if (legacy !== null) {
-    storage.setItem(KEY, legacy);
-    storage.removeItem(LEGACY_KEY);
-  }
-  return legacy;
+  return storage.getItem(KEY);
 }
 
 export type DesktopAlerts = {

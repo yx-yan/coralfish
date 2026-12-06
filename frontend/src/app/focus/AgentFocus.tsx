@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import { agentLook, toneColor } from "@/lib/agentLook";
-import { useAgentStatus, useAgents, useMessages, useProjects, useWorklog } from "@/lib/queries";
+import { useAgentStatus, useAgents, useProjects, useWorklog } from "@/lib/queries";
 import type { WorkStep } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
@@ -38,7 +38,6 @@ export function AgentFocus() {
   const agents = (allAgents ?? []).filter((a) => a.enabled);
   const agent = agents.find((a) => a.id === aid);
   const { data: status } = useAgentStatus(pid);
-  const { data: messages } = useMessages(pid);
   const [wid, setWid] = useState<string | null>(null);
   const { data: log } = useWorklog(pid, aid, wid);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -233,7 +232,6 @@ export function AgentFocus() {
         onThread={(t) => navigate(t === "team" ? `/p/${pid}` : `/p/${pid}/a/${t}`)}
         agents={agents}
         status={status}
-        messages={messages}
         onShowWaiting={() => navigate(`/p/${pid}`)}
         openWork={false}
       />

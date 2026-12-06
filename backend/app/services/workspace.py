@@ -3,18 +3,21 @@
 Every path that reaches the filesystem goes through `Workspace.resolve`, which rejects absolute
 paths, `..` segments, NUL bytes and symbolic links anywhere along the path, then checks that the
 fully resolved target is still inside the workspace root.
+
+An *in-place* workspace (ADR 0011) is a folder the owner already had, opened as the project: it has
+no fixed subfolders, `canvas.json` at its root is an ordinary file, and nothing under `.git/` or
+`.coralfish/` can be written through it.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-# The folders every project has (ADR 0009). Projects from before ADR 0009 may also have code/; it is
-# left alone. Code lives in the attached repository and in task worktrees, never here.
 WORKSPACE_DIRS = (
     "context",
     "literature",
@@ -26,22 +29,64 @@ WORKSPACE_DIRS = (
     "documents",
     "decisions",
 )
-# Formal documents (e.g. thesis chapters). Agent writes here always need human approval.
 PROTECTED_DIRS = frozenset({"documents"})
-# Owned by Coralfish itself (ADR 0009): the canvas layout and the project marker. Nothing that goes
-# through the workspace (agents, uploads) may write or delete them. Compared case-insensitively
-# because macOS file systems usually are. `.researchos` stays reserved as the legacy marker name.
-RESERVED_NAMES = frozenset({"canvas.json", ".coralfish", ".researchos"})
+RESERVED_NAMES = frozenset({"canvas.json", ".coralfish"})
+IN_PLACE_RESERVED = frozenset({".coralfish"})
+RECORD_DIRS = ("reports", "decisions")
+IN_PLACE_RECORDS = ".coralfish"
+# Folders a listing of an in-place workspace skips: installed dependencies and caches.
+SKIP_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages"})
+MAX_LIST_ENTRIES = 5_000
 TEXT_SUFFIXES = frozenset(
     {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
 )
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 
 
-class WorkspaceError(Exception):
+class AppError(Exception):
+    """Domain error with an HTTP status code, handled uniformly at the API boundary."""
+
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
         self.status = status
+
+
+class WorkspaceError(AppError):
+    pass
+
+
+def atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def confined_resolve(
+    root: Path,
+    rel: str,
+    *,
+    allow_root: bool = False,
+    err_cls: type[AppError] = WorkspaceError,
+    label: str = "project workspace",
+) -> tuple[Path, list[str]]:
+    if not isinstance(rel, str) or "\x00" in rel or (not allow_root and not rel.strip()):
+        raise err_cls(f"A relative {label} path is required.")
+    p = PurePosixPath(rel.strip().replace("\\", "/"))
+    if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
+        raise err_cls(f"Path is outside the {label}.", 403)
+    parts = [part for part in p.parts if part not in ("", ".")]
+    if not parts and not allow_root:
+        raise err_cls(f"A relative {label} path is required.")
+    cur = root
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise err_cls(f"Symbolic links are not allowed in the {label}.", 403)
+    resolved = cur.resolve()
+    if resolved != root and not resolved.is_relative_to(root):
+        raise err_cls(f"Path is outside the {label}.", 403)
+    return cur, parts
 
 
 @dataclass
@@ -61,32 +106,20 @@ def sanitize_filename(name: str) -> str:
 
 
 class Workspace:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, in_place: bool = False):
         self.root = root.resolve()
+        self.in_place = in_place
 
     def ensure(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
+        if self.in_place:
+            return
         for d in WORKSPACE_DIRS:
             (self.root / d).mkdir(exist_ok=True)
 
     # -------------------------------------------------------------------------------------------
     def resolve(self, rel: str) -> Path:
-        if not isinstance(rel, str) or not rel.strip() or "\x00" in rel:
-            raise WorkspaceError("A relative workspace path is required.")
-        p = PurePosixPath(rel.strip().replace("\\", "/"))
-        if p.is_absolute() or any(part == ".." for part in p.parts) or p.parts[:1] == ("~",):
-            raise WorkspaceError("Path is outside the project workspace.", 403)
-        parts = [part for part in p.parts if part not in ("", ".")]
-        if not parts:
-            raise WorkspaceError("A relative workspace path is required.")
-        cur = self.root
-        for part in parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise WorkspaceError("Symbolic links are not allowed in the workspace.", 403)
-        resolved = cur.resolve()
-        if resolved != self.root and not resolved.is_relative_to(self.root):
-            raise WorkspaceError("Path is outside the project workspace.", 403)
+        cur, _ = confined_resolve(self.root, rel, err_cls=WorkspaceError, label="project workspace")
         return cur
 
     def rel(self, path: Path) -> str:
@@ -97,25 +130,47 @@ class Workspace:
         return PurePosixPath(rel.replace("\\", "/")).parts[0]
 
     def _check_not_reserved(self, path: Path) -> None:
-        if path != self.root and self.rel(path).split("/")[0].lower() in RESERVED_NAMES:
-            raise WorkspaceError(f"'{self.rel(path)}' is managed by Coralfish and cannot be changed here.", 403)
+        if path == self.root:
+            return
+        rel = self.rel(path)
+        reserved = IN_PLACE_RESERVED if self.in_place else RESERVED_NAMES
+        if rel.split("/")[0].lower() in reserved:
+            raise WorkspaceError(f"'{rel}' is managed by Coralfish and cannot be changed here.", 403)
+        if any(part.lower() == ".git" for part in rel.split("/")):
+            raise WorkspaceError(f"'{rel}' is inside a .git folder and cannot be changed.", 403)
+
+    def write_record(self, kind: str, name: str, content: str) -> str:
+        """Write a platform record (a report or a decision). An in-place project keeps them in
+        `.coralfish/<kind>/`, which git ignores, so the owner's folder only holds their own work."""
+        if kind not in RECORD_DIRS:
+            raise WorkspaceError(f"Unknown record folder '{kind}'.")
+        if not self.in_place:
+            return self.write_text(f"{kind}/{name}", content, overwrite=True)
+        rel = f"{IN_PLACE_RECORDS}/{kind}/{sanitize_filename(name)}"
+        atomic_write(self.resolve(rel), content)
+        return rel
 
     # -------------------------------------------------------------------------------------------
     def list(self) -> list[FileEntry]:
         out: list[FileEntry] = []
+        skip = SKIP_DIRS if self.in_place else frozenset()
         for dirpath, dirnames, filenames in os.walk(self.root, followlinks=False):
+            if len(out) >= MAX_LIST_ENTRIES:
+                break
             d = Path(dirpath)
-            dirnames[:] = sorted(n for n in dirnames if not (d / n).is_symlink() and not n.startswith("."))
+            dirnames[:] = sorted(
+                n for n in dirnames if not (d / n).is_symlink() and not n.startswith(".") and n not in skip
+            )
             for n in dirnames:
                 st = (d / n).stat()
-                out.append(FileEntry(self.rel(d / n), "dir", 0, _mtime(st.st_mtime)))
+                out.append(FileEntry(self.rel(d / n), "dir", 0, _mtime(st.st_mtime)))  # noqa: PERF401
             for n in sorted(filenames):
                 f = d / n
                 if f.is_symlink() or n.startswith("."):
                     continue
                 st = f.stat()
                 out.append(FileEntry(self.rel(f), "file", st.st_size, _mtime(st.st_mtime)))
-        return out
+        return out[:MAX_LIST_ENTRIES]
 
     def exists(self, rel: str) -> bool:
         return self.resolve(rel).exists()
@@ -157,7 +212,7 @@ class Workspace:
 
     def delete(self, rel: str) -> None:
         path = self.resolve(rel)
-        if path == self.root or (path.parent == self.root and path.name in WORKSPACE_DIRS):
+        if path == self.root or (not self.in_place and path.parent == self.root and path.name in WORKSPACE_DIRS):
             raise WorkspaceError("Top-level workspace folders cannot be deleted.", 403)
         self._check_not_reserved(path)
         if not path.exists():

@@ -241,12 +241,14 @@ class StaffingMixin:
         self, s: Session, wf: Workflow, plan: prompts.Plan, proposals: list[dict[str, Any]], manager: Agent
     ) -> None:
         n = len(proposals)
-        a = Approval(
-            project_id=wf.project_id,
-            workflow_id=wf.id,
+        plural = "s" if n > 1 else ""
+        wf.phase, wf.status = "staffing", "waiting_approval"
+        self._request_approval(  # type: ignore[attr-defined]
+            s,
+            wf,
             agent_id=manager.id,
             kind="staffing",
-            title=f"Add {n} agent{'s' if n > 1 else ''} to the team",
+            title=f"Add {n} agent{plural} to the team",
             proposed_action="\n".join(
                 f"- @{p['handle']} {p['name']} ({p['role']}, {p['cli']}{' · ' + p['model'] if p['model'] else ''}): "
                 f"{p['reason']}"
@@ -256,19 +258,8 @@ class StaffingMixin:
             risk="New agents use your plan limits on the CLIs listed. They get the default tools only.",
             risk_level="low",
             payload={"plan": plan.model_dump(), "proposals": proposals, "revision": wf.revision},
+            system_note=f"Approval needed: the Manager proposes {n} new agent{plural}. Tasks start once you decide.",
         )
-        s.add(a)
-        s.flush()
-        wf.phase = "staffing"
-        wf.status = "waiting_approval"
-        self._system_message(  # type: ignore[attr-defined]
-            s,
-            wf.project_id,
-            f"Approval needed: the Manager proposes {n} new agent{'s' if n > 1 else ''}. Tasks start once you decide.",
-            wf.id,
-        )
-        self.ctx.activity(s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id)
-        self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
         self.ctx.emit(s, wf.project_id, "workflow.updated", {"id": wf.id})
 
     async def _staff(self, wf_id: str) -> bool:

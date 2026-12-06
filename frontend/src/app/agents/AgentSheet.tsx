@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";
+import { type AgentTone, TONES, agentLook, pickedTone, toneColor, toneValue } from "@/lib/agentLook";
 import { api, p } from "@/lib/api";
 import { useSettings } from "@/lib/queries";
-import { type AgentTone, TONES, agentLook, pickedTone, toneColor, toneValue } from "@/lib/agentLook";
 import type { Agent, CliId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
@@ -18,35 +18,6 @@ const ROLES: { id: Agent["role"]; label: string }[] = [
   { id: "reviewer", label: "Reviewer" },
   { id: "manager", label: "Manager" },
 ];
-
-const field =
-  "rounded-xl border border-ros-line bg-ros-bg px-3.5 outline-none focus:border-ros-line2 leading-relaxed";
-
-function Label({ htmlFor, children }: { htmlFor?: string; children: string }) {
-  return (
-    <label htmlFor={htmlFor} className="text-[12.5px] text-ros-muted">
-      {children}
-    </label>
-  );
-}
-
-type Draft = {
-  name: string;
-  role: Agent["role"];
-  cli: CliId;
-  cli_model: string | null;
-  color: string;
-  description: string;
-  system_prompt: string;
-  handle: string;
-  tools: string[];
-  reasoning_effort: Agent["reasoning_effort"];
-  /** Paid API mode only; an empty provider on a new agent takes the backend's default. */
-  provider: string;
-  model: string;
-  max_output_tokens: number;
-};
-
 const EFFORTS: { id: Agent["reasoning_effort"]; label: string }[] = [
   { id: null, label: "Default" },
   { id: "low", label: "Low" },
@@ -54,11 +25,86 @@ const EFFORTS: { id: Agent["reasoning_effort"]; label: string }[] = [
   { id: "max", label: "Max" },
 ];
 const NEW_TOOLS = ["workspace.read_file", "workspace.write_note"];
+const field =
+  "rounded-xl border border-ros-line bg-ros-bg px-3.5 outline-none focus:border-ros-line2 leading-relaxed";
+
+function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="text-[12.5px] text-ros-muted">
+          {label}
+        </label>
+      ) : (
+        <span className="text-[12.5px] text-ros-muted">{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function RadioChips<T extends string | null>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <Row label={label}>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <Chip
+            key={o.label}
+            role="radio"
+            aria-checked={value === o.id}
+            selected={value === o.id}
+            onClick={() => onChange(o.id)}
+          >
+            {o.label}
+          </Chip>
+        ))}
+      </div>
+    </Row>
+  );
+}
+
+function Fold({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-xl border border-ros-line px-3.5 py-1">
+      <summary className="flex min-h-10 cursor-pointer items-center text-[13px] text-ros-muted select-none hover:text-ros-ink">
+        {label}
+      </summary>
+      <div className="flex flex-col gap-4 pt-2 pb-3">{children}</div>
+    </details>
+  );
+}
+
+type Draft = Pick<
+  Agent,
+  | "name"
+  | "role"
+  | "cli"
+  | "cli_model"
+  | "color"
+  | "description"
+  | "system_prompt"
+  | "handle"
+  | "tools"
+  | "reasoning_effort"
+  | "provider"
+  | "model"
+  | "max_output_tokens"
+>;
 
 const draftOf = (a: Agent | null): Draft => ({
   name: a?.name ?? "",
   role: a?.role ?? "custom",
-  cli: a?.cli ?? "claude_code",
+  cli: (a?.cli ?? "claude_code") as CliId,
   cli_model: a?.cli_model ?? null,
   color: a?.color ?? "",
   description: a?.description ?? "",
@@ -71,21 +117,6 @@ const draftOf = (a: Agent | null): Draft => ({
   max_output_tokens: a?.max_output_tokens ?? 4000,
 });
 
-/** A folded group of less used fields. */
-function Fold({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <details className="group rounded-xl border border-ros-line px-3.5 py-1">
-      <summary className="flex min-h-10 cursor-pointer items-center text-[13px] text-ros-muted select-none hover:text-ros-ink">
-        {label}
-      </summary>
-      <div className="flex flex-col gap-4 pt-2 pb-3">{children}</div>
-    </details>
-  );
-}
-
-/** New / edit agent (docs/redesign-v2.md 4): name, role, CLI, model, colour, what it does, and the
- * instructions folded away. Editing adds Archive: an agent with history is kept for the record, one
- * without is deleted. */
 function AgentForm({
   pid,
   agent,
@@ -122,15 +153,13 @@ function AgentForm({
         tools: d.tools,
         reasoning_effort: d.reasoning_effort,
         max_output_tokens: Number(d.max_output_tokens),
-        // Only when changed, so saving an agent never touches its paid-API fields by accident.
         ...(d.provider &&
         d.model.trim() &&
         (d.provider !== agent?.provider || d.model.trim() !== agent?.model)
           ? { provider: d.provider, model: d.model.trim() }
           : {}),
         ...(pickedTone(d.color) ? { color: d.color } : {}),
-        ...(agent && d.handle.trim() !== agent.handle ? { handle: d.handle.trim() } : {}),
-        ...(!agent && d.handle.trim() ? { handle: d.handle.trim() } : {}),
+        ...(d.handle.trim() && d.handle.trim() !== agent?.handle ? { handle: d.handle.trim() } : {}),
       };
       return agent
         ? api.patch<Agent>(p(pid, `/agents/${agent.id}`), body)
@@ -180,8 +209,7 @@ function AgentForm({
         </Button>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="ag-name">Name</Label>
+      <Row label="Name" htmlFor="ag-name">
         <input
           id="ag-name"
           value={d.name}
@@ -190,57 +218,29 @@ function AgentForm({
           required
           className={cn(field, "h-11 text-[16px]")}
         />
-      </div>
+      </Row>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] text-ros-muted">Role</span>
-        <div role="radiogroup" aria-label="Role" className="flex flex-wrap gap-1.5">
-          {ROLES.map((r) => (
-            <Chip
-              key={r.id}
-              role="radio"
-              aria-checked={d.role === r.id}
-              selected={d.role === r.id}
-              onClick={() => set("role", r.id)}
-            >
-              {r.label}
-            </Chip>
-          ))}
-        </div>
-      </div>
+      <RadioChips label="Role" options={ROLES} value={d.role} onChange={(v) => set("role", v)} />
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] text-ros-muted">Runs on</span>
+      <Row label="Runs on">
         <CliChoice
           value={d.cli}
           onChange={(cli) => setD((x) => ({ ...x, cli, cli_model: cli === x.cli ? x.cli_model : null }))}
         />
-      </div>
+      </Row>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] text-ros-muted">Model</span>
+      <Row label="Model">
         <ModelChoice key={d.cli} cli={d.cli} value={d.cli_model} onChange={(m) => set("cli_model", m)} />
-      </div>
+      </Row>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] text-ros-muted">Effort</span>
-        <div role="radiogroup" aria-label="Effort" className="flex flex-wrap gap-1.5">
-          {EFFORTS.map((e) => (
-            <Chip
-              key={e.label}
-              role="radio"
-              aria-checked={d.reasoning_effort === e.id}
-              selected={d.reasoning_effort === e.id}
-              onClick={() => set("reasoning_effort", e.id)}
-            >
-              {e.label}
-            </Chip>
-          ))}
-        </div>
-      </div>
+      <RadioChips
+        label="Effort"
+        options={EFFORTS}
+        value={d.reasoning_effort}
+        onChange={(v) => set("reasoning_effort", v)}
+      />
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[12.5px] text-ros-muted">Colour</span>
+      <Row label="Colour">
         <div role="radiogroup" aria-label="Colour" className="flex gap-1">
           {Array.from({ length: TONES }, (_, i) => (i + 1) as AgentTone).map((t) => (
             <button
@@ -262,10 +262,9 @@ function AgentForm({
             </button>
           ))}
         </div>
-      </div>
+      </Row>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="ag-what">What it does</Label>
+      <Row label="What it does" htmlFor="ag-what">
         <textarea
           id="ag-what"
           value={d.description}
@@ -274,11 +273,10 @@ function AgentForm({
           maxLength={2000}
           className={cn(field, "resize-y py-2.5")}
         />
-      </div>
+      </Row>
 
       <Fold label="Instructions">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ag-handle">Handle</Label>
+        <Row label="Handle" htmlFor="ag-handle">
           <input
             id="ag-handle"
             value={d.handle}
@@ -287,9 +285,8 @@ function AgentForm({
             maxLength={40}
             className={cn(field, "h-10 font-code text-[12.5px]")}
           />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ag-prompt">System prompt</Label>
+        </Row>
+        <Row label="System prompt" htmlFor="ag-prompt">
           <textarea
             id="ag-prompt"
             value={d.system_prompt}
@@ -298,7 +295,7 @@ function AgentForm({
             maxLength={20000}
             className={cn(field, "resize-y py-2.5 font-code text-[12.5px]")}
           />
-        </div>
+        </Row>
       </Fold>
 
       <Fold label="Tools">
@@ -341,8 +338,7 @@ function AgentForm({
             ? "Used only when the project runs in Paid API mode."
             : "Paid API mode is off on this install; these fields are kept for when it is turned on."}
         </p>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ag-provider">API provider</Label>
+        <Row label="API provider" htmlFor="ag-provider">
           <select
             id="ag-provider"
             value={d.provider}
@@ -360,9 +356,8 @@ function AgentForm({
               </option>
             ))}
           </select>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ag-model">API model</Label>
+        </Row>
+        <Row label="API model" htmlFor="ag-model">
           <input
             id="ag-model"
             value={d.model}
@@ -371,9 +366,8 @@ function AgentForm({
             maxLength={80}
             className={cn(field, "h-10 font-code text-[12.5px]")}
           />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ag-max">Max output tokens per call</Label>
+        </Row>
+        <Row label="Max output tokens per call" htmlFor="ag-max">
           <input
             id="ag-max"
             type="number"
@@ -383,7 +377,7 @@ function AgentForm({
             onChange={(e) => set("max_output_tokens", Number(e.target.value))}
             className={cn(field, "h-10 w-40 font-code text-[12.5px]")}
           />
-        </div>
+        </Row>
       </Fold>
 
       {error && (
@@ -418,67 +412,51 @@ function AgentForm({
   );
 }
 
-/** Archived agents of the project, each with Restore. Shown under the New agent form. */
-function Archived({ pid, all }: { pid: string; all: Agent[] }) {
+function InactiveAgents({ pid, all }: { pid: string; all: Agent[] }) {
   const qc = useQueryClient();
-  const restore = useMutation({
-    mutationFn: (id: string) => api.post<Agent>(p(pid, `/agents/${id}/restore`)),
+  const revive = useMutation({
+    mutationFn: ({ id, restore }: { id: string; restore: boolean }) =>
+      restore
+        ? api.post<Agent>(p(pid, `/agents/${id}/restore`))
+        : api.patch<Agent>(p(pid, `/agents/${id}`), { enabled: true }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["agents", pid] });
       qc.invalidateQueries({ queryKey: ["agent-status", pid] });
     },
   });
-  const turnOn = useMutation({
-    mutationFn: (id: string) => api.patch<Agent>(p(pid, `/agents/${id}`), { enabled: true }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["agents", pid] });
-      qc.invalidateQueries({ queryKey: ["agent-status", pid] });
+  const groups = [
+    {
+      title: "Turned off",
+      action: "Turn on",
+      restore: false,
+      items: all.filter((a) => !a.archived_at && !a.enabled),
     },
-  });
-  const archived = all.filter((a) => a.archived_at);
-  // Turned off in the classic Agents page: hidden from the studio, so they are listed here.
-  const off = all.filter((a) => !a.archived_at && !a.enabled);
-  if (!archived.length && !off.length) return null;
+    { title: "Archived", action: "Restore", restore: true, items: all.filter((a) => a.archived_at) },
+  ].filter((g) => g.items.length > 0);
+  if (!groups.length) return null;
   return (
     <div className="border-t border-ros-line px-8 py-5">
-      {off.length > 0 && (
-        <>
-          <div className="text-[12.5px] text-ros-muted">Turned off</div>
-          <ul className="mt-2 mb-3 flex flex-col">
-            {off.map((a) => (
+      {groups.map((g, gi) => (
+        <div key={g.title} className={gi > 0 ? "mt-3" : undefined}>
+          <div className="text-[12.5px] text-ros-muted">{g.title}</div>
+          <ul className="mt-2 flex flex-col">
+            {g.items.map((a) => (
               <li key={a.id} className="flex items-center gap-3 py-1">
                 <AgentMark {...agentLook(a.position, a.color)} size={22} />
                 <span className="min-w-0 flex-1 truncate">{a.name}</span>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => turnOn.mutate(a.id)}
-                  disabled={turnOn.isPending}
+                  onClick={() => revive.mutate({ id: a.id, restore: g.restore })}
+                  disabled={revive.isPending}
                 >
-                  Turn on
+                  {g.action}
                 </Button>
               </li>
             ))}
           </ul>
-        </>
-      )}
-      {archived.length > 0 && <div className="text-[12.5px] text-ros-muted">Archived</div>}
-      <ul className="mt-2 flex flex-col">
-        {archived.map((a) => (
-          <li key={a.id} className="flex items-center gap-3 py-1">
-            <AgentMark {...agentLook(a.position, a.color)} size={22} />
-            <span className="min-w-0 flex-1 truncate">{a.name}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => restore.mutate(a.id)}
-              disabled={restore.isPending}
-            >
-              Restore
-            </Button>
-          </li>
-        ))}
-      </ul>
+        </div>
+      ))}
     </div>
   );
 }
@@ -490,12 +468,10 @@ export function AgentSheet({
   onClose,
 }: {
   pid: string;
-  /** null = a new agent. */
   agent: Agent | null;
   open: boolean;
   onClose: () => void;
 }) {
-  // Every agent, archived ones too: positions are never reused (the backend takes max + 1).
   const { data: all } = useQuery({
     queryKey: ["agents", pid, "archived"],
     queryFn: () => api.get<Agent[]>(p(pid, "/agents?archived=true")),
@@ -516,7 +492,7 @@ export function AgentSheet({
         nextPosition={nextPosition}
         onClose={onClose}
       />
-      {!agent && <Archived pid={pid} all={all ?? []} />}
+      {!agent && <InactiveAgents pid={pid} all={all ?? []} />}
     </Sheet>
   );
 }

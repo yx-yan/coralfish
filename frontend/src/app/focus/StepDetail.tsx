@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { DiffView } from "@/app/panels/Code";
 import { Markdown } from "@/components/Markdown";
 import { api, p } from "@/lib/api";
 import type { WorkStep } from "@/lib/types";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/Button";
 import { ApprovalDetails } from "../approvals/ApprovalDetails";
 import { useDecide } from "../useDecide";
@@ -18,23 +18,10 @@ function Diff({ pid, taskId }: { pid: string; taskId: string }) {
   if (!data) return <p className="text-[13px] text-ros-muted">Loading…</p>;
   return (
     <div>
-      <div className="font-code text-xs text-ros-muted">
+      <div className="mb-2 font-code text-xs text-ros-muted">
         {data.branch} · {data.diffstat}
       </div>
-      <pre className="mt-2 max-h-[420px] overflow-auto rounded-[14px] border border-ros-line bg-ros-code px-4 py-3 font-code text-[12.5px] leading-[1.7]">
-        {data.diff.split("\n").map((line, i) => (
-          <div
-            key={i}
-            className={cn(
-              line.startsWith("+") && !line.startsWith("+++") && "text-[var(--ros-agent-2)]",
-              line.startsWith("-") && !line.startsWith("---") && "text-[var(--ros-agent-4)]",
-              line.startsWith("@@") && "text-ros-muted",
-            )}
-          >
-            {line || " "}
-          </div>
-        ))}
-      </pre>
+      <DiffView text={data.diff} />
     </div>
   );
 }

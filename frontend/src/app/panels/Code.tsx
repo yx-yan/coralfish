@@ -80,7 +80,20 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
           <span className="block truncate text-xs text-zinc-500">Goal: {b.workflow_goal}</span>
         </p>
         <p className="text-xs">
-          {b.commit ? (
+          {b.in_place ? (
+            (b.applied ?? []).length > 0 ? (
+              <>
+                Written to your folder:{" "}
+                {(b.applied ?? []).map((f) => (
+                  <code key={f} className="mr-1">
+                    {f}
+                  </code>
+                ))}
+              </>
+            ) : (
+              "Nothing was written to your folder."
+            )
+          ) : b.commit ? (
             <>
               Commit <code>{b.commit.slice(0, 10)}</code> on top of <code>{base}</code>:{" "}
               {b.files.map((f) => (
@@ -93,6 +106,15 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
             "No commit (the task changed nothing that was kept)."
           )}
         </p>
+        {(b.conflicts ?? []).length > 0 && (
+          <ul className="text-xs text-amber-700 dark:text-amber-300" aria-label="Changes not written">
+            {(b.conflicts ?? []).map((r) => (
+              <li key={r.path}>
+                Not written <code>{r.path}</code>: {r.reason} (the agent's version is in the diff)
+              </li>
+            ))}
+          </ul>
+        )}
         {b.rejected.length > 0 && (
           <ul className="text-xs text-red-700 dark:text-red-300" aria-label="Discarded changes">
             {b.rejected.map((r) => (
@@ -117,7 +139,7 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
             {b.diffstat}
           </pre>
         )}
-        {!b.removed && b.commit && (
+        {!b.removed && b.commit && !b.in_place && (
           <details className="text-xs">
             <summary className="cursor-pointer text-zinc-500">Inspect or merge it yourself</summary>
             <pre className="mt-1 overflow-x-auto rounded-md bg-zinc-50 p-2 dark:bg-zinc-900">
@@ -140,13 +162,15 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
               onClick={() => {
                 if (
                   window.confirm(
-                    `Delete branch ${b.branch} and its worktree from ${repo}? Work that is not merged is lost.`,
+                    b.in_place
+                      ? "Delete the agent's working copy? Your folder is not touched."
+                      : `Delete branch ${b.branch} and its worktree from ${repo}? Work that is not merged is lost.`,
                   )
                 )
                   remove.mutate();
               }}
             >
-              Delete branch
+              {b.in_place ? "Delete working copy" : "Delete branch"}
             </Button>
           )}
         </div>
@@ -168,10 +192,13 @@ export function CodePanel() {
       <div className="space-y-6">
         <Section title="Branches">
           <div className="space-y-3 p-4">
-            {!project?.repo_path && <p className="text-sm text-zinc-500">No repository is attached.</p>}
-            {project?.repo_path && (branches ?? []).length === 0 && (
-              <p className="text-sm text-zinc-500">No coding task has run yet.</p>
+            {!project?.repo_path && project?.folder.placement !== "folder" && (
+              <p className="text-sm text-zinc-500">No repository is attached.</p>
             )}
+            {(project?.repo_path || project?.folder.placement === "folder") &&
+              (branches ?? []).length === 0 && (
+                <p className="text-sm text-zinc-500">No coding task has run yet.</p>
+              )}
             {(branches ?? []).map((b) => (
               <BranchCard key={b.task_id} pid={pid} b={b} repo={project?.repo_path ?? ""} />
             ))}

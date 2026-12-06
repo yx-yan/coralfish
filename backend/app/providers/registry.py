@@ -25,16 +25,7 @@ PROVIDER_LABELS = {
 }
 
 PRICING_FILE = REPO_ROOT / "config" / "pricing.json"
-
-MODES = ("mock", "subscription", "manual", "live", "local")
-# Where Manual Chat sends a prompt for an agent assigned to each CLI.
-WEB_APPS = {
-    "claude_code": "Claude (claude.ai)",
-    "codex_cli": "ChatGPT (chatgpt.com)",
-    "gemini_cli": "Gemini (gemini.google.com)",
-    "antigravity_cli": "Gemini (gemini.google.com)",
-    "manual": "ChatGPT, Claude or Gemini",
-}
+DEFAULT_WEB_APP = "ChatGPT, Claude or Gemini"
 
 
 @dataclass
@@ -107,15 +98,17 @@ class ProviderRegistry:
         subscription: the agent's CLI if the gateway allows it, otherwise Manual Chat (no cost).
         manual: always Manual Chat. live: the agent's API provider, only if paid APIs are allowed.
         """
+        adapter = self.gateway.adapters.get(cli)
+        web_app = adapter.web_app if adapter is not None else DEFAULT_WEB_APP
         if mode == "mock":
             return Route(self.mock, "simulated")
         if mode == "manual" or (mode == "subscription" and cli == "manual"):
-            return Route(None, "manual", WEB_APPS.get(cli, WEB_APPS["manual"]), "Project is in Manual Chat mode.")
+            return Route(None, "manual", web_app, "Project is in Manual Chat mode.")
         if mode == "subscription":
             ok, reason = await self.gateway.usable(cli)
             if ok:
                 return Route(self.gateway.adapters[cli], "subscription")
-            return Route(None, "manual", WEB_APPS.get(cli, WEB_APPS["manual"]), reason)
+            return Route(None, "manual", web_app, reason)
         if mode == "live":
             if not self.settings.allow_paid_api:
                 raise ProviderError(

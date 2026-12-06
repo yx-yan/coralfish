@@ -26,8 +26,6 @@ MAX_FILE_BYTES = 2_000_000
 DIFF_CHARS = 20_000
 IDENTITY = ("Coralfish", "coralfish@localhost")
 BRANCH_PREFIX = "coralfish/"
-# Legacy branch prefix before the rename to Coralfish; `remove` still accepts it.
-LEGACY_BRANCH_PREFIX = "researchos/"
 
 
 class WorktreeError(Exception):
@@ -148,10 +146,9 @@ def check_and_commit(wt: Path, allow: Callable[[str], bool] | None, message: str
 
 
 def remove(repo_root: Path, wt: Path, branch: str | None) -> list[str]:
-    """Remove a Coralfish worktree and its `coralfish/` (or legacy `researchos/`) branch from the
-    repository. Returns what was removed. Never touches any other branch."""
+    """Remove a Coralfish worktree and its `coralfish/` branch from the repository."""
     done = []
-    if branch is not None and not branch.startswith((BRANCH_PREFIX, LEGACY_BRANCH_PREFIX)):
+    if branch is not None and not branch.startswith(BRANCH_PREFIX):
         raise WorktreeError(f"Refusing to delete '{branch}': only {BRANCH_PREFIX} branches are removed.")
     if wt.exists():
         git(repo_root, "worktree", "remove", "--force", str(wt))

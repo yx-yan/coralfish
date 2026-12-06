@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, Plus, Trash2 } from "@/ui/icons";
 import { useState } from "react";
 import { MemoryStatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";

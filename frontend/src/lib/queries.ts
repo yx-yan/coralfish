@@ -3,12 +3,11 @@ import { api, p } from "./api";
 import type {
   ActivityEvent,
   Agent,
-  AppSettings,
   AgentStatus,
-  CanvasState,
-  Worklog,
+  AppSettings,
   Approval,
   Branch,
+  CanvasState,
   Dashboard,
   FileEntry,
   GatewayStatus,
@@ -20,6 +19,7 @@ import type {
   ProjectOverview,
   Task,
   Workflow,
+  Worklog,
 } from "./types";
 
 export const keys = {
@@ -28,22 +28,25 @@ export const keys = {
   of: (pid: string, what: string, extra: unknown = null) => [what, pid, extra] as const,
 };
 
-export const useProjects = () =>
-  useQuery({ queryKey: keys.projects, queryFn: () => api.get<Project[]>("/api/projects") });
-// No project-scoped SSE stream covers every project, so the Projects home polls.
+export const useProjects = (enabled = true) =>
+  useQuery({ queryKey: keys.projects, queryFn: () => api.get<Project[]>("/api/projects"), enabled });
 export const useOverview = () =>
   useQuery({
     queryKey: ["projects-overview"],
     queryFn: () => api.get<ProjectOverview[]>("/api/projects/overview"),
     refetchInterval: 5000,
   });
-export const useSettings = () =>
-  useQuery({ queryKey: keys.settings, queryFn: () => api.get<AppSettings>("/api/settings") });
+export const useSettings = (enabled = true) =>
+  useQuery({ queryKey: keys.settings, queryFn: () => api.get<AppSettings>("/api/settings"), enabled });
 
 const scoped =
   <T>(what: string, path: string) =>
-  (pid: string) =>
-    useQuery({ queryKey: keys.of(pid, what), queryFn: () => api.get<T>(p(pid, path)), enabled: !!pid });
+  (pid: string, enabled = true) =>
+    useQuery({
+      queryKey: keys.of(pid, what),
+      queryFn: () => api.get<T>(p(pid, path)),
+      enabled: !!pid && enabled,
+    });
 
 export const useAgents = scoped<Agent[]>("agents", "/agents");
 export const useMessages = scoped<Message[]>("messages", "/messages");
@@ -71,15 +74,15 @@ export const useJobs = (pid: string) =>
     queryKey: keys.of(pid, "jobs"),
     queryFn: () => api.get<Job[]>(p(pid, "/jobs")),
     enabled: !!pid,
-    // A running job's log grows without events; poll while one runs.
     refetchInterval: (q) => (q.state.data?.some((j) => j.status === "running") ? 3000 : false),
   });
 
-export const useGateway = () =>
+export const useGateway = (enabled = true) =>
   useQuery({
     queryKey: ["gateway"],
     queryFn: () => api.get<GatewayStatus>("/api/gateway"),
-    refetchInterval: 15000,
+    enabled,
+    refetchInterval: enabled ? 15000 : false,
   });
 
 export const useMemory = (pid: string, q: string, kind: string) =>

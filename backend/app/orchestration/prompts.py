@@ -80,9 +80,7 @@ than two rounds are dropped from later prompts and only your notes remain. The p
 reads and asks you again with the results. In your final answer, reads is empty.
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
-Paths are relative to the project folder. Use its folders: context/, literature/, notes/, data/,
-experiments/, figures/, reports/, decisions/, and documents/ for formal documents (needs approval).
-Code belongs in the repository, not in the project folder.""",
+Paths are relative to the project folder; the task says how the folder is organised.""",
     "review": """{"verdict": "accept"|"revise", "issues": [str],
   "reads": [{"tool": "repo.read_file"|"repo.list", "args": {"path": str, "task": <optional task key>}}
             | {"tool": "repo.search", "args": {"query": str, "path_glob": str, "task": <optional>}}]}
@@ -94,6 +92,17 @@ stop; the platform runs the reads and asks you again. In your verdict, reads is 
     "chat": """{"handoff": <teammate handle or null>, "handoff_message": str}
 Only the manager hands off, and only when a teammate is clearly better placed to answer.""",
 }
+
+
+FOLDER_LAYOUT = """
+Project folder: use its folders context/, literature/, notes/, data/, experiments/, figures/,
+reports/, decisions/, and documents/ for formal documents (needs approval). Code belongs in the
+repository, not in the project folder."""
+IN_PLACE_LAYOUT = """
+Project folder: this project works in place in the owner's own folder. Paths are relative to its
+root and the files you write appear there exactly as written, so follow the folder's existing layout
+and do not create new top-level folders without a reason. Writes inside the scope the owner delegated
+happen at once; the others wait for the owner's approval. Secrets (.env, keys) are off limits."""
 
 
 # Real models treat an open-ended task as a paper unless told otherwise; long replies are slow,

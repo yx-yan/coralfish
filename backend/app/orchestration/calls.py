@@ -120,12 +120,25 @@ class CallsMixin:
         text = ""
         if workflow_id:  # no await since the budget check: checking and reserving are one step
             self._inflight[workflow_id] = self._inflight.get(workflow_id, 0) + 1
+        delta_buf: list[str] = []
+        last_flush = 0.0
+
+        def _flush_deltas() -> None:
+            nonlocal last_flush
+            if delta_buf:
+                self.ctx.bus.publish(project_id, "message.delta", {"id": msg_id, "text": "".join(delta_buf)})
+                delta_buf.clear()
+                last_flush = time.monotonic()
+
         try:
             while True:
                 attempt += 1
                 text = ""
                 usage = None
                 t0 = time.monotonic()
+                delta_buf.clear()
+                last_flush = t0
+
                 try:
                     async for ev in stream_with_timeouts(
                         provider.stream(request),
@@ -137,15 +150,20 @@ class CallsMixin:
                             raise Interrupted()
                         if ev.type == "delta" and ev.text:
                             text += ev.text
-                            self.ctx.bus.publish(project_id, "message.delta", {"id": msg_id, "text": ev.text})
+                            delta_buf.append(ev.text)
+                            if time.monotonic() - last_flush >= 0.035:
+                                _flush_deltas()
                         elif ev.type == "done":
+                            _flush_deltas()
                             usage = ev.usage
                             session_id = ev.session_id
+                    _flush_deltas()
                     visible, data, reason = prompts.split_reply_detailed(text)
                     parsed = prompts.parse_output(purpose, data, reason)
                     if not visible:
                         visible = prompts.fallback_visible(purpose, parsed)
                 except GatewayBlocked as e:
+                    _flush_deltas()
                     if e.started:
                         self._record_call(
                             project_id,
@@ -164,26 +182,21 @@ class CallsMixin:
                     reason = str(e)
                     if e.resets_at:
                         reason += f" Resets at {time.strftime('%Y-%m-%d %H:%M', time.localtime(e.resets_at))}."
-                    with self.ctx.tx() as s:
-                        m = s.get(Message, msg_id)
-                        m.status = "stopped"
-                        m.content = (
-                            text + "\n\n" if text else ""
-                        ) + f"**Paused by the Agent Gateway ({e.kind}):** {reason}"
-                        s.get(Agent, agent_id).status = "idle"
-                        self.ctx.activity(
-                            s,
-                            project_id,
-                            "system",
-                            f"gateway.{e.kind}",
-                            f"@{agent.handle}: {reason}",
-                            workflow_id=workflow_id,
-                            task_id=task_id,
-                        )
-                        self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
-                        self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
+                    self._finish_turn(
+                        project_id,
+                        msg_id,
+                        agent_id,
+                        status="stopped",
+                        content=(
+                            (text + "\n\n" if text else "") + f"**Paused by the Agent Gateway ({e.kind}):** {reason}"
+                        ),
+                        activity=(f"gateway.{e.kind}", f"@{agent.handle}: {reason}"),
+                        workflow_id=workflow_id,
+                        task_id=task_id,
+                    )
                     raise WorkflowBlocked(reason) from e
                 except (ProviderError, TimeoutError, prompts.OutputError) as e:
+                    _flush_deltas()
                     err = str(e) or "The model call timed out."
                     retryable = not isinstance(e, ProviderError) or e.retryable
                     # A failed call is still billed: keep whatever usage the provider reported.
@@ -221,36 +234,28 @@ class CallsMixin:
                             with self.ctx.tx() as s:
                                 self._check_budget(s.get(Workflow, workflow_id), limits)
                         continue
-                    with self.ctx.tx() as s:
-                        m = s.get(Message, msg_id)
-                        m.status = "error"
-                        m.content = f"**Model call failed** after {attempt} attempt(s): {err}"
-                        if text:
-                            # Kept for diagnosis; shown only via the API, not rendered in chat.
-                            m.data = {"raw_reply_tail": text[-3000:]}
-                        s.get(Agent, agent_id).status = "idle"
-                        self.ctx.activity(
-                            s,
-                            project_id,
-                            "system",
-                            "model.failed",
-                            f"@{agent.handle}: {err}",
-                            workflow_id=workflow_id,
-                            task_id=task_id,
-                        )
-                        self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
-                        self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
+                    self._finish_turn(
+                        project_id,
+                        msg_id,
+                        agent_id,
+                        status="error",
+                        content=f"**Model call failed** after {attempt} attempt(s): {err}",
+                        data={"raw_reply_tail": text[-3000:]} if text else None,
+                        activity=("model.failed", f"@{agent.handle}: {err}"),
+                        workflow_id=workflow_id,
+                        task_id=task_id,
+                    )
                     raise AgentCallFailed(err) from e
                 break
         except (Interrupted, BudgetExceeded, asyncio.CancelledError) as e:
             if not isinstance(e, asyncio.CancelledError):
-                with self.ctx.tx() as s:
-                    m = s.get(Message, msg_id)
-                    m.status = "stopped"
-                    m.content = (text + "\n\n" if text else "") + "*Stopped before completion.*"
-                    s.get(Agent, agent_id).status = "idle"
-                    self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
-                    self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
+                self._finish_turn(
+                    project_id,
+                    msg_id,
+                    agent_id,
+                    status="stopped",
+                    content=(text + "\n\n" if text else "") + "*Stopped before completion.*",
+                )
             raise
         finally:
             if workflow_id:
@@ -271,17 +276,43 @@ class CallsMixin:
             billing=billing,
             session_id=session_id,
         )
+        answered = {"via": billing, "provider": provider_name, "model": model_label}
+        self._finish_turn(
+            project_id,
+            msg_id,
+            agent_id,
+            status="complete",
+            content=visible,
+            data={**(data or {}), **answered} if billing != "simulated" else (data or {}),
+        )
+        return visible, parsed, msg_id
+
+    def _finish_turn(
+        self,
+        project_id: str,
+        msg_id: str,
+        agent_id: str,
+        *,
+        status: str,
+        content: str,
+        data: dict[str, Any] | None = None,
+        activity: tuple[str, str] | None = None,
+        workflow_id: str | None = None,
+        task_id: str | None = None,
+    ) -> None:
         with self.ctx.tx() as s:
             m = s.get(Message, msg_id)
-            m.content = visible
-            # What actually answered (the agent's settings may change later, or a call may be routed elsewhere).
-            answered = {"via": billing, "provider": provider_name, "model": model_label}
-            m.data = {**(data or {}), **answered} if billing != "simulated" else (data or {})
-            m.status = "complete"
+            m.status = status
+            m.content = content
+            if data is not None:
+                m.data = data
             s.get(Agent, agent_id).status = "idle"
+            if activity is not None:
+                self.ctx.activity(
+                    s, project_id, "system", activity[0], activity[1], workflow_id=workflow_id, task_id=task_id
+                )
             self.ctx.emit(s, project_id, "message.updated", serialize.message(m))
             self.ctx.emit(s, project_id, "agent.updated", {"id": agent_id})
-        return visible, parsed, msg_id
 
     def _record_call(
         self,

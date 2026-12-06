@@ -11,7 +11,7 @@ Chat, files and memory. **Subscription-first**: agents run on the
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, and ADR 0010, Manager self-staffing, are accepted and implemented).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, ADR 0010, Manager self-staffing, and ADR 0011, opening an existing folder in place, are accepted and implemented).
 
 **The v2 redesign is complete** (all steps of [`docs/redesign-v2.md`](docs/redesign-v2.md) are done).
 Read that file before changing the frontend, the project model or agent management: it records the
@@ -36,6 +36,7 @@ backend/app/
   services/workspace.py     confined per-project file access
   services/repo.py          RepoView: read-only, confined view of an attached git repository (ADR 0008)
   services/worktree.py      coding-task worktrees: create, check and commit outside the sandbox
+  services/stage.py         in-place projects (ADR 0011): copy the folder for a coding run, write checked changes back
   services/jobs.py          commands under sandbox-exec: profile, limits, process watchdog (ADR 0008 step 4)
   services/commands.py      experiment command templates: typed placeholders, checked values, argv
   services/context.py       AppContext: settings, db, event bus, engine; default limits; seeding
@@ -78,6 +79,10 @@ SCREENSHOTS=1 npm run test:e2e                        # refresh docs/screenshots
   `ApprovalRequired` without `approved=True`. Add tests in `test_security.py`.
 - **All file access goes through `Workspace.resolve`** (or `RepoView.resolve` for an attached
   repository, which is read-only and never written). No `open()` on user-supplied paths.
+- **In-place projects (ADR 0011)** write into the owner's own folder: agent writes are decided by the
+  `repo.write` ceiling in `ToolPolicy`, coding CLIs run on a copy (`services/stage.py`), and checked
+  changes are written back through `Workspace`, skipping files the owner changed. Never run git in the
+  owner's folder and never let a CLI run in it directly.
 - **Every query is scoped by project id.** Use `_owned()` in routes.
 - **Every model change needs a migration.** Run `scripts/new_migration.sh "what changes"`, review the
   file, and keep `test_migration.py` green (it fails when models and migrations differ). Never edit a

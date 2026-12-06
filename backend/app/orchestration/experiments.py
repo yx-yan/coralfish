@@ -201,9 +201,9 @@ class ExperimentsMixin:
             f"- `{j.id}` {j.command}: `{shlex.join(j.argv)}`" + (f" ({j.reason})" if j.reason else "") for j in created
         ]
         lim = created[0].limits
-        a = Approval(
-            project_id=wf.project_id,
-            workflow_id=wf.id,
+        a = self._request_approval(  # type: ignore[attr-defined]
+            s,
+            wf,
             task_id=task.id,
             agent_id=agent.id,
             kind="job",
@@ -215,23 +215,13 @@ class ExperimentsMixin:
             "your data folders, writes only its own output folder.",
             risk=f"Uses this machine for up to {lim['wall_s'] / 60:.0f} min and {lim['mem_mb'] / 1024:.0f} GB "
             "of memory per run, one run at a time.",
-            risk_level="medium",
             estimated_cost="No model cost; local compute",
             payload={"job_ids": [j.id for j in created], "argv": {j.id: j.argv for j in created}},
+            system_note=f"Approval needed: @{agent.handle} wants to run {len(created)} experiment(s). "
+            "The task waits until you decide.",
         )
-        s.add(a)
-        s.flush()
         for j in created:
             j.approval_id = a.id
-        self._system_message(
-            s,
-            wf.project_id,
-            f"Approval needed: @{agent.handle} wants to run {len(created)} experiment(s). The task waits until you "
-            "decide.",
-            wf.id,
-        )
-        self.ctx.activity(s, wf.project_id, "system", "approval.requested", a.title, workflow_id=wf.id, task_id=task.id)
-        self.ctx.emit(s, wf.project_id, "approval.created", {"id": a.id})
 
     def _decide_job(self, s: Session, a: Approval, decision: str, note: str) -> bool:
         """Approve queues the runs; reject (or request changes) ends them as rejected, with the note
@@ -265,18 +255,14 @@ class ExperimentsMixin:
                 if job is None:
                     return
                 project = s.get(Project, job.project_id)
-                rs = project.repo_settings or {}
-                prefixes = list(rs.get("prefixes") or [])
                 lim = job.limits or {}
                 env, argv = commands.split_env(list(job.argv))
-                spec = jobs.JobSpec(
+                spec = jobs.JobSpec.from_repo_settings(
+                    project.repo_settings,
                     argv=argv,
                     env=env,
                     cwd=Path(job.cwd),
                     out_dir=Path(job.out_dir),
-                    readable=prefixes + list(rs.get("data_dirs") or []),
-                    pythonpath=[str(Path(job.cwd) / x) for x in rs.get("pythonpath") or []],
-                    path=[f"{p}/bin" for p in prefixes],
                     limits=jobs.JobLimits(
                         wall_s=lim.get("wall_s", 7200.0),
                         cpu_s=lim.get("cpu_s", 7200),
@@ -522,14 +508,7 @@ class ExperimentsMixin:
         parts = [head, f"Command: `{shlex.join(job.argv)}`"]
         if job.log_tail:
             parts.append(prompts.untrusted(f"{job.id} output (last lines)", job.log_tail[-LOG_CHARS:]))
-        out_dir = Path(job.out_dir)
-        files = []
-        if out_dir.is_dir():
-            for p in sorted(out_dir.rglob("*")):
-                rel = p.relative_to(out_dir).as_posix()
-                if p.is_symlink() or not p.is_file() or rel in ("sandbox.sb", "output.log") or rel.startswith("tmp/"):
-                    continue
-                files.append((rel, p))
+        files = jobs.output_files(Path(job.out_dir))
         if files:
             parts.append(
                 "Output files: " + ", ".join(f"{r} ({p.stat().st_size:,} B)" for r, p in files[:MAX_LISTED_FILES])

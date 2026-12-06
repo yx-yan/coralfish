@@ -38,15 +38,18 @@ def _task_label(t: Task | None) -> str:
     return f"{t.key} · {t.title}" if t else "the task"
 
 
-def _file_detail(ctx: AppContext, project_id: str, path: str) -> dict[str, Any]:
-    out: dict[str, Any] = {"type": "file", "path": path}
+def _file_detail(ws: Any, path: str) -> dict[str, Any]:
+    out: dict[str, Any] = {"type": "file", "path": path, "exists": False}
+    if ws is None:
+        return out
     try:
-        ws = ctx.workspace(project_id)
-        if ws.resolve(path).is_file() and path.lower().endswith(TEXT):
-            out["preview"], out["truncated"] = ws.read_text(path, max_bytes=PREVIEW)
-        out["exists"] = ws.resolve(path).is_file()
+        resolved = ws.resolve(path)
+        if resolved.is_file():
+            out["exists"] = True
+            if path.lower().endswith(TEXT):
+                out["preview"], out["truncated"] = ws.read_text(path, max_bytes=PREVIEW)
     except Exception:  # noqa: BLE001 - a missing folder or a bad path shows as missing
-        out["exists"] = False
+        pass
     return out
 
 
@@ -132,6 +135,10 @@ def build(ctx: AppContext, s: Session, project_id: str, agent: Agent, workflow_i
         add(m.created_at, kind, title, meta=meta, detail={"type": "markdown", "text": m.content})
 
     # Tool calls, code, tests and jobs on the agent's tasks.
+    try:
+        ws = ctx.workspace(project_id)
+    except Exception:  # noqa: BLE001
+        ws = None
     pending_tool = {(a.task_id, (a.payload or {}).get("call_index")): a for a in approvals if a.kind == "tool"}
     for t in mine:
         at = answered.get(t.id) or t.updated_at
@@ -140,7 +147,7 @@ def build(ctx: AppContext, s: Session, project_id: str, agent: Agent, workflow_i
             state = call.get("state")
             gate = pending_tool.get((t.id, i))
             if state == "executed":
-                add(at, "write", f"Wrote {path}", detail=_file_detail(ctx, project_id, path))
+                add(at, "write", f"Wrote {path}", detail=_file_detail(ws, path))
             elif state in ("proposed", "awaiting_approval") and gate is not None and gate.status == "pending":
                 add(gate.created_at, "ask", f"Asked to write {path}", "needs", detail=_approval_detail(gate))
             elif state == "rejected":

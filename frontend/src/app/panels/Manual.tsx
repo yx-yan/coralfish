@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ClipboardCopy } from "lucide-react";
+import { Check, ClipboardCopy } from "@/ui/icons";
 import { useState } from "react";
 import { AgentAvatar } from "@/components/agent";
 import { Badge } from "@/components/ui/badge";

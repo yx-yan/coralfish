@@ -7,7 +7,6 @@ const folder: ProjectFolder = {
   display: "~/p",
   placement: "own",
   slug: "p",
-  legacy: false,
   exists: true,
 };
 const ov = (o: Partial<ProjectOverview>): ProjectOverview => ({

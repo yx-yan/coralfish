@@ -99,41 +99,73 @@ function StaffingBody({
           );
         })}
       </ul>
-      <div className="flex items-center gap-2 pt-2" data-nodrag>
-        {pending ? (
-          <>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={decide.isPending || picked.length === 0}
-              onClick={() => decide.mutate({ id: s(v.id), decision: "approve", selection: picked })}
-            >
-              Add {picked.length}
+      <DecisionBar
+        pending={pending}
+        busy={decide.isPending}
+        approveLabel={`Add ${picked.length}`}
+        approveDisabled={picked.length === 0}
+        rejectLabel="Not now"
+        doneLabel={
+          v.status === "approved"
+            ? `Added ${added.length}`
+            : v.status === "rejected"
+              ? "Not added"
+              : String(v.status)
+        }
+        agent={agent}
+        onApprove={() => decide.mutate({ id: s(v.id), decision: "approve", selection: picked })}
+        onReject={() => decide.mutate({ id: s(v.id), decision: "reject" })}
+        onAsk={onAsk}
+        className="pt-2"
+      />
+    </div>
+  );
+}
+
+function DecisionBar({
+  pending,
+  busy,
+  approveLabel,
+  approveDisabled,
+  rejectLabel,
+  doneLabel,
+  agent,
+  onApprove,
+  onReject,
+  onAsk,
+  className,
+}: {
+  pending: boolean;
+  busy: boolean;
+  approveLabel: string;
+  approveDisabled?: boolean;
+  rejectLabel: string;
+  doneLabel: string;
+  agent: Agent | undefined;
+  onApprove: () => void;
+  onReject: () => void;
+  onAsk: (agentId: string) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center gap-2", className)} data-nodrag>
+      {pending ? (
+        <>
+          <Button variant="primary" size="sm" disabled={busy || approveDisabled} onClick={onApprove}>
+            {approveLabel}
+          </Button>
+          {agent && (
+            <Button size="sm" onClick={() => onAsk(agent.id)}>
+              Ask
             </Button>
-            {agent && (
-              <Button size="sm" onClick={() => onAsk(agent.id)}>
-                Ask
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={decide.isPending}
-              onClick={() => decide.mutate({ id: s(v.id), decision: "reject" })}
-            >
-              Not now
-            </Button>
-          </>
-        ) : (
-          <span className="text-[13px] text-ros-muted">
-            {v.status === "approved"
-              ? `Added ${added.length}`
-              : v.status === "rejected"
-                ? "Not added"
-                : String(v.status)}
-          </span>
-        )}
-      </div>
+          )}
+          <Button variant="ghost" size="sm" disabled={busy} onClick={onReject}>
+            {rejectLabel}
+          </Button>
+        </>
+      ) : (
+        <span className="text-[13px] text-ros-muted">{doneLabel}</span>
+      )}
     </div>
   );
 }
@@ -149,11 +181,7 @@ function ApprovalBody({
   agent: Agent | undefined;
   onAsk: (agentId: string) => void;
 }) {
-  const decideOn = useDecide(pid);
-  const decide = {
-    isPending: decideOn.isPending,
-    mutate: (d: "approve" | "reject") => decideOn.mutate({ id: s(v.id), decision: d }),
-  };
+  const decide = useDecide(pid);
   const pending = v.status === "pending";
   return (
     <div className="flex h-full flex-col">
@@ -166,37 +194,20 @@ function ApprovalBody({
         {s(v.title)}
       </ApprovalDetails>
       <div className="mt-1 line-clamp-2 text-[12.5px] text-ros-muted">{s(v.action)}</div>
-      <div className="mt-auto flex items-center gap-2 pt-3" data-nodrag>
-        {pending ? (
-          <>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={decide.isPending}
-              onClick={() => decide.mutate("approve")}
-            >
-              Approve
-            </Button>
-            {agent && (
-              <Button size="sm" onClick={() => onAsk(agent.id)}>
-                Ask
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={decide.isPending}
-              onClick={() => decide.mutate("reject")}
-            >
-              Reject
-            </Button>
-          </>
-        ) : (
-          <span className="text-[13px] text-ros-muted">
-            {v.status === "approved" ? "Approved" : v.status === "rejected" ? "Rejected" : String(v.status)}
-          </span>
-        )}
-      </div>
+      <DecisionBar
+        pending={pending}
+        busy={decide.isPending}
+        approveLabel="Approve"
+        rejectLabel="Reject"
+        doneLabel={
+          v.status === "approved" ? "Approved" : v.status === "rejected" ? "Rejected" : String(v.status)
+        }
+        agent={agent}
+        onApprove={() => decide.mutate({ id: s(v.id), decision: "approve" })}
+        onReject={() => decide.mutate({ id: s(v.id), decision: "reject" })}
+        onAsk={onAsk}
+        className="mt-auto pt-3"
+      />
     </div>
   );
 }
