@@ -10,19 +10,20 @@ Items marked **(owner)** need a decision or credentials only the repository owne
 - [x] `git ls-files` contains no `.env`, `data/`, `*.db`, uploads or private documents (2026-12-05).
 - [x] Search history for secrets: `git log -p | grep -iE "sk-|api[_-]?key|token"` returns nothing real
       (2026-12-05: no keys, tokens, private keys, local paths or e-mail addresses in any commit).
-- [ ] `scripts/check.sh --e2e` passes on a clean clone.
-- [ ] `docker compose up --build` works on a clean clone (README Quick start, verbatim).
-- [ ] Screenshots in `docs/screenshots/` were regenerated from the current UI
-      (`SCREENSHOTS=1 npm run test:e2e`) and show only synthetic data.
+- [x] `scripts/check.sh --e2e` passes on a clean clone (2026-12-06: 22 E2E passed).
+- [x] `docker compose up --build` works on a clean clone (README Quick start, verbatim; 2026-12-06).
+- [x] Screenshots in `docs/screenshots/` were regenerated from the current UI
+      (`SCREENSHOTS=1 npm run test:e2e`) and show only synthetic data (2026-12-06; `demo.gif` comes
+      from `scripts/demo-video.sh`).
 
 ## Repository settings
 
 - [x] **(owner)** Create the GitHub repository and push `main`.
-- [ ] **(owner)** Enable private vulnerability reporting (Settings → Code security).
-- [ ] **(owner)** Enable Dependabot alerts; consider Dependabot version updates for `pip`, `npm`
-      and GitHub Actions.
-- [ ] **(owner)** Protect `main`: require the CI checks to pass.
-- [ ] Add a description, the website (if any) and topics: `multi-agent`, `human-in-the-loop`,
+- [x] **(owner)** Enable private vulnerability reporting (Settings → Code security).
+- [x] **(owner)** Enable Dependabot alerts; monthly version updates for `pip`, `npm` and GitHub
+      Actions in `.github/dependabot.yml`.
+- [x] **(owner)** Protect `main`: require the CI checks to pass (backend, frontend, e2e, docker).
+- [x] Add a description, the website (if any) and topics: `multi-agent`, `human-in-the-loop`,
       `llm`, `fastapi`, `react`, `research-tools`.
 
 ## Release
