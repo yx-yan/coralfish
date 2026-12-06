@@ -22,7 +22,9 @@ owner's decisions and the design the UI follows.
 ```
 backend/app/
   orchestration/engine.py   Engine: runner, public operations (pause, resume, retry...), shared helpers
-  orchestration/phases.py   phase handlers: plan, execute tasks (tool calls), review, synthesize, report
+  orchestration/phases.py   phase handlers: synthesize, report; combines the four phase mixins below
+  orchestration/planning.py, execution.py, coding.py, review.py   plan and grants; tasks in parallel, read
+                            rounds, tool calls; worktrees, code check, tests; peer review and rework
   orchestration/calls.py    the single place where models are called; usage records, budgets, stream timeouts
   orchestration/approvals.py, chat.py, manual.py   human decisions, chat routing, Manual Chat
   orchestration/experiments.py  experiment runs: Job rows, approval per run, worker, waiting_job, restart
@@ -41,7 +43,9 @@ backend/app/
   services/commands.py      experiment command templates: typed placeholders, checked values, argv
   services/context.py       AppContext: settings, db, event bus, engine; default limits; seeding
   memory/__init__.py        memory store and retrieval
-  api/routes.py             REST + SSE
+  api/routes.py             mounts one router per area under /api, in declaration order; error handlers
+  api/deps.py               Ctx dependency, project lookups, shared constants
+  api/projects.py, agents.py, canvas.py, workflows.py, code_runs.py, files.py, memory.py (+ SSE), gateway.py
   models/__init__.py        SQLAlchemy models
   migrate.py, migrations/   Alembic migrations, run at startup (backup first; foreign keys off while migrating)
 backend/tests/              Pytest (in-process app via httpx ASGITransport; Mock provider, no network)

@@ -14,8 +14,9 @@ a database state (`waiting_approval`), not a coroutine that has to survive a res
 enforced here and in `ToolExecutor`, never by prompt text.
 
 `Engine` keeps the runner, the public operations and shared helpers; the rest lives in mixins by
-concern: `phases` (plan to report), `approvals`, `chat`, `manual` (Manual Chat) and `calls` (the
-single place where models are called). `common` holds the exceptions, `text` the context budgets.
+concern: `phases` (plan to report, itself split into `planning`, `execution`, `coding` and `review`),
+`approvals`, `chat`, `manual` (Manual Chat) and `calls` (the single place where models are called).
+`common` holds the exceptions, `text` the context budgets.
 """
 
 from __future__ import annotations
