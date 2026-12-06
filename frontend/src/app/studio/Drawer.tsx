@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { Markdown } from "@/components/Markdown";
@@ -110,9 +110,15 @@ export function Drawer({
   const [goal, setGoal] = useState(false);
   // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
   // it comes back only if sending failed.
+  const qc = useQueryClient();
   const send = useMutation({
     mutationFn: (body: { content: string; mode: "goal" | "chat" }) =>
       api.post(p(pid, "/messages"), { ...body, thread }),
+    // Events are only notifications: one sent before the stream is open is missed, so refetch.
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["messages", pid] });
+      qc.invalidateQueries({ queryKey: ["agent-status", pid] });
+    },
     onError: (_e, body) => setText((t) => t || body.content),
   });
   const submit = (e?: FormEvent) => {
