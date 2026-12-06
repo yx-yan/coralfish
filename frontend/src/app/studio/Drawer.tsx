@@ -1,6 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
+import { WorkflowControls } from "@/app/WorkflowControls";
+import { workflowPhrase } from "@/app/workflowPhrase";
+import { useWorkflows } from "@/lib/queries";
 import { Markdown } from "@/components/Markdown";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
@@ -105,6 +108,9 @@ export function Drawer({
     [messages, thread],
   );
   const needs = (status ?? []).filter((s) => s.status === "needs").length;
+  const { data: workflows } = useWorkflows(pid);
+  const latest = workflows?.[0];
+  const live = latest && !["completed", "cancelled"].includes(latest.status) ? latest : undefined;
 
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
@@ -189,6 +195,17 @@ export function Drawer({
           </>
         )}
       </header>
+      {!current && live && (
+        <div
+          data-testid="workflow-strip"
+          className="mx-5 mb-2 flex items-center gap-2 rounded-xl bg-ros-soft py-1 pr-1 pl-3 text-[13px]"
+        >
+          <span className="min-w-0 flex-1 truncate" title={live.error ?? live.goal}>
+            {workflowPhrase(live.status, live.phase)}
+          </span>
+          <WorkflowControls pid={pid} wid={live.id} status={live.status} />
+        </div>
+      )}
 
       <div
         ref={scroller}

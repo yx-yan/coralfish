@@ -7,7 +7,7 @@ import { TASK_COLUMNS, WorkflowStatusBadge } from "@/components/status";
 import { Empty, PageHeader, Section } from "@/components/ui/page";
 import { usePid, useProject } from "@/lib/project";
 import { useActivity, useAgents, useDashboard } from "@/lib/queries";
-import { orUnavailable, timeAgo } from "@/lib/utils";
+import { cn, orUnavailable, timeAgo } from "@/lib/utils";
 
 const BAR: Record<string, string> = {
   backlog: "bg-zinc-300 dark:bg-zinc-600",
@@ -67,7 +67,9 @@ function Stat({
   );
 }
 
-export function DashboardPage() {
+/** `embedded`: the usage part only (numbers, plan limits, workflows, reports), for the Project
+ * settings sheet. */
+export function DashboardPage({ embedded = false }: { embedded?: boolean }) {
   const pid = usePid();
   const project = useProject();
   const { data: d } = useDashboard(pid);
@@ -79,10 +81,15 @@ export function DashboardPage() {
   const sim = d.usage.simulated_calls === d.usage.calls && d.usage.calls > 0;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader title="Dashboard" description={project?.description} />
-      <div className="space-y-4 p-4 sm:p-6">
-        <div className="rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <div className={embedded ? "" : "h-full overflow-y-auto"}>
+      {!embedded && <PageHeader title="Dashboard" description={project?.description} />}
+      <div className={embedded ? "space-y-4" : "space-y-4 p-4 sm:p-6"}>
+        <div
+          className={cn(
+            "rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800",
+            embedded && "hidden",
+          )}
+        >
           <div className="text-xs text-zinc-500">Current goal</div>
           <div className="mt-1 text-sm font-medium">
             {d.current_goal ?? "No goal yet. Start one from Group Chat."}
@@ -128,34 +135,36 @@ export function DashboardPage() {
 
         {project?.mode === "subscription" && agents && <PlanUsage agents={agents} />}
 
-        <Section title="Task progress">
-          <div className="space-y-2 px-3 py-3">
-            <div className="flex h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-              {TASK_COLUMNS.map((c) => {
-                const n = d.task_counts[c.status] ?? 0;
-                return n ? (
-                  <div
-                    key={c.status}
-                    className={BAR[c.status]}
-                    style={{ width: `${(n / total) * 100}%` }}
-                    title={`${c.label}: ${n}`}
-                  />
-                ) : null;
-              })}
+        {!embedded && (
+          <Section title="Task progress">
+            <div className="space-y-2 px-3 py-3">
+              <div className="flex h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                {TASK_COLUMNS.map((c) => {
+                  const n = d.task_counts[c.status] ?? 0;
+                  return n ? (
+                    <div
+                      key={c.status}
+                      className={BAR[c.status]}
+                      style={{ width: `${(n / total) * 100}%` }}
+                      title={`${c.label}: ${n}`}
+                    />
+                  ) : null;
+                })}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
+                {TASK_COLUMNS.filter((c) => d.task_counts[c.status]).map((c) => (
+                  <span key={c.status} className="inline-flex items-center gap-1.5">
+                    <span className={`h-2 w-2 rounded-full ${BAR[c.status]}`} />
+                    {c.label} {d.task_counts[c.status]}
+                  </span>
+                ))}
+                {total === 0 && <span>No tasks yet.</span>}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500">
-              {TASK_COLUMNS.filter((c) => d.task_counts[c.status]).map((c) => (
-                <span key={c.status} className="inline-flex items-center gap-1.5">
-                  <span className={`h-2 w-2 rounded-full ${BAR[c.status]}`} />
-                  {c.label} {d.task_counts[c.status]}
-                </span>
-              ))}
-              {total === 0 && <span>No tasks yet.</span>}
-            </div>
-          </div>
-        </Section>
+          </Section>
+        )}
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className={cn("grid gap-4", !embedded && "lg:grid-cols-2")}>
           <Section title="Workflows">
             {d.workflows.length === 0 ? (
               <Empty>No workflows yet.</Empty>
@@ -196,20 +205,24 @@ export function DashboardPage() {
               </ul>
             )}
           </Section>
-          <Section title="Agents">
-            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {agents?.map((a) => (
-                <li key={a.id} className="flex items-center gap-3 px-3 py-2.5">
-                  <AgentAvatar agent={a} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium">{a.name}</div>
-                    <div className="text-[11px] text-zinc-500">{engineLabel(a, project?.mode)}</div>
-                  </div>
-                  <span className="text-xs text-zinc-500">{a.status === "working" ? "Working" : "Idle"}</span>
-                </li>
-              ))}
-            </ul>
-          </Section>
+          {!embedded && (
+            <Section title="Agents">
+              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                {agents?.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 px-3 py-2.5">
+                    <AgentAvatar agent={a} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium">{a.name}</div>
+                      <div className="text-[11px] text-zinc-500">{engineLabel(a, project?.mode)}</div>
+                    </div>
+                    <span className="text-xs text-zinc-500">
+                      {a.status === "working" ? "Working" : "Idle"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           <Section title="Research outputs">
             {d.reports.length === 0 ? (
               <Empty>Reports appear here when a workflow completes.</Empty>
@@ -228,16 +241,18 @@ export function DashboardPage() {
               </ul>
             )}
           </Section>
-          <Section title="Recent activity">
-            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {(activity ?? []).slice(0, 8).map((e) => (
-                <li key={e.id} className="flex gap-2 px-3 py-2 text-xs">
-                  <span className="w-16 shrink-0 text-zinc-400">{timeAgo(e.created_at)}</span>
-                  <span className="text-zinc-700 dark:text-zinc-300">{e.summary}</span>
-                </li>
-              ))}
-            </ul>
-          </Section>
+          {!embedded && (
+            <Section title="Recent activity">
+              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                {(activity ?? []).slice(0, 8).map((e) => (
+                  <li key={e.id} className="flex gap-2 px-3 py-2 text-xs">
+                    <span className="w-16 shrink-0 text-zinc-400">{timeAgo(e.created_at)}</span>
+                    <span className="text-zinc-700 dark:text-zinc-300">{e.summary}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
         </div>
       </div>
     </div>

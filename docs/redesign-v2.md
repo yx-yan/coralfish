@@ -1,6 +1,6 @@
 # ResearchOS v2 redesign: plan and handoff
 
-- Status: **Steps 0-9 and rename R1-R3 done. Next: step 10 (remove old pages, Project settings sheet).**
+- Status: **Steps 0-9, 10a and rename R1-R3 done. Next: step 10b (the rest of the old pages in v2).**
   See the progress table at the end.
 - Date: 2026-12-06
 - Owner decisions were made in a design session with Claude Code on 2026-12-06.
@@ -363,13 +363,13 @@ One PR per row; each must leave the app usable and `scripts/check.sh` green.
 | 7 | Agent focus view | e2e: open an agent, expand steps, decide an approval from the log |
 | 8 | Agent management: archive/delete, model allowlist, Agent sheet, in-place CLI/model switch | tests for archive and allowlist; e2e: add an agent, switch its model |
 | 9 | Manager self-staffing per ADR 0010 | security tests listed in 6.6; e2e: approve one of two proposed agents; Keep |
-| 10 | Remove old pages and routes, Project settings sheet complete, e2e parity, screenshots, docs (`architecture.md`, README, roadmap) | no old page left; every feature in the section 4 table reachable |
+| 10 | Remove old pages and routes, Project settings sheet complete, e2e parity, screenshots, docs (`architecture.md`, README, roadmap). Split with the owner (2026-12-06) into 10a settings sheet + workflow controls, 10b the rest of the old pages, 10c mobile + e2e rewrite, 10d removal | no old page left; every feature in the section 4 table reachable |
 
 ## 9. Open questions (ask the owner when you reach them)
 
 - Inside-repo placement: should `research/<slug>/` be added to the repo's `.gitignore` by default, or
   committed? (Proposal: committed; the owner decides per project.)
-- Memory: does it deserve a canvas presence (pinned "Memory" board), or stay in settings?
+- Memory: decided 2026-12-06: it stays in Project settings (a Memory tab); a canvas board may come later.
 - The old "Goal vs Chat" composer toggle: replace it with a "/goal" command or a button on the goal
   card?
 - Default projects root: decided with the rename, `~/Coralfish` for new installs (section 11).
@@ -459,4 +459,7 @@ depend on keep working through a fallback, so nothing the owner already has brea
 | R3 | done | yanx-website#29 | `PROJECTS.md`, `CLAUDE.md`, and `yanx-website` PR #29 for project 010 |
 | 8 | done | #40 | `DELETE /agents/{aid}` archives an agent with history (else deletes), refused while it works, waits for the human, holds unfinished tasks or is the last manager; `POST .../restore`; `archived_at` (migration 0005); positions never reused. `config/cli_models.json` allowlist (from `claude --help`, `codex debug models`, `agy models`, 2026-12-06) in `/settings`, `model_allowed()` for step 9. Agent sheet (name, role, runs on with ready dots, model chips + free id, colour stored as `tone-N`, what it does, Instructions with handle and system prompt, Archive, Restore under New agent); `ModelSwitcher` in the drawer header and Agent focus; "+ New agent" and an edit button per sidebar row; a grey dot when the CLI cannot run in Subscription mode (the engine still falls back to Manual Chat, as before). Tools and paid-API settings stay in the classic Agents page until step 10. |
 | 9 | done | #41 | `orchestration/staffing.py`: staffing offer in the planning prompt (CLIs usable now, allowlisted models, free slots), `Plan.new_agents` checked in code (engine per mode, model allowlist, `team_max` default 6 and 3 per plan, new handle, no manager role, no extra fields), unknown handles asked again once then re-assigned with a note, `staffing` approval + phase with subset `selection`, checks repeated on approval, temporary agents (`temporary`, `workflow_id`, `kept_at`, migration 0006) archived when the workflow completes or is cancelled (not on failure: it can be retried), Keep / Restore make them permanent, `limits.auto_staffing` (off). Mock proposes two agents when the goal asks for new agents. Frontend: staffing card on the canvas with checkboxes ("Add N", Ask, Not now), Keep in the Agent sheet, "temporary" in the sidebar, team size and automatic staffing in the classic Settings limits. Canvas fix: a human edit refused as stale (409, the backend placed cards meanwhile) is replayed once onto the newest canvas (`rebase` in `geometry.ts`) instead of being dropped. |
-| 10 | not started | | |
+| 10a | done | | Project settings sheet (sidebar button): General (name, mode, paid providers, security), Engines (Agent Gateway), Permissions, Repository (+ coding and experiment settings), Limits, Usage & workflows (numbers, plan limits, workflows with export, reports), Memory, Activity; the classic panels reused as they are. `WorkflowControls` (Pause, Resume, Retry, Stop with a confirm, Export) on the goal card and in a strip under the drawer header. |
+| 10b | not started | | Manual Chat prompts (copy/paste) in the drawer, a compact task list, file viewer + upload, code branches and experiment runs, agent tools and paid-API fields in the Agent sheet |
+| 10c | not started | | mobile layout (agent strip, card list, bottom-sheet drawer); rewrite the e2e specs demo, manual, mobile, permissions, repo on the new screens |
+| 10d | not started | | delete old pages and routes, move `/next` to `/`, screenshots, README, architecture, roadmap |

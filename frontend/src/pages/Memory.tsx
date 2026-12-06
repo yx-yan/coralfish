@@ -11,7 +11,8 @@ import { usePid } from "@/lib/project";
 import { useMemory, useSettings } from "@/lib/queries";
 import { humanize, timeAgo } from "@/lib/utils";
 
-export function MemoryPage() {
+/** `embedded`: inside the Project settings sheet, without the page header. */
+export function MemoryPage({ embedded = false }: { embedded?: boolean }) {
   const pid = usePid();
   const qc = useQueryClient();
   const { data: settings } = useSettings();
@@ -38,18 +39,23 @@ export function MemoryPage() {
     onSuccess: refresh,
   });
 
+  const addButton = (
+    <Button size="sm" onClick={() => setAdding((v) => !v)}>
+      <Plus className="h-3.5 w-3.5" /> Add memory
+    </Button>
+  );
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader
-        title="Project Memory"
-        description="Shared, persistent memory that every agent can retrieve. Only you can mark an item as confirmed."
-        actions={
-          <Button size="sm" onClick={() => setAdding((v) => !v)}>
-            <Plus className="h-3.5 w-3.5" /> Add memory
-          </Button>
-        }
-      />
-      <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
+    <div className={embedded ? "" : "h-full overflow-y-auto"}>
+      {embedded ? (
+        <div className="mb-4 flex justify-end">{addButton}</div>
+      ) : (
+        <PageHeader
+          title="Project Memory"
+          description="Shared, persistent memory that every agent can retrieve. Only you can mark an item as confirmed."
+          actions={addButton}
+        />
+      )}
+      <div className={embedded ? "space-y-4" : "mx-auto max-w-4xl space-y-4 p-4 sm:p-6"}>
         {adding && (
           <form
             className="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"
