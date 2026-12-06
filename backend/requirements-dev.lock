@@ -27,6 +27,7 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 openai==3.63.0
 opentelemetry-api==1.45.3
+pdfminer.six==20260107
 packaging==26.4
 pluggy==1.7.0
 pyasn1==0.6.5

@@ -40,9 +40,13 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
   const content = useQuery({
     queryKey: ["files", pid, selected],
     queryFn: () =>
-      api.get<{ path: string; text: string | null; binary: boolean; truncated?: boolean }>(
-        p(pid, `/files/content?path=${encodeURIComponent(selected!)}`),
-      ),
+      api.get<{
+        path: string;
+        text: string | null;
+        binary: boolean;
+        truncated?: boolean;
+        extracted?: boolean;
+      }>(p(pid, `/files/content?path=${encodeURIComponent(selected!)}`)),
     enabled: !!selected,
   });
   const upload = useMutation({
@@ -197,6 +201,11 @@ export function FilesPanel({ initialPath }: { initialPath?: string }) {
                   <div className="p-4 sm:p-6">
                     <ErrorNote error={content.error} />
                     {content.data?.binary && <Empty>Binary file. Download it to view.</Empty>}
+                    {content.data?.extracted && (
+                      <p className="mb-3 text-xs text-ros-muted" data-testid="pdf-note">
+                        Text extracted from the PDF, as agents read it. Download it for the original layout.
+                      </p>
+                    )}
                     {content.data?.text !== null &&
                       content.data?.text !== undefined &&
                       (selected.endsWith(".md") ? (

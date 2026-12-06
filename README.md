@@ -89,6 +89,8 @@ the engine is specific to a field.
   Agents read an attached repository read-only, write code on their own branch in a git worktree
   (Codex or Claude Code), and run only the test and experiment commands you named, in a macOS sandbox
   with no network. Coralfish never merges; you do, with git.
+- **Papers as PDFs.** Upload a PDF and agents read its text with page markers, so they can cite
+  pages; the Files sheet previews the same text.
 - **Shared memory.** Project context, findings, decisions and lessons, each marked as confirmed by
   you, agent inference, or unverified.
 - **Honest usage and export.** Calls, tokens and estimated cost; values a provider did not report are
@@ -300,13 +302,14 @@ follows the output contract; that needs the live verification listed in the road
 - Agents can read an attached repository over several rounds. Coding tasks (Codex CLI or Claude Code) write code
   on their own branch in a git worktree. Tests and experiments run only as commands the human named,
   in a macOS sandbox (`sandbox-exec`), one at a time; on Linux they do not run (ADR 0008 step 4).
-- Memory search is keyword based. PDF text extraction is not implemented.
+- Memory search is keyword based. PDFs are read through their text layer (no OCR), so a scanned PDF
+  reaches agents as a note asking for a text version.
 - Token budgets are enforced only when the provider reports usage (Mock mode reports none).
 
 ## Roadmap
 
 See [docs/roadmap.md](docs/roadmap.md). Next up: Local Model Mode with Ollama, multi-step tool use
-beyond repository reads, PDF text extraction, semantic memory search, and parallel experiment runs.
+beyond repository reads, semantic memory search, and parallel experiment runs.
 The redesign behind the current interface is recorded in [docs/redesign-v2.md](docs/redesign-v2.md).
 
 ## Contributing

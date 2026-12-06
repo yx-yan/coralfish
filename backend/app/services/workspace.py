@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+from app.services import pdftext
+
 WORKSPACE_DIRS = (
     "context",
     "literature",
@@ -38,7 +40,7 @@ IN_PLACE_RECORDS = ".coralfish"
 SKIP_DIRS = frozenset({"node_modules", "__pycache__", "venv", "site-packages"})
 MAX_LIST_ENTRIES = 5_000
 TEXT_SUFFIXES = frozenset(
-    {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html"}
+    {".md", ".txt", ".csv", ".json", ".py", ".tex", ".bib", ".yaml", ".yml", ".toml", ".ts", ".js", ".html", ".pdf"}
 )
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 
@@ -179,6 +181,13 @@ class Workspace:
         path = self.resolve(rel)
         if not path.is_file():
             raise WorkspaceError("File not found.", 404)
+        if path.suffix.lower() == ".pdf":  # its extracted text, with page markers
+            try:
+                raw = pdftext.extract(path).encode("utf-8")[: max_bytes + 1]
+            except pdftext.PdfTextError as e:
+                raise WorkspaceError(str(e), 422) from e
+            truncated = len(raw) > max_bytes
+            return raw[:max_bytes].decode("utf-8", errors="ignore"), truncated
         with open(path, "rb") as fh:
             raw = fh.read(max_bytes + 1)
         truncated = len(raw) > max_bytes

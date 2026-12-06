@@ -33,7 +33,7 @@ class ToolSpec:
 TOOLS: dict[str, ToolSpec] = {
     t.name: t
     for t in (
-        ToolSpec("workspace.read_file", "Read a text file from the project workspace.", "low"),
+        ToolSpec("workspace.read_file", "Read a text file from the project workspace (PDFs as extracted text).", "low"),
         ToolSpec(
             "workspace.write_note",
             "Create a new draft note. Overwriting a file or writing to documents/ needs approval.",

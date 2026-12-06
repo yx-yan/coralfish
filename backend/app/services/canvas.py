@@ -41,7 +41,7 @@ SIZE: dict[str, tuple[int, int]] = {
     "run": (280, 130),
     "board": (260, 170),
 }
-TEXT_PREVIEW = (".md", ".txt", ".csv", ".json", ".py", ".tex", ".yaml", ".yml", ".toml")
+TEXT_PREVIEW = (".md", ".txt", ".csv", ".json", ".py", ".tex", ".yaml", ".yml", ".toml", ".pdf")
 _TOOL_VERB = {"workspace.write_file": "Write", "workspace.write_note": "Write"}
 
 _CANVAS_CACHE: dict[Path, tuple[int, int, Loaded]] = {}

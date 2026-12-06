@@ -18,6 +18,12 @@ test("files: upload from the sidebar, open a file card, tasks in settings", asyn
   });
   await expect(files).toContainText("Charging peaks at 19:00.");
   await expect(page).toHaveURL(new RegExp(`/p/${pid}\\?file=$`)); // the sheet is in the URL, browsing is not
+
+  // A PDF previews as the text agents read, with page markers.
+  await files.getByLabel("File to upload").setInputFiles("e2e/fixtures/paper.pdf");
+  await expect(files.getByTestId("pdf-note")).toBeVisible();
+  await expect(files).toContainText("--- page 2 ---");
+  await expect(files).toContainText("Results: lower charging cost than MPC");
   await page.keyboard.press("Escape");
   await expect(files).toBeHidden();
 

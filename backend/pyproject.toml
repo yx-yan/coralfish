@@ -20,6 +20,7 @@ dependencies = [
   "openai>=1.50",
   "anthropic>=0.40",
   "google-genai>=1.0",
+  "pdfminer.six>=20250506",
 ]
 
 [project.optional-dependencies]
