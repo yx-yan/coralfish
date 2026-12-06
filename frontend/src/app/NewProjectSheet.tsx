@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { agentLook } from "@/lib/agentLook";
-import { useProjects, useSettings } from "@/lib/queries";
+import { useGateway, useProjects, useSettings } from "@/lib/queries";
 import type { FolderPreview, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
@@ -37,9 +37,11 @@ function Place({
   icon,
   title,
   hint,
+  disabled,
 }: {
   on: boolean;
   onClick: () => void;
+  disabled?: boolean;
   icon: React.ReactNode;
   title: string;
   hint: string;
@@ -49,8 +51,9 @@ function Place({
       type="button"
       aria-pressed={on}
       onClick={onClick}
+      disabled={disabled}
       className={cn(
-        "flex flex-col items-start gap-1.5 rounded-2xl border-[1.5px] p-4 text-left transition-colors",
+        "flex flex-col items-start gap-1.5 rounded-2xl border-[1.5px] p-4 text-left transition-colors disabled:opacity-50",
         on ? "border-ros-ink bg-ros-bg" : "border-ros-line hover:bg-ros-hover",
       )}
     >
@@ -90,6 +93,13 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
   const [folder, setFolder] = useState("");
   const [slug, setSlug] = useState("");
   const { data: settings } = useSettings(open);
+  const { data: gateway } = useGateway(open);
+  const readyClis = (gateway?.adapters ?? [])
+    .filter((a) => a.enabled)
+    .map((a) => a.label.replace(/ CLI$/, ""));
+  // Your subscriptions when a CLI is ready here, else Mock; the human can switch either way.
+  const [runsOn, setRunsOn] = useState<"subscription" | "mock" | null>(null);
+  const mode = runsOn ?? (readyClis.length ? "subscription" : "mock");
   const { data: projects } = useProjects(open);
   const knownRepos = useMemo(
     () => [...new Set((projects ?? []).map((p) => p.repo_path).filter((r): r is string => !!r))],
@@ -123,6 +133,7 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
         repo_path: inRepo ? repo.trim() : null,
         slug: inPlace ? null : slug.trim() || null,
         folder_path: inPlace ? folder.trim() : null,
+        mode,
       }),
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
@@ -273,6 +284,27 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
               />
             </div>
           </details>
+
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-[12.5px] text-ros-muted">Runs on</legend>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Place
+                on={mode === "subscription"}
+                onClick={() => setRunsOn("subscription")}
+                disabled={!readyClis.length}
+                icon={<span aria-hidden="true">●</span>}
+                title="Your subscriptions"
+                hint={readyClis.length ? readyClis.join(", ") : "Set up a CLI on the Projects page first"}
+              />
+              <Place
+                on={mode === "mock"}
+                onClick={() => setRunsOn("mock")}
+                icon={<span aria-hidden="true">○</span>}
+                title="Mock"
+                hint="Simulated, offline, no account"
+              />
+            </div>
+          </fieldset>
 
           {settings && (
             <div className="flex flex-col gap-2">

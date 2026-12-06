@@ -75,6 +75,12 @@ under a permission ceiling set by the human; the manager may only grant permissi
   log, agent management (archive, model allowlist, in-place model switch), Manager self-staffing
   (ADR 0010), Project settings in one sheet, and a phone layout. The first UI's pages were removed;
   their panels live on in the sheets and old addresses redirect.
+- First-run guide (2026-12-06): **Get started** on the Projects page shows each subscription CLI's
+  next step (install, sign in with the exact command, API-key login refused, verify) from the Agent
+  Gateway's own status, opens Engines without a project, and points to the Mock demo; it can be hidden.
+  New projects choose **Runs on** (Your subscriptions when a CLI is ready, else Mock); a Subscription
+  project moves default agents off CLIs that are not set up here. E2E runs now pin every CLI path to a
+  missing binary, so results no longer depend on what the machine has installed.
 - PDF text (2026-12-06): a PDF in the project folder reads as its text layer with `--- page N ---`
   markers (pdfminer.six, which restores word spaces in LaTeX output; at most 300 pages and 2M
   characters, cached per file version), for agent file reads, referenced files, the Files preview and

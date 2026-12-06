@@ -91,3 +91,36 @@ test("open an existing folder as a project; its files stay where they are", asyn
   const files = await (await request.get(`/api/projects/${pid}/files`)).json();
   expect(files.map((f: { path: string }) => f.path)).toContain("drafts/intro.md");
 });
+
+test("get started: each CLI's next step, engines, and Mock when nothing is set up", async ({ page }) => {
+  await page.goto("/");
+  const panel = page.getByTestId("get-started");
+  // The test server points every CLI at a missing binary: nothing is installed.
+  await expect(panel.getByTestId("setup-codex_cli")).toContainText("npm install -g @openai/codex");
+  await expect(
+    panel.getByTestId("setup-claude_code").getByRole("link", { name: "Install it" }),
+  ).toHaveAttribute("href", "https://code.claude.com");
+  await expect(panel.getByTestId("setup-gemini_cli")).toHaveCount(0); // disabled by policy, not offered
+  await expect(panel.getByRole("link", { name: /open Demo/ })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Engine details" }).click();
+  const engines = page.getByRole("dialog", { name: "Engines" });
+  await expect(engines.getByTestId("gateway-codex_cli")).toContainText("Installed: no");
+  await page.keyboard.press("Escape");
+
+  // A new project starts in Mock while no CLI is ready.
+  await page.getByRole("button", { name: "New project" }).click();
+  const sheet = page.getByRole("dialog", { name: "New project" });
+  await expect(sheet.getByRole("button", { name: /Your subscriptions/ })).toBeDisabled();
+  await expect(sheet.getByRole("button", { name: /^Mock/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+
+  // Hidden for good, and Engines stays one click away.
+  await panel.getByRole("button", { name: "Hide Get started" }).click();
+  await expect(panel).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByTestId("get-started")).toHaveCount(0);
+  await page.getByRole("button", { name: "Engines", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Engines" })).toBeVisible();
+});
