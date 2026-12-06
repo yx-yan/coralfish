@@ -113,3 +113,37 @@ export function rebase(base: CanvasDoc, mine: CanvasDoc, latest: CanvasDoc): Can
   ].filter((r) => !(base.hidden.includes(r) && !mine.hidden.includes(r)));
   return { ...latest, boards: merge(base.boards, mine.boards, latest.boards), cards, edges, hidden };
 }
+
+/** Save the human's canvas (`next`, edited from `base` at `version`). The backend adds cards while agents
+ * work, so a save can be refused as stale (`isStale`, a 409). Then the change is replayed onto the newest
+ * canvas; a busy workflow can move the canvas again before the replay lands, so it is retried up to
+ * `replays` times rather than once, or the human's edit would be dropped. */
+export async function saveWithReplay(
+  io: {
+    put: (version: string, canvas: CanvasDoc) => Promise<{ version: string }>;
+    get: () => Promise<{ version: string; canvas: CanvasDoc }>;
+    isStale: (e: unknown) => boolean;
+    wait?: (ms: number) => Promise<void>;
+  },
+  version: string,
+  base: CanvasDoc | undefined,
+  next: CanvasDoc,
+  replays = 5,
+): Promise<{ version: string; canvas: CanvasDoc; rebased: boolean }> {
+  try {
+    return { version: (await io.put(version, next)).version, canvas: next, rebased: false };
+  } catch (e) {
+    if (!io.isStale(e) || !base) throw e;
+  }
+  const wait = io.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let attempt = 1; ; attempt++) {
+    const latest = await io.get();
+    const merged = rebase(base, next, latest.canvas);
+    try {
+      return { version: (await io.put(latest.version, merged)).version, canvas: merged, rebased: true };
+    } catch (e) {
+      if (!io.isStale(e) || attempt >= replays) throw e;
+      await wait(50 * attempt);
+    }
+  }
+}
