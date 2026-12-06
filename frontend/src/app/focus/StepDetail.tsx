@@ -99,7 +99,7 @@ export function StepDetail({ pid, step }: { pid: string; step: WorkStep }) {
             </pre>
           )}
           <Link
-            to={`/p/${pid}/files?path=${encodeURIComponent(d.path)}`}
+            to={`/p/${pid}?file=${encodeURIComponent(d.path)}`}
             className="mt-2 inline-block text-[13px] text-ros-muted hover:text-ros-ink"
           >
             Open {d.path}

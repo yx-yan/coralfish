@@ -8,7 +8,7 @@ test("attach a repository and browse it read-only", async ({ page, request }) =>
   const [project] = await (await request.get("/api/projects")).json();
   const pid = project.id as string;
   try {
-    await page.goto(`/next/p/${pid}`);
+    await page.goto(`/p/${pid}`);
     await page.getByRole("button", { name: "Project settings" }).click();
     const settings = page.getByRole("dialog", { name: "Project settings" });
     await settings
@@ -32,7 +32,7 @@ test("attach a repository and browse it read-only", async ({ page, request }) =>
       .click();
     await files.getByRole("button", { name: /README\.md/ }).click();
     await expect(sheet.getByRole("heading", { name: /Coralfish/ }).first()).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/next/p/${pid}$`));
+    await expect(page).toHaveURL(new RegExp(`/p/${pid}\\?file=$`)); // the sheet is in the URL, browsing is not
     await page.keyboard.press("Escape");
 
     // Code & runs lists branches and runs; none exist yet.

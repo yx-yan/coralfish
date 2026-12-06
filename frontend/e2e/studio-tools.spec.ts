@@ -6,7 +6,7 @@ const GOAL = "Design a reinforcement learning framework for EV aggregators.";
 test("files: upload from the sidebar, open a file card, tasks in settings", async ({ page, request }) => {
   const project = await (await request.post("/api/projects", { data: { name: "Tools study" } })).json();
   const pid = project.id as string;
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
 
   // Upload into the workspace from the Files sheet; the URL of the studio stays the same.
   await page.getByRole("button", { name: "Files", exact: true }).click();
@@ -17,12 +17,22 @@ test("files: upload from the sidebar, open a file card, tasks in settings", asyn
     buffer: Buffer.from("# Field notes\n\nCharging peaks at 19:00."),
   });
   await expect(files).toContainText("Charging peaks at 19:00.");
-  await expect(page).toHaveURL(new RegExp(`/next/p/${pid}$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${pid}\\?file=$`)); // the sheet is in the URL, browsing is not
   await page.keyboard.press("Escape");
   await expect(files).toBeHidden();
 
-  // A workflow writes a file; its card opens the sheet at that file.
+  // Point the team to the file in a message.
   const drawer = page.getByRole("region", { name: "Conversation" });
+  await drawer.getByRole("button", { name: "Reference a workspace file" }).click();
+  await drawer.getByRole("button", { name: "context/notes.md" }).click();
+  await page.keyboard.press("Escape");
+  await drawer.getByLabel("Message the team").fill("Please read my field notes.");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  await expect(
+    drawer.getByTestId("drawer-message").filter({ hasText: "Please read my field notes." }),
+  ).toContainText("context/notes.md");
+
+  // A workflow writes a file; its card opens the sheet at that file.
   await drawer.getByRole("button", { name: "Goal" }).click();
   await drawer.getByLabel("Message the team").fill(GOAL);
   await drawer.getByRole("button", { name: "Send" }).click();

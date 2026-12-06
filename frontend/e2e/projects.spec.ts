@@ -6,14 +6,14 @@ import { join } from "node:path";
 
 // Step 4 of docs/redesign-v2.md: the Projects home and the New project sheet, both placements.
 test("create a project in its own folder; it opens in the studio", async ({ page, request }) => {
-  await page.goto("/next");
+  await page.goto("/");
   await page.getByRole("button", { name: "New project" }).click();
   const sheet = page.getByRole("dialog", { name: "New project" });
   await sheet.getByLabel("Name", { exact: true }).fill("Battery wear study");
   await expect(sheet.getByTestId("folder-tree")).toContainText("battery-wear-study/");
   await sheet.getByRole("button", { name: "Create" }).click();
 
-  await expect(page).toHaveURL(/\/next\/p\/prj_/);
+  await expect(page).toHaveURL(/\/p\/prj_/);
   await expect(page.getByRole("link", { name: "All projects" })).toContainText("Battery wear study");
   const pid = page.url().split("/").pop()!;
   const project = await (await request.get(`/api/projects/${pid}`)).json();
@@ -38,7 +38,7 @@ test("create a project inside a repository", async ({ page, request }) => {
   git("add", "src");
   git("commit", "-qm", "init");
 
-  await page.goto("/next");
+  await page.goto("/");
   await page.getByRole("button", { name: "New project" }).click();
   const sheet = page.getByRole("dialog", { name: "New project" });
   await sheet.getByLabel("Name", { exact: true }).fill("EV study");
@@ -48,7 +48,7 @@ test("create a project inside a repository", async ({ page, request }) => {
   await expect(sheet.getByTestId("folder-tree")).toContainText("ev-study/");
   await sheet.getByRole("button", { name: "Create" }).click();
 
-  await expect(page).toHaveURL(/\/next\/p\/prj_/);
+  await expect(page).toHaveURL(/\/p\/prj_/);
   const pid = page.url().split("/").pop()!;
   const project = await (await request.get(`/api/projects/${pid}`)).json();
   expect(project.folder.placement).toBe("repo");
@@ -56,7 +56,7 @@ test("create a project inside a repository", async ({ page, request }) => {
 });
 
 test("a refused place is explained before creating", async ({ page }) => {
-  await page.goto("/next");
+  await page.goto("/");
   await page.getByRole("button", { name: "New project" }).click();
   const sheet = page.getByRole("dialog", { name: "New project" });
   await sheet.getByLabel("Name", { exact: true }).fill("x");

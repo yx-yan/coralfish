@@ -13,7 +13,7 @@ async function canvasOf(page: Page, pid: string) {
 test("work lands on the canvas; approve, move, remove and group cards", async ({ page, request }) => {
   const project = await (await request.post("/api/projects", { data: { name: "Canvas study" } })).json();
   const pid = project.id as string;
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   const canvas = page.getByTestId("canvas");
   await expect(canvas).toContainText("Give the team a goal");
 

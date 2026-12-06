@@ -9,7 +9,7 @@ vendor findings and test results are in [provider-compatibility.md](provider-com
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI["React app<br/>(chat, task board, approvals, files, memory)"]
+    UI["React app<br/>(studio: agents, canvas, conversation;<br/>approvals, files, memory)"]
   end
   subgraph Backend["FastAPI backend (one process, 127.0.0.1)"]
     API["REST API<br/>/api/projects/..."]
@@ -19,7 +19,7 @@ flowchart LR
     MEM["Memory store"]
     REG["Router<br/>(mode → backend)"]
     GW["Local Agent Gateway<br/>(detect, billing guard,<br/>subprocesses)"]
-    MAN["Manual inbox"]
+    MAN["Manual Chat prompts"]
     BUS["Event bus"]
   end
   DB[("SQLite<br/>data/coralfish.db")]
@@ -127,7 +127,9 @@ reserves its place in the call limit when it starts, so parallel calls cannot ov
 | `backend/app/api/routes.py` | REST endpoints and SSE |
 | `backend/app/models/__init__.py` | SQLAlchemy models |
 | `frontend/src/lib/events.ts` | SSE subscription; patches the query cache or invalidates queries |
-| `frontend/src/pages/` | Dashboard, Group Chat, Task Board, Approvals, Manual inbox, Agents, Files, Memory, Activity, Settings (modes, Agent Gateway) |
+| `frontend/src/app/` | The screens ([redesign-v2.md](redesign-v2.md)): Projects home and New project sheet, the studio (`StudioShell`: agent sidebar, canvas, conversation drawer; on a phone a strip, a card list and a bottom sheet), Agent focus (one agent's work log), and sheets for agents, files, code and runs, Manual Chat, approvals and Project settings |
+| `frontend/src/app/panels/` | The bodies of those sheets, moved from the first UI: settings sections (modes, Agent Gateway, permissions, repository, limits), usage and workflows, tasks, memory, activity, files, code and runs, Manual Chat |
+| `frontend/src/ui/`, `frontend/src/theme/` | Primitives (AgentMark, Button, Chip, Sheet, Popover, Peek) and design tokens for light and dark |
 
 ## Data model
 
@@ -404,7 +406,7 @@ workflow and creates no tasks.
 | Mode | Where each call goes | Cost |
 | --- | --- | --- |
 | **Subscription** | The agent's CLI (`claude_code`, `codex_cli`, `gemini_cli`) if the gateway enables it; otherwise a Manual Chat prompt | Included in the user's plan; stops before extra usage |
-| **Manual Chat** | A prompt in the Manual inbox; the human relays it through the official web app | None |
+| **Manual Chat** | A prompt waiting in the Manual Chat sheet; the human relays it through the official web app | None |
 | **Mock** | The simulated provider | None |
 | **Local Model** | Planned (Ollama) | None |
 | **Paid API** | The agent's API provider; only with `CORALFISH_ALLOW_PAID_API=true` and consent | Per token |

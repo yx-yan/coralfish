@@ -14,7 +14,7 @@ test("the human sets the permission ceiling; network stays locked off", async ({
   const [project] = await (await request.get("/api/projects")).json();
   const pid = project.id as string;
   try {
-    await page.goto(`/next/p/${pid}`);
+    await page.goto(`/p/${pid}`);
     let sheet = await openPermissions(page);
     await expect(sheet.getByLabel("network level")).toBeDisabled();
     await expect(sheet.getByLabel("experiment.run level")).toBeEnabled(); // usable since ADR 0008 step 4

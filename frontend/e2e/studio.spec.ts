@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Step 5 of docs/redesign-v2.md: agent sidebar status levels and the conversation drawer.
 test("talk to the team and to one agent; status follows a workflow", async ({ page, request }) => {
   const [project] = await (await request.get("/api/projects")).json();
-  await page.goto(`/next/p/${project.id}`);
+  await page.goto(`/p/${project.id}`);
   const drawer = page.getByRole("region", { name: "Conversation" });
   const log = drawer.getByTestId("drawer-log");
   await expect(drawer.getByText("Team", { exact: true })).toBeVisible();

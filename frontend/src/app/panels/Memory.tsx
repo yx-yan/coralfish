@@ -5,14 +5,14 @@ import { MemoryStatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { Empty, ErrorNote, PageHeader } from "@/components/ui/page";
+import { Empty, ErrorNote } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid } from "@/lib/project";
 import { useMemory, useSettings } from "@/lib/queries";
 import { humanize, timeAgo } from "@/lib/utils";
 
-/** `embedded`: inside the Project settings sheet, without the page header. */
-export function MemoryPage({ embedded = false }: { embedded?: boolean }) {
+/** Project settings → Memory: shared memory every agent can retrieve; only you confirm items. */
+export function MemoryPanel() {
   const pid = usePid();
   const qc = useQueryClient();
   const { data: settings } = useSettings();
@@ -45,17 +45,9 @@ export function MemoryPage({ embedded = false }: { embedded?: boolean }) {
     </Button>
   );
   return (
-    <div className={embedded ? "" : "h-full overflow-y-auto"}>
-      {embedded ? (
-        <div className="mb-4 flex justify-end">{addButton}</div>
-      ) : (
-        <PageHeader
-          title="Project Memory"
-          description="Shared, persistent memory that every agent can retrieve. Only you can mark an item as confirmed."
-          actions={addButton}
-        />
-      )}
-      <div className={embedded ? "space-y-4" : "mx-auto max-w-4xl space-y-4 p-4 sm:p-6"}>
+    <div>
+      <div className="mb-4 flex justify-end">{addButton}</div>
+      <div className="space-y-4">
         {adding && (
           <form
             className="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"

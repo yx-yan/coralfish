@@ -1,4 +1,4 @@
-import { CodePage } from "@/pages/Code";
+import { CodePanel } from "@/app/panels/Code";
 import { Button } from "@/ui/Button";
 import { CloseIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
@@ -23,7 +23,7 @@ export function CodeSheet({ open, onClose }: { open: boolean; onClose: () => voi
           Branches written by coding agents, and every test or experiment run. Coralfish never merges: you do,
           with git.
         </p>
-        <CodePage embedded />
+        <CodePanel />
       </div>
     </Sheet>
   );

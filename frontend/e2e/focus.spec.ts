@@ -8,12 +8,12 @@ test("open an agent's work, decide in the log, expand what it wrote", async ({ p
     data: { content: "Design a reinforcement learning framework for EV aggregators.", mode: "goal" },
   });
 
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   const waiting = page.locator('[data-testid="agent-row"][data-status="needs"]').first();
   await expect(waiting).toBeVisible({ timeout: 20_000 });
   await waiting.click();
   await page.getByRole("link", { name: "Open work →" }).click();
-  await expect(page).toHaveURL(/\/next\/p\/prj_\w+\/a\/agt_/);
+  await expect(page).toHaveURL(/\/p\/prj_\w+\/a\/agt_/);
 
   const steps = page.getByTestId("work-step");
   const ask = steps.filter({ hasText: "Asked to write" }).first();

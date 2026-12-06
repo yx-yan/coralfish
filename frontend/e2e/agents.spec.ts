@@ -13,7 +13,7 @@ test("add an agent, switch its model, archive and restore it", async ({ page, re
       color: string;
     }[];
 
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   await page.getByRole("button", { name: "New agent" }).click();
   const sheet = page.getByRole("dialog", { name: "New agent" });
   await sheet.getByLabel("Name").fill("Data Scout");

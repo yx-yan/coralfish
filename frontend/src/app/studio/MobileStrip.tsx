@@ -32,7 +32,7 @@ export function MobileStrip({
     <aside aria-label="Agents" className="shrink-0 border-b border-ros-line bg-ros-side">
       <div className="flex items-center gap-1 px-2 pt-2">
         <Link
-          to="/next"
+          to="/"
           aria-label="All projects"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ros-muted hover:bg-ros-hover hover:text-ros-ink"
         >

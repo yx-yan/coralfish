@@ -69,6 +69,12 @@ under a permission ceiling set by the human; the manager may only grant permissi
   of an existing database, and migrations run with foreign keys off so rebuilding a table cannot
   cascade-delete its children. Checked on a copy of a real database (635 rows unchanged, no
   difference from the models).
+- Redesign v2 (2026-12-06, [redesign-v2.md](redesign-v2.md)): projects in real folders (ADR 0009), a
+  studio per project (agent sidebar with three status levels, a canvas of cards saved in
+  `canvas.json`, a conversation drawer with a thread per agent), Agent focus with each agent's work
+  log, agent management (archive, model allowlist, in-place model switch), Manager self-staffing
+  (ADR 0010), Project settings in one sheet, and a phone layout. The first UI's pages were removed;
+  their panels live on in the sheets and old addresses redirect.
 - Workflow export (2026-12-05): one Markdown file per workflow, built from stored records only
   (plan, task outputs with verification status, code and tests, experiment runs, reviews, decision,
   report, every model call, timeline, diffs), with machine paths hidden; download or save to Files.

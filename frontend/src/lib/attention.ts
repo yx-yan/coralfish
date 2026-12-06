@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** What needs the human now: pending approvals (including experiment runs) and manual prompts. */
 export function attentionSummary(approvals: number, manual: number): string {
@@ -35,26 +35,32 @@ export type DesktopAlerts = {
   toggle: () => Promise<void>;
 };
 
+// One switch for the whole page: the settings toggle and the title/alert hook read the same value.
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+const alertsOn = () => supported() && Notification.permission === "granted" && readNotifyPref() === "on";
+
 /** Desktop alerts are opt-in: the browser's permission and the user's own switch. */
 export function useDesktopAlerts(): DesktopAlerts {
-  const [on, setOn] = useState(
-    () => supported() && Notification.permission === "granted" && readNotifyPref() === "on",
-  );
+  const on = useSyncExternalStore(subscribe, alertsOn, () => false);
   const blocked = supported() && Notification.permission === "denied";
   const toggle = async () => {
     if (!supported()) return;
     if (on) {
       localStorage.setItem(KEY, "off");
-      setOn(false);
-      return;
+    } else {
+      const permission =
+        Notification.permission === "default"
+          ? await Notification.requestPermission()
+          : Notification.permission;
+      localStorage.setItem(KEY, permission === "granted" ? "on" : "off");
     }
-    const permission =
-      Notification.permission === "default"
-        ? await Notification.requestPermission()
-        : Notification.permission;
-    const granted = permission === "granted";
-    localStorage.setItem(KEY, granted ? "on" : "off");
-    setOn(granted);
+    listeners.forEach((l) => l());
   };
   return { supported: supported(), on, blocked, toggle };
 }

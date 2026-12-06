@@ -5,11 +5,11 @@ import { Markdown } from "@/components/Markdown";
 import { RepoBrowser } from "@/components/RepoBrowser";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
-import { Empty, ErrorNote, PageHeader } from "@/components/ui/page";
+import { Empty, ErrorNote } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useFiles } from "@/lib/queries";
-import { bytes, cn, timeAgo } from "@/lib/utils";
+import { bytes, cn, timeAgo, treeOrder } from "@/lib/utils";
 import { useViewParams } from "@/lib/viewParams";
 
 const FOLDERS = [
@@ -24,14 +24,14 @@ const FOLDERS = [
   "decisions",
 ];
 
-/** `embedded`: inside the studio's Files sheet, with the selection in local state (opened at `initialPath`)
- * instead of the URL. */
-export function FilesPage({ embedded = false, initialPath }: { embedded?: boolean; initialPath?: string }) {
+/** The Files sheet's body: workspace tree, preview, upload, download, delete, and the read-only repository.
+ * The selection lives in local state (opened at `initialPath`). */
+export function FilesPanel({ initialPath }: { initialPath?: string }) {
   const pid = usePid();
   const qc = useQueryClient();
   const { data: files } = useFiles(pid);
   const repoPath = useProject()?.repo_path ?? null;
-  const nav = useViewParams(embedded, initialPath ? { path: initialPath } : undefined);
+  const nav = useViewParams(initialPath ? { path: initialPath } : undefined);
   const [params, setParams] = nav;
   const showRepo = params.get("view") === "repo" && !!repoPath;
   const selected = showRepo ? null : params.get("path");
@@ -95,14 +95,10 @@ export function FilesPage({ embedded = false, initialPath }: { embedded?: boolea
 
   return (
     <div className="flex h-full flex-col">
-      {embedded ? (
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 sm:px-6">
-          <p className="mr-auto min-w-0 text-xs text-ros-muted">{description}</p>
-          {actions}
-        </div>
-      ) : (
-        <PageHeader title="Shared Files" description={description} actions={actions} />
-      )}
+      <div className="flex flex-wrap items-center gap-2 px-4 pb-3 sm:px-6">
+        <p className="mr-auto min-w-0 text-xs text-ros-muted">{description}</p>
+        {actions}
+      </div>
       {repoPath && (
         <div className="flex gap-1 px-4 pb-2 sm:px-6" role="tablist" aria-label="File source">
           {[
@@ -142,7 +138,7 @@ export function FilesPage({ embedded = false, initialPath }: { embedded?: boolea
               className="max-h-60 shrink-0 overflow-y-auto border-b border-zinc-200 py-2 text-sm md:max-h-none md:w-80 md:border-r md:border-b-0 dark:border-zinc-800"
               aria-label="Files"
             >
-              {files?.map((f) => {
+              {treeOrder(files ?? []).map((f) => {
                 const depth = f.path.split("/").length - 1;
                 const name = f.path.split("/").at(-1);
                 return (

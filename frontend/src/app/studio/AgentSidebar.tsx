@@ -7,7 +7,7 @@ import type { Agent, AgentStatus, Mode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark, type MarkStatus } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
-import { Button, ButtonLink } from "@/ui/Button";
+import { Button } from "@/ui/Button";
 import { ChevronDownIcon, FolderIcon, PencilIcon, PlusIcon, SettingsIcon } from "@/ui/icons";
 import { Peek } from "@/ui/Peek";
 import { ThemeToggle } from "@/ui/ThemeToggle";
@@ -125,7 +125,6 @@ function AgentRow({
 }
 
 export function AgentSidebar({
-  pid,
   projectName,
   mode,
   agents,
@@ -137,7 +136,6 @@ export function AgentSidebar({
   onFiles,
   onCode,
 }: {
-  pid: string;
   projectName: string;
   mode: Mode | undefined;
   agents: Agent[];
@@ -156,7 +154,7 @@ export function AgentSidebar({
       aria-label="Agents"
       className="flex w-[232px] shrink-0 flex-col border-r border-ros-line bg-ros-side px-3 py-4"
     >
-      <Link to="/next" aria-label="All projects" className="flex items-center gap-2.5 px-2 pb-5">
+      <Link to="/" aria-label="All projects" className="flex items-center gap-2.5 px-2 pb-5">
         <BrandMark />
         <span className="min-w-0 flex-1 truncate font-display text-[17px]">{projectName}</span>
         <ChevronDownIcon size={14} className="shrink-0 text-ros-muted" />
@@ -208,9 +206,6 @@ export function AgentSidebar({
         Code &amp; runs
       </button>
       <div className="mt-auto flex items-center gap-1 px-1">
-        <ButtonLink to={`/p/${pid}/chat`} variant="ghost" size="sm">
-          Classic view
-        </ButtonLink>
         <Button
           variant="ghost"
           size="icon"

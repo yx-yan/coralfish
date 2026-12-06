@@ -9,7 +9,7 @@ test("approve one of two proposed agents, then keep it", async ({ page, request 
     data: { content: "Study EV aggregators; bring in new agents if useful.", mode: "goal" },
   });
 
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   const proposed = page.getByTestId("proposed-agent");
   await expect(proposed).toHaveCount(2, { timeout: 20_000 });
   await expect(proposed.nth(0)).toContainText("Data Scout");
