@@ -53,37 +53,68 @@ function TaskDetail({
   id,
   onClose,
   keys,
+  inline = false,
 }: {
   pid: string;
   id: string;
   onClose: () => void;
   keys: Record<string, string>;
+  /** In place of the list (inside a sheet) instead of a side panel over the page. */
+  inline?: boolean;
 }) {
   const { data: t } = useTask(pid, id);
   const agents = useAgentMap(pid);
   if (!t) return null;
   const agent = t.assignee_id ? agents[t.assignee_id] : undefined;
   return (
-    <div className="fixed inset-0 z-30 flex justify-end" role="dialog" aria-label={`Task ${t.key}`}>
-      <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className="relative h-full w-full max-w-2xl overflow-y-auto border-l border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="sticky top-0 flex items-start gap-3 border-b border-zinc-200 bg-white px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950">
+    <div
+      className={inline ? "" : "fixed inset-0 z-30 flex justify-end"}
+      role={inline ? "region" : "dialog"}
+      aria-label={`Task ${t.key}`}
+    >
+      {!inline && <div className="absolute inset-0 bg-black/20" onClick={onClose} />}
+      <div
+        className={
+          inline
+            ? ""
+            : "relative h-full w-full max-w-2xl overflow-y-auto border-l border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-950"
+        }
+      >
+        <div
+          className={cn(
+            "flex items-start gap-3",
+            inline
+              ? "pb-2"
+              : "sticky top-0 border-b border-zinc-200 bg-white px-5 py-3 dark:border-zinc-800 dark:bg-zinc-950",
+          )}
+        >
+          {inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-0.5 shrink-0 text-[13px] text-ros-muted hover:text-ros-ink"
+            >
+              ← All tasks
+            </button>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-xs text-zinc-500">
               <span className="font-mono">{t.key}</span> <span className="font-mono">{t.id}</span>
             </div>
             <h2 className="mt-0.5 text-base font-semibold">{t.title}</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
-        <div className="space-y-5 px-5 py-4 text-sm">
+        <div className={cn("space-y-5 text-sm", inline ? "py-2" : "px-5 py-4")}>
           <dl className="grid grid-cols-[130px_1fr] gap-y-2">
             <dt className="text-zinc-500">Status</dt>
             <dd>
@@ -242,7 +273,96 @@ function TaskDetail({
   );
 }
 
-export function TasksPage() {
+function WorkflowFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { data: workflows } = useWorkflows(usePid());
+  return (
+    <select
+      className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label="Workflow filter"
+    >
+      <option value="latest">Latest workflow</option>
+      <option value="all">All workflows</option>
+      {workflows?.map((w) => (
+        <option key={w.id} value={w.id}>
+          {w.goal.slice(0, 60)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Project settings → Tasks (docs/redesign-v2.md 4): one row per task, grouped by status, for
+ * debugging what the canvas shows as cards; a row opens the full task detail in place. */
+function CompactTaskList({
+  tasks,
+  keys,
+  wf,
+  onWf,
+}: {
+  tasks: Task[];
+  keys: Record<string, string>;
+  wf: string;
+  onWf: (v: string) => void;
+}) {
+  const pid = usePid();
+  const agents = useAgentMap(pid);
+  const [open, setOpen] = useState<string | null>(null);
+  if (open) return <TaskDetail pid={pid} id={open} keys={keys} onClose={() => setOpen(null)} inline />;
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <span className="mr-auto text-xs text-ros-muted">
+          {tasks.length} {tasks.length === 1 ? "task" : "tasks"}
+        </span>
+        <WorkflowFilter value={wf} onChange={onWf} />
+      </div>
+      {tasks.length === 0 && <p className="text-sm text-ros-muted">No tasks yet.</p>}
+      {TASK_COLUMNS.map((c) => {
+        const items = tasks.filter((t) => t.status === c.status);
+        if (!items.length) return null;
+        return (
+          <section key={c.status} aria-label={c.label}>
+            <h3 className="mb-1 text-xs font-medium text-ros-muted">
+              {c.label} · {items.length}
+            </h3>
+            <ul className="divide-y divide-ros-line rounded-xl border border-ros-line">
+              {items.map((t) => {
+                const agent = t.assignee_id ? agents[t.assignee_id] : undefined;
+                return (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      data-testid="task-row"
+                      onClick={() => setOpen(t.id)}
+                      className="flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-ros-hover"
+                    >
+                      <span className="w-8 shrink-0 font-code text-xs text-ros-muted">{t.key}</span>
+                      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                      {t.depends_on.length > 0 && (
+                        <span className="hidden shrink-0 text-xs text-ros-muted sm:inline">
+                          after {t.depends_on.map((d) => keys[d] ?? "?").join(", ")}
+                        </span>
+                      )}
+                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ros-muted">
+                        <AgentAvatar agent={agent ?? null} size="sm" />
+                        {agent ? `@${agent.handle}` : "Unassigned"}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** `embedded`: the compact list inside the Project settings sheet instead of the board. */
+export function TasksPage({ embedded = false }: { embedded?: boolean }) {
   const pid = usePid();
   const { data: tasks } = useTasks(pid);
   const { data: workflows } = useWorkflows(pid);
@@ -251,28 +371,14 @@ export function TasksPage() {
   const wfId = wf === "latest" ? workflows?.[0]?.id : wf === "all" ? undefined : wf;
   const shown = (tasks ?? []).filter((t) => !wfId || t.workflow_id === wfId);
   const keys = Object.fromEntries((tasks ?? []).map((t) => [t.id, t.key]));
+  if (embedded) return <CompactTaskList tasks={shown} keys={keys} wf={wf} onWf={setWf} />;
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader
         title="Task Board"
         description="Every task is a persisted record created by the Research Manager's plan."
-        actions={
-          <select
-            className="h-8 rounded-md border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
-            value={wf}
-            onChange={(e) => setWf(e.target.value)}
-            aria-label="Workflow filter"
-          >
-            <option value="latest">Latest workflow</option>
-            <option value="all">All workflows</option>
-            {workflows?.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.goal.slice(0, 60)}
-              </option>
-            ))}
-          </select>
-        }
+        actions={<WorkflowFilter value={wf} onChange={setWf} />}
       />
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-4 sm:p-6">
         {TASK_COLUMNS.map((c) => {

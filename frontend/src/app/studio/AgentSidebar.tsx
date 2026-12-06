@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { AgentMark, type MarkStatus } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
 import { Button, ButtonLink } from "@/ui/Button";
-import { ChevronDownIcon, PencilIcon, PlusIcon, SettingsIcon } from "@/ui/icons";
+import { ChevronDownIcon, FolderIcon, PencilIcon, PlusIcon, SettingsIcon } from "@/ui/icons";
 import { Peek } from "@/ui/Peek";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 
@@ -134,6 +134,7 @@ export function AgentSidebar({
   onThread,
   onEdit,
   onSettings,
+  onFiles,
 }: {
   pid: string;
   projectName: string;
@@ -145,6 +146,7 @@ export function AgentSidebar({
   /** Open the Agent sheet: an agent, or null for a new one. */
   onEdit: (a: Agent | null) => void;
   onSettings: () => void;
+  onFiles: () => void;
 }) {
   const byId = Object.fromEntries((status ?? []).map((s) => [s.id, s]));
   return (
@@ -179,6 +181,16 @@ export function AgentSidebar({
           <PlusIcon size={14} />
         </span>
         New agent
+      </button>
+      <button
+        type="button"
+        onClick={onFiles}
+        className="flex min-h-11 items-center gap-3 rounded-xl px-2.5 text-left text-ros-muted transition-colors hover:bg-ros-hover hover:text-ros-ink"
+      >
+        <span className="flex h-[30px] w-[30px] items-center justify-center">
+          <FolderIcon size={16} />
+        </span>
+        Files
       </button>
       <div className="mt-auto flex items-center gap-1 px-1">
         <ButtonLink to={`/p/${pid}/chat`} variant="ghost" size="sm">

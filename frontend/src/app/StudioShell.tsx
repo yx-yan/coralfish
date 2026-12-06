@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import type { Agent } from "@/lib/types";
 import { AgentSheet } from "./agents/AgentSheet";
+import { FilesSheet } from "./files/FilesSheet";
 import { ProjectSettingsSheet } from "./settings/ProjectSettingsSheet";
 import { useAgentStatus, useAgents, useMessages, useProjects } from "@/lib/queries";
 import { Canvas } from "./canvas/Canvas";
@@ -25,6 +26,8 @@ export function StudioShell() {
   // The Agent sheet: closed, a new agent (null) or one agent.
   const [sheet, setSheet] = useState<{ agent: Agent | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The Files sheet: closed (undefined), the folder (null) or one file.
+  const [file, setFile] = useState<string | null | undefined>(undefined);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
   const showWaiting = () => {
     const ref = status?.find((s) => s.status === "needs" && s.focus)?.focus;
@@ -42,6 +45,7 @@ export function StudioShell() {
         onThread={setPicked}
         onEdit={(agent) => setSheet({ agent })}
         onSettings={() => setSettingsOpen(true)}
+        onFiles={() => setFile(null)}
       />
       <Canvas
         pid={pid}
@@ -50,6 +54,7 @@ export function StudioShell() {
         status={status}
         jumpTo={jumpTo}
         onAsk={setPicked}
+        onOpenFile={setFile}
       />
       <Drawer
         pid={pid}
@@ -69,6 +74,7 @@ export function StudioShell() {
         onClose={() => setSheet(null)}
       />
       <ProjectSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <FilesSheet path={file} onClose={() => setFile(undefined)} />
     </div>
   );
 }

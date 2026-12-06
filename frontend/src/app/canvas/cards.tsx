@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router";
 import { CLI_LABEL } from "@/components/agent";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, CanvasCard, CardView, ProposedAgent } from "@/lib/types";
@@ -201,6 +200,7 @@ export function CardBody({
   view,
   agents,
   onAsk,
+  onOpenFile,
   onOpenBoard,
 }: {
   pid: string;
@@ -208,6 +208,7 @@ export function CardBody({
   view: CardView | undefined;
   agents: Record<string, Agent>;
   onAsk: (agentId: string) => void;
+  onOpenFile: (path: string) => void;
   onOpenBoard: (board: string) => void;
 }) {
   const v = view ?? {};
@@ -270,13 +271,14 @@ export function CardBody({
             <span className="truncate" title={s(v.path)}>
               {s(v.name)}
             </span>
-            <Link
+            <button
+              type="button"
               data-nodrag
-              to={`/p/${pid}/files?path=${encodeURIComponent(s(v.path))}`}
+              onClick={() => onOpenFile(s(v.path))}
               className="ml-auto shrink-0 text-xs text-ros-muted hover:text-ros-ink"
             >
               Open
-            </Link>
+            </button>
           </div>
           {s(v.preview) && (
             <div className="mt-2 min-h-0 flex-1 overflow-hidden font-display text-[13.5px] leading-relaxed whitespace-pre-wrap text-ros-ink/85">

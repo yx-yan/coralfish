@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActivityPage } from "@/pages/Activity";
 import { DashboardPage } from "@/pages/Dashboard";
 import { MemoryPage } from "@/pages/Memory";
+import { TasksPage } from "@/pages/Tasks";
 import { SettingsSections } from "@/pages/Settings";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/Button";
@@ -21,6 +22,7 @@ const TABS = [
   { id: "repository", label: "Repository", body: () => <SettingsSections only={["repo"]} /> },
   { id: "limits", label: "Limits", body: () => <SettingsSections only={["limits"]} /> },
   { id: "usage", label: "Usage & workflows", body: () => <DashboardPage embedded /> },
+  { id: "tasks", label: "Tasks", body: () => <TasksPage embedded /> },
   { id: "memory", label: "Memory", body: () => <MemoryPage embedded /> },
   { id: "activity", label: "Activity", body: () => <ActivityPage embedded /> },
 ] as const;
