@@ -17,3 +17,7 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # typescript-eslint supports TypeScript 6 only; take a major TypeScript update by hand once it does.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]

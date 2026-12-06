@@ -690,7 +690,7 @@ def _task(key: str, assignee: str):
 
 
 def test_review_assignment_sends_the_reviewers_own_tasks_to_another_vendor():
-    from app.orchestration.phases import review_assignments
+    from app.orchestration.review import review_assignments
 
     manager = _agent("manager", "manager", "claude_code", 0)
     researcher = _agent("researcher", "researcher", "antigravity_cli", 1)
@@ -714,7 +714,7 @@ def test_review_assignment_sends_the_reviewers_own_tasks_to_another_vendor():
 
 
 def test_review_assignment_alone_reviews_own_work():
-    from app.orchestration.phases import review_assignments
+    from app.orchestration.review import review_assignments
 
     solo = _agent("solo", "manager", "claude_code", 0)
     [(reviewer, tasks)] = review_assignments([_task("T1", "solo")], [solo], solo)

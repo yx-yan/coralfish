@@ -111,7 +111,11 @@ reserves its place in the call limit when it starts, so parallel calls cannot ov
 | Path | Responsibility |
 | --- | --- |
 | `backend/app/orchestration/engine.py` | `Engine`: the state machine's runner, public operations, shared helpers; composed from the mixins below |
-| `backend/app/orchestration/phases.py` | Phase handlers: plan, execute tasks (with tool calls), review, synthesize, report |
+| `backend/app/orchestration/phases.py` | Phase handlers for synthesis and the report; `PhasesMixin` combines the four below |
+| `backend/app/orchestration/planning.py` | The manager's plan, permission grants, what the planner sees of the repository and folder |
+| `backend/app/orchestration/execution.py` | Tasks in parallel batches, one task's agent call, repository read rounds, tool calls |
+| `backend/app/orchestration/coding.py` | Coding tasks: worktree setup, the post-run code check and commit, allowlisted tests |
+| `backend/app/orchestration/review.py` | Peer review assignments, the evidence reviewers see, automatic rework |
 | `backend/app/orchestration/calls.py` | The single place where models are called; usage records, budgets, retries, stream timeouts |
 | `backend/app/orchestration/approvals.py` | Human decisions on gated tool calls and research directions |
 | `backend/app/orchestration/chat.py` | Chat outside a workflow: @mentions and manager hand-off |
@@ -125,7 +129,7 @@ reserves its place in the call limit when it starts, so parallel calls cannot ov
 | `backend/app/services/projects.py` | Project folders (ADR 0009): slugs, refused targets, layout, README sync, old workspaces, reveal |
 | `backend/app/services/repo.py` | `RepoView`: read-only, confined view of an attached git repository |
 | `backend/app/memory/__init__.py` | Memory rows and retrieval |
-| `backend/app/api/routes.py` | REST endpoints and SSE |
+| `backend/app/api/routes.py` | Mounts one router per area under `/api` (projects, agents, canvas, workflows, code_runs, files, memory with SSE, gateway); `deps.py` holds the shared dependency and lookups |
 | `backend/app/models/__init__.py` | SQLAlchemy models |
 | `frontend/src/lib/events.ts` | SSE subscription; patches the query cache or invalidates queries |
 | `frontend/src/app/` | The screens ([redesign-v2.md](redesign-v2.md)): Projects home and New project sheet, the studio (`StudioShell`: agent sidebar, canvas, conversation drawer; on a phone a strip, a card list and a bottom sheet), Agent focus (one agent's work log), and sheets for agents, files, code and runs, Manual Chat, approvals and Project settings |
