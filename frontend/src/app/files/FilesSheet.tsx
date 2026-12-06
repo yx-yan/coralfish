@@ -1,4 +1,4 @@
-import { FilesPage } from "@/pages/Files";
+import { FilesPanel } from "@/app/panels/Files";
 import { Button } from "@/ui/Button";
 import { CloseIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
@@ -17,7 +17,7 @@ export function FilesSheet({ path, onClose }: { path: string | null | undefined;
           </Button>
         </div>
         {/* A new key per opening: a file card opens the sheet at its own file. */}
-        {open && <FilesPage key={path ?? ""} embedded initialPath={path ?? undefined} />}
+        {open && <FilesPanel key={path ?? ""} initialPath={path ?? undefined} />}
       </div>
     </Sheet>
   );

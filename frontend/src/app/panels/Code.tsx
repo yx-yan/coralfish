@@ -5,7 +5,7 @@ import { JobRow } from "@/components/JobList";
 import { TaskStatusBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ErrorNote, PageHeader, Section } from "@/components/ui/page";
+import { ErrorNote, Section } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { useAgentMap, usePid, useProject } from "@/lib/project";
 import { useBranches, useJobs } from "@/lib/queries";
@@ -157,21 +157,15 @@ function BranchCard({ pid, b, repo }: { pid: string; b: Branch; repo: string }) 
   );
 }
 
-/** `embedded`: inside the studio's Code & runs sheet, without the page header. */
-export function CodePage({ embedded = false }: { embedded?: boolean }) {
+/** Code & runs: branches written by coding agents and every test or experiment run. */
+export function CodePanel() {
   const pid = usePid();
   const project = useProject();
   const { data: branches } = useBranches(pid);
   const { data: jobs } = useJobs(pid);
   return (
-    <div className={embedded ? "" : "flex h-full flex-col overflow-y-auto"}>
-      {!embedded && (
-        <PageHeader
-          title="Code & runs"
-          description="Branches written by coding agents, and every test or experiment run. Coralfish never merges: you do, with git."
-        />
-      )}
-      <div className={embedded ? "space-y-6" : "space-y-6 p-4 sm:p-6"}>
+    <div>
+      <div className="space-y-6">
         <Section title="Branches">
           <div className="space-y-3 p-4">
             {!project?.repo_path && <p className="text-sm text-zinc-500">No repository is attached.</p>}

@@ -5,7 +5,7 @@ import { AgentAvatar } from "@/components/agent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/field";
-import { Empty, ErrorNote, PageHeader, Section } from "@/components/ui/page";
+import { Empty, ErrorNote, Section } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid } from "@/lib/project";
 import { useAgents, useManual } from "@/lib/queries";
@@ -73,9 +73,9 @@ function PendingCard({ pid, req, agent }: { pid: string; req: ManualRequest; age
   );
 }
 
-/** `embedded`: inside the studio's Manual Chat sheet, without the page header; `agentId` keeps one
- * agent's requests (opened from that agent's thread). */
-export function ManualPage({ embedded = false, agentId }: { embedded?: boolean; agentId?: string }) {
+/** Manual Chat: copy each waiting prompt into the vendor's web app and import the answer. `agentId` keeps
+ * one agent's requests (opened from that agent's thread). */
+export function ManualPanel({ agentId }: { agentId?: string }) {
   const pid = usePid();
   const { data: all } = useManual(pid);
   const { data: agents } = useAgents(pid);
@@ -84,14 +84,8 @@ export function ManualPage({ embedded = false, agentId }: { embedded?: boolean; 
   const pending = requests?.filter((r) => r.status === "pending") ?? [];
   const history = requests?.filter((r) => r.status !== "pending") ?? [];
   return (
-    <div className={embedded ? "" : "h-full overflow-y-auto"}>
-      {!embedded && (
-        <PageHeader
-          title="Manual inbox"
-          description="Manual Chat: relay prompts through the official ChatGPT, Claude or Gemini web apps yourself. No API, no browser automation, no extra cost."
-        />
-      )}
-      <div className={embedded ? "space-y-4" : "mx-auto max-w-3xl space-y-4 p-4 sm:p-6"}>
+    <div>
+      <div className="space-y-4">
         {pending.length === 0 && <Empty>Nothing is waiting for you.</Empty>}
         {pending.map((r) => (
           <PendingCard key={r.id} pid={pid} req={r} agent={r.agent_id ? byId.get(r.agent_id) : undefined} />

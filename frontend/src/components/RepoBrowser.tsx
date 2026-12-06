@@ -4,7 +4,7 @@ import { Markdown } from "@/components/Markdown";
 import { Empty, ErrorNote } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import type { RepoEntry } from "@/lib/types";
-import { useViewParams, type ViewParams } from "@/lib/viewParams";
+import type { ViewParams } from "@/lib/viewParams";
 import { bytes, cn } from "@/lib/utils";
 
 /** Read-only browser for the project's attached git repository. */
@@ -15,11 +15,10 @@ export function RepoBrowser({
 }: {
   pid: string;
   repoPath: string;
-  /** Shared with the Files view (local inside a sheet); the URL when absent. */
-  nav?: ViewParams;
+  /** Shared with the Files panel. */
+  nav: ViewParams;
 }) {
-  const own = useViewParams(false);
-  const [params, setParams] = nav ?? own;
+  const [params, setParams] = nav;
   const dir = params.get("dir") ?? "";
   const selected = params.get("path");
   const go = (next: { dir?: string; path?: string }) =>

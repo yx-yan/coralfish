@@ -1,4 +1,4 @@
-import { ManualPage } from "@/pages/Manual";
+import { ManualPanel } from "@/app/panels/Manual";
 import { Button } from "@/ui/Button";
 import { CloseIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
@@ -31,7 +31,7 @@ export function ManualSheet({
           Relay prompts through the official ChatGPT, Claude or Gemini web apps yourself. No API, no browser
           automation, no extra cost.
         </p>
-        <ManualPage embedded agentId={agentId} />
+        <ManualPanel agentId={agentId} />
       </div>
     </Sheet>
   );

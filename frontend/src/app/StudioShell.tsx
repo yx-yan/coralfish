@@ -1,6 +1,6 @@
 import { useProjectAttention } from "@/app/useProjectAttention";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useProjectEvents } from "@/lib/events";
 import type { Agent } from "@/lib/types";
 import { AgentSheet } from "./agents/AgentSheet";
@@ -33,8 +33,20 @@ export function StudioShell() {
   // The Agent sheet: closed, a new agent (null) or one agent.
   const [sheet, setSheet] = useState<{ agent: Agent | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // The Files sheet: closed (undefined), the folder (null) or one file.
-  const [file, setFile] = useState<string | null | undefined>(undefined);
+  // The Files sheet, in the URL so any link can open it (`?file=` the folder, `?file=<path>` one file):
+  // closed (undefined), the folder (null) or one file.
+  const [params, setParams] = useSearchParams();
+  const file = params.has("file") ? params.get("file") || null : undefined;
+  const setFile = (f: string | null | undefined) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (f === undefined) next.delete("file");
+        else next.set("file", f ?? "");
+        return next;
+      },
+      { replace: true },
+    );
   const [codeOpen, setCodeOpen] = useState(false);
   const [jumpTo, setJumpTo] = useState<{ ref: string; at: number } | null>(null);
   const wide = useWide();
@@ -116,7 +128,6 @@ export function StudioShell() {
   return (
     <div className="flex h-full min-h-[600px]">
       <AgentSidebar
-        pid={pid}
         projectName={project?.name ?? ""}
         mode={project?.mode}
         agents={agents}

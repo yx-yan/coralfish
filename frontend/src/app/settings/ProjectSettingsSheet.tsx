@@ -1,13 +1,42 @@
 import { useState } from "react";
-import { ActivityPage } from "@/pages/Activity";
-import { DashboardPage } from "@/pages/Dashboard";
-import { MemoryPage } from "@/pages/Memory";
-import { TasksPage } from "@/pages/Tasks";
-import { SettingsSections } from "@/pages/Settings";
+import { ActivityPanel } from "@/app/panels/Activity";
+import { UsagePanel } from "@/app/panels/Usage";
+import { MemoryPanel } from "@/app/panels/Memory";
+import { TasksPanel } from "@/app/panels/Tasks";
+import { SettingsSections } from "@/app/panels/Settings";
+import { useDesktopAlerts } from "@/lib/attention";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/Button";
 import { CloseIcon } from "@/ui/icons";
 import { Sheet } from "@/ui/Sheet";
+
+/** This browser's switch for desktop alerts when an approval or a Manual Chat prompt waits (the tab title
+ * counts them either way). */
+function DesktopAlerts() {
+  const alerts = useDesktopAlerts();
+  if (!alerts.supported) return null;
+  return (
+    <div className="mb-5 flex items-center gap-3 rounded-2xl bg-ros-soft px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Desktop alerts</div>
+        <div className="text-[12.5px] text-ros-muted">
+          {alerts.blocked
+            ? "Blocked in this browser's site settings."
+            : "Tell me when an approval or a Manual Chat prompt waits while this tab is hidden."}
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant={alerts.on ? "primary" : "quiet"}
+        aria-pressed={alerts.on}
+        disabled={alerts.blocked}
+        onClick={alerts.toggle}
+      >
+        {alerts.on ? "On" : "Off"}
+      </Button>
+    </div>
+  );
+}
 
 /** Project settings (docs/redesign-v2.md 4): everything that used to be its own page, one tab each.
  * The tabs reuse the classic panels as they are ("moved, not redesigned"). */
@@ -15,16 +44,21 @@ const TABS = [
   {
     id: "general",
     label: "General",
-    body: () => <SettingsSections only={["project", "mode", "providers", "security"]} />,
+    body: () => (
+      <>
+        <DesktopAlerts />
+        <SettingsSections only={["project", "mode", "providers", "security"]} />
+      </>
+    ),
   },
   { id: "engines", label: "Engines", body: () => <SettingsSections only={["gateway"]} /> },
   { id: "permissions", label: "Permissions", body: () => <SettingsSections only={["permissions"]} /> },
   { id: "repository", label: "Repository", body: () => <SettingsSections only={["repo"]} /> },
   { id: "limits", label: "Limits", body: () => <SettingsSections only={["limits"]} /> },
-  { id: "usage", label: "Usage & workflows", body: () => <DashboardPage embedded /> },
-  { id: "tasks", label: "Tasks", body: () => <TasksPage embedded /> },
-  { id: "memory", label: "Memory", body: () => <MemoryPage embedded /> },
-  { id: "activity", label: "Activity", body: () => <ActivityPage embedded /> },
+  { id: "usage", label: "Usage & workflows", body: () => <UsagePanel /> },
+  { id: "tasks", label: "Tasks", body: () => <TasksPanel /> },
+  { id: "memory", label: "Memory", body: () => <MemoryPanel /> },
+  { id: "activity", label: "Activity", body: () => <ActivityPanel /> },
 ] as const;
 export type SettingsTab = (typeof TABS)[number]["id"];
 

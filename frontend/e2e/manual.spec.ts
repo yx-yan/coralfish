@@ -32,7 +32,7 @@ test("manual chat: copy the prompt, import the answer, the workflow continues", 
   // A separate project, so the Mock-mode tests keep the demo project to themselves.
   const created = await request.post("/api/projects", { data: { name: "Manual E2E" } });
   const { id } = await created.json();
-  await page.goto(`/next/p/${id}`);
+  await page.goto(`/p/${id}`);
 
   // Project settings → General: switch to Manual Chat.
   await page.getByRole("button", { name: "Project settings" }).click();

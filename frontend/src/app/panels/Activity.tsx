@@ -1,21 +1,15 @@
 import { Badge } from "@/components/ui/badge";
-import { Empty, PageHeader } from "@/components/ui/page";
+import { Empty } from "@/components/ui/page";
 import { usePid } from "@/lib/project";
 import { useActivity } from "@/lib/queries";
 
-/** `embedded`: inside the Project settings sheet, without the page header. */
-export function ActivityPage({ embedded = false }: { embedded?: boolean }) {
+/** Project settings → Activity: the append-only record of what agents, the system and you did. */
+export function ActivityPanel() {
   const pid = usePid();
   const { data: events } = useActivity(pid);
   return (
-    <div className={embedded ? "" : "h-full overflow-y-auto"}>
-      {!embedded && (
-        <PageHeader
-          title="Activity Log"
-          description="An append-only record of what agents, the system and you did."
-        />
-      )}
-      <div className={embedded ? "" : "p-4 sm:p-6"}>
+    <div>
+      <div>
         {events?.length === 0 && <Empty>No activity yet.</Empty>}
         <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
           <table className="w-full text-left text-sm">

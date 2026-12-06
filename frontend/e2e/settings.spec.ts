@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 test("project settings: rename, limits, memory, usage, activity", async ({ page, request }) => {
   const project = await (await request.post("/api/projects", { data: { name: "Settings study" } })).json();
   const pid = project.id as string;
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
 
   await page.getByRole("button", { name: "Project settings" }).click();
   const sheet = page.getByRole("dialog", { name: "Project settings" });
@@ -46,7 +46,7 @@ test("stop a workflow from the drawer; the goal card follows", async ({ page, re
   await request.post(`/api/projects/${pid}/messages`, {
     data: { content: "Design a reinforcement learning framework for EV aggregators.", mode: "goal" },
   });
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   const strip = page.getByTestId("workflow-strip");
   await expect(strip).toContainText("Waiting for you", { timeout: 20_000 });
   await expect(strip.getByRole("link", { name: "Export" })).toHaveAttribute("href", /\/export$/);

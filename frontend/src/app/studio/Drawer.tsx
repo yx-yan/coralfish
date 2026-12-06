@@ -3,18 +3,19 @@ import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useStat
 import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { WorkflowControls } from "@/app/WorkflowControls";
 import { workflowPhrase } from "@/app/workflowPhrase";
-import { useManual, useWorkflows } from "@/lib/queries";
+import { useFiles, useManual, useWorkflows } from "@/lib/queries";
+import { Popover } from "@/ui/Popover";
 import { ManualSheet } from "./ManualSheet";
 import { Markdown } from "@/components/Markdown";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
-import { clock, cn } from "@/lib/utils";
+import { clock, cn, DEMO_GOAL } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { Button } from "@/ui/Button";
 import { Chip } from "@/ui/Chip";
-import { ArrowUpIcon, CloseIcon } from "@/ui/icons";
+import { ArrowUpIcon, CloseIcon, PlusIcon } from "@/ui/icons";
 
 const LONG = 700;
 
@@ -56,6 +57,18 @@ function MessageView({ m, agent }: { m: Message; agent: Agent | undefined }) {
         className="ml-10 rounded-2xl bg-ros-mine px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap"
       >
         {m.content}
+        {Array.isArray(m.data.files) && m.data.files.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1 whitespace-normal">
+            {(m.data.files as string[]).map((f) => (
+              <span
+                key={f}
+                className="rounded-md bg-ros-card px-1.5 py-0.5 font-code text-[11.5px] text-ros-muted"
+              >
+                {f}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   const look = agentLook(agent?.position ?? 0, agent?.color);
@@ -124,25 +137,33 @@ export function Drawer({
 
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
+  // Workspace files the message points the agents to (at most 5, as the backend allows).
+  const [refs, setRefs] = useState<string[]>([]);
+  const { data: allFiles } = useFiles(pid);
+  const fileOptions = (allFiles ?? []).filter((f) => f.type === "file");
   // The input clears as soon as a message is sent, so a slow reply never wipes what you type next;
   // it comes back only if sending failed.
   const qc = useQueryClient();
   const send = useMutation({
-    mutationFn: (body: { content: string; mode: "goal" | "chat" }) =>
+    mutationFn: (body: { content: string; mode: "goal" | "chat"; files: string[] }) =>
       api.post(p(pid, "/messages"), { ...body, thread }),
     // Events are only notifications: one sent before the stream is open is missed, so refetch.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["messages", pid] });
       qc.invalidateQueries({ queryKey: ["agent-status", pid] });
     },
-    onError: (_e, body) => setText((t) => t || body.content),
+    onError: (_e, body) => {
+      setText((t) => t || body.content);
+      setRefs((r) => (r.length ? r : body.files));
+    },
   });
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const content = text.trim();
     if (!content || send.isPending) return;
-    send.mutate({ content, mode: goal && !current ? "goal" : "chat" });
+    send.mutate({ content, mode: goal && !current ? "goal" : "chat", files: refs });
     setText("");
+    setRefs([]);
     setGoal(false);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -191,7 +212,7 @@ export function Drawer({
             </div>
             {openWork && (
               <Link
-                to={`/next/p/${pid}/a/${current.id}`}
+                to={`/p/${pid}/a/${current.id}`}
                 className="ml-auto shrink-0 text-[13px] text-ros-muted hover:text-ros-ink"
               >
                 Open work →
@@ -259,6 +280,36 @@ export function Drawer({
         ))}
       </div>
 
+      {(refs.length > 0 || (goal && !current && !text && mode === "mock")) && (
+        <div className="mx-5 mb-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
+          {refs.map((f) => (
+            <span
+              key={f}
+              className="inline-flex items-center gap-1 rounded-md bg-ros-soft py-0.5 pr-0.5 pl-2 font-code text-[11.5px]"
+            >
+              {f}
+              <button
+                type="button"
+                aria-label={`Remove ${f}`}
+                onClick={() => setRefs(refs.filter((x) => x !== f))}
+                className="flex h-6 w-6 items-center justify-center rounded text-ros-muted hover:text-ros-ink"
+              >
+                <CloseIcon size={10} />
+              </button>
+            </span>
+          ))}
+          {goal && !current && !text && mode === "mock" && (
+            <button
+              type="button"
+              data-testid="demo-goal"
+              onClick={() => setText(DEMO_GOAL)}
+              className="text-ros-muted underline-offset-4 hover:text-ros-ink hover:underline"
+            >
+              Use the demo goal
+            </button>
+          )}
+        </div>
+      )}
       <form
         onSubmit={submit}
         className="mx-4 mt-2 mb-[18px] flex items-end gap-2 rounded-[18px] border border-ros-line bg-ros-card p-1.5 pl-2"
@@ -273,6 +324,40 @@ export function Drawer({
             Goal
           </Chip>
         )}
+        <Popover
+          label="Reference a workspace file"
+          className="shrink-0 self-center"
+          panelClassName="top-auto bottom-[calc(100%+14px)] -left-2 w-[300px] p-1.5"
+          trigger={
+            <span className="flex h-9 w-7 items-center justify-center text-ros-muted">
+              <PlusIcon size={16} />
+            </span>
+          }
+        >
+          <div className="max-h-64 overflow-y-auto">
+            {fileOptions.length === 0 && (
+              <p className="px-2.5 py-2 text-[12.5px] text-ros-muted">No files yet. Add them in Files.</p>
+            )}
+            {fileOptions.map((f) => {
+              const on = refs.includes(f.path);
+              return (
+                <button
+                  key={f.path}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={!on && refs.length >= 5}
+                  onClick={() => setRefs(on ? refs.filter((x) => x !== f.path) : [...refs, f.path])}
+                  className={cn(
+                    "block min-h-9 w-full truncate rounded-lg px-2.5 text-left font-code text-[12px] hover:bg-ros-hover disabled:opacity-50",
+                    on && "bg-ros-hover text-ros-ink",
+                  )}
+                >
+                  {f.path}
+                </button>
+              );
+            })}
+          </div>
+        </Popover>
         <label htmlFor="drawer-input" className="sr-only">
           {current ? `Message ${current.name}` : "Message the team"}
         </label>

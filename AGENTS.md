@@ -5,17 +5,17 @@ Guidance for coding agents (Codex, Claude Code and others) working on this repos
 ## What this is
 
 Coralfish: a local-first multi-agent workspace. A FastAPI backend runs a persisted workflow
-state machine (plan → tasks → review → proposal → human decision → report); a React app shows chat,
-a task board, approvals, a Manual inbox, files and memory. **Subscription-first**: agents run on the
+state machine (plan → tasks → review → proposal → human decision → report); a React app shows a
+studio per project (agent sidebar, a canvas of cards, a conversation drawer) with approvals, Manual
+Chat, files and memory. **Subscription-first**: agents run on the
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, and ADR 0010, Manager self-staffing, are accepted and being implemented).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, and ADR 0010, Manager self-staffing, are accepted and implemented).
 
-**Work in progress: the v2 redesign (renamed to Coralfish).** Before touching the frontend, the
-project model or agent management, read [`docs/redesign-v2.md`](docs/redesign-v2.md):
-the owner's decisions, the target design, the PR plan and its progress table. Steps 0-9, 10a-10c and
-the rename (R1-R3) are done; step 10 is split into 10a-10d, and 10d (remove the old pages) comes next.
+**The v2 redesign is complete** (all steps of [`docs/redesign-v2.md`](docs/redesign-v2.md) are done).
+Read that file before changing the frontend, the project model or agent management: it records the
+owner's decisions and the design the UI follows.
 
 ## Layout
 
@@ -45,8 +45,9 @@ backend/app/
   migrate.py, migrations/   Alembic migrations, run at startup (backup first; foreign keys off while migrating)
 backend/tests/              Pytest (in-process app via httpx ASGITransport; Mock provider, no network)
 backend/tests/fakes/        fake_claude.py (stand-in CLI with recorded event shapes), canned replies
-frontend/src/               React app: old screens in pages/ and components/; v2 screens (under /next until
-                            redesign step 10) in app/, primitives in ui/, design tokens in theme/; shared lib/
+frontend/src/               React app: screens and sheets in app/ (their bodies in app/panels/), primitives in
+                            ui/, design tokens in theme/, shared lib/; components/ holds shared pieces
+                            (ApprovalCard, Markdown, Gateway and permissions panels) in the first UI's style
 frontend/e2e/               Playwright tests (start the backend serving frontend/dist)
 desktop/macos/              Coralfish.app: Swift window (WKWebView) that starts or reuses the local server
 config/pricing.json         USD per million tokens, for cost estimates only

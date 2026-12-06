@@ -5,7 +5,6 @@ import { useAgents, useOverview, useProjects } from "@/lib/queries";
 import type { Project, ProjectOverview } from "@/lib/types";
 import { AgentMark, NeedsDot } from "@/ui/AgentMark";
 import { BrandMark } from "@/ui/BrandMark";
-import { ButtonLink } from "@/ui/Button";
 import { BranchIcon, FolderIcon } from "@/ui/icons";
 import { ThemeToggle } from "@/ui/ThemeToggle";
 import { CanvasThumb } from "./CanvasThumb";
@@ -18,7 +17,7 @@ function ProjectCard({ p, o, index }: { p: Project; o: ProjectOverview | undefin
   const status = projectStatus(o, p.folder);
   return (
     <Link
-      to={`/next/p/${p.id}`}
+      to={`/p/${p.id}`}
       data-testid="project-card"
       className="ros-in block overflow-hidden rounded-[22px] bg-ros-card shadow-ros transition-transform hover:-translate-y-1"
       style={{ animationDelay: `${0.06 * index}s` }}
@@ -94,10 +93,7 @@ export function ProjectsHome() {
       <header className="flex items-center gap-3">
         <BrandMark size={24} />
         <span className="font-semibold tracking-tight">Coralfish</span>
-        <ButtonLink to="/" variant="ghost" size="sm" className="ml-auto">
-          Classic view
-        </ButtonLink>
-        <ThemeToggle />
+        <ThemeToggle className="ml-auto" />
       </header>
       <h1 className="ros-in mt-14 font-display text-[44px] leading-none font-normal tracking-tight">
         Projects

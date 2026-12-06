@@ -20,7 +20,7 @@ export function UiKit() {
     <div className="mx-auto max-w-5xl px-8 py-10">
       <header className="flex items-center gap-3">
         <h1 className="font-display text-4xl font-normal tracking-tight">UI kit</h1>
-        <ButtonLink to="/next" variant="ghost" size="sm" className="ml-auto">
+        <ButtonLink to="/" variant="ghost" size="sm" className="ml-auto">
           Projects
         </ButtonLink>
         <ThemeToggle />

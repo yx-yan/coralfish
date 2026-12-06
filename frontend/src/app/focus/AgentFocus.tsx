@@ -60,7 +60,7 @@ export function AgentFocus() {
         className="flex w-[68px] shrink-0 flex-col items-center gap-1.5 border-r border-ros-line bg-ros-side py-4"
       >
         <Link
-          to={`/next/p/${pid}`}
+          to={`/p/${pid}`}
           aria-label="Back to the studio"
           className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl text-ros-muted hover:bg-ros-hover"
         >
@@ -71,7 +71,7 @@ export function AgentFocus() {
           return (
             <Link
               key={a.id}
-              to={`/next/p/${pid}/a/${a.id}`}
+              to={`/p/${pid}/a/${a.id}`}
               aria-current={a.id === aid ? "page" : undefined}
               className={cn(
                 "flex h-11 w-11 items-center justify-center rounded-xl hover:bg-ros-hover",
@@ -230,11 +230,11 @@ export function AgentFocus() {
         pid={pid}
         mode={project?.mode}
         thread={aid}
-        onThread={(t) => navigate(t === "team" ? `/next/p/${pid}` : `/next/p/${pid}/a/${t}`)}
+        onThread={(t) => navigate(t === "team" ? `/p/${pid}` : `/p/${pid}/a/${t}`)}
         agents={agents}
         status={status}
         messages={messages}
-        onShowWaiting={() => navigate(`/next/p/${pid}`)}
+        onShowWaiting={() => navigate(`/p/${pid}`)}
         openWork={false}
       />
     </div>

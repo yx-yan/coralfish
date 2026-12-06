@@ -75,6 +75,7 @@ function tree(preview: FolderPreview & { ok: true }, inRepo: boolean): string[] 
 export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [context, setContext] = useState("");
   const [inRepo, setInRepo] = useState(false);
   const [repo, setRepo] = useState("");
   const [slug, setSlug] = useState("");
@@ -105,6 +106,7 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
       api.post<Project>("/api/projects", {
         name: name.trim(),
         description: description.trim(),
+        context: context.trim(),
         placement: inRepo ? "repo" : "own",
         repo_path: inRepo ? repo.trim() : null,
         slug: slug.trim() || null,
@@ -115,8 +117,9 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
       onClose();
       setName("");
       setDescription("");
+      setContext("");
       setSlug("");
-      navigate(`/next/p/${p.id}`);
+      navigate(`/p/${p.id}`);
     },
   });
   const submit = (e: FormEvent) => {
@@ -209,6 +212,25 @@ export function NewProjectSheet({ open, onClose }: { open: boolean; onClose: () 
               className="resize-y rounded-xl border border-ros-line bg-ros-bg px-3.5 py-2.5 leading-relaxed outline-none focus:border-ros-line2"
             />
           </div>
+
+          <details className="rounded-xl border border-ros-line px-3.5 py-1">
+            <summary className="flex min-h-10 cursor-pointer items-center text-[13px] text-ros-muted select-none hover:text-ros-ink">
+              Project context
+            </summary>
+            <div className="flex flex-col gap-2 pt-1 pb-3">
+              <label htmlFor="np-context" className="text-[12.5px] text-ros-muted">
+                Saved as confirmed memory that every agent sees
+              </label>
+              <textarea
+                id="np-context"
+                value={context}
+                onChange={(e) => setContext(e.target.value)}
+                rows={4}
+                maxLength={20000}
+                className="resize-y rounded-xl border border-ros-line bg-ros-bg px-3.5 py-2.5 leading-relaxed outline-none focus:border-ros-line2"
+              />
+            </div>
+          </details>
 
           {settings && (
             <div className="flex flex-col gap-2">

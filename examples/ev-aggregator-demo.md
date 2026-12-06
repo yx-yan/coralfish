@@ -1,6 +1,6 @@
 # Demo scenario: RL coordination of EV aggregators (synthetic)
 
-Goal (also available from the **Use demo goal** button):
+Goal (in Mock mode, **Use the demo goal** under the composer fills it in):
 
 > Design a reinforcement learning framework for coordinating electric vehicle aggregators to
 > provide grid services.
@@ -9,7 +9,7 @@ In Mock mode every reply is simulated and marked **Simulated**. No paper, DOI or
 
 | Step | Who | What you see |
 | --- | --- | --- |
-| 1 | Research Manager | A plan with three tasks: T1 evidence scan (@researcher), T2 formulation (@engineer), T3 algorithm and experiment design (@engineer, after T1 and T2). Tasks appear on the Task Board. |
+| 1 | Research Manager | A plan with three tasks: T1 evidence scan (@researcher), T2 formulation (@engineer), T3 algorithm and experiment design (@engineer, after T1 and T2). Tasks appear as cards on the canvas. |
 | 2 | Research Specialist | T1: solution families, search queries instead of citations, candidate gaps. Writes `literature/evidence_plan.md` automatically (new draft note). |
 | 3 | Engineer & Reviewer | T2: constrained-MDP formulation in LaTeX. Proposes writing `documents/problem_formulation.md`, a formal document, so **the workflow pauses** (approval 1). |
 | 4 | You | Approve (file written), Reject (file not written, work continues) or Request changes (T2 re-runs with your note). |

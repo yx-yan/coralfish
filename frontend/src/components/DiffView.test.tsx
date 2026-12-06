@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 const exact = { normalizer: (s: string) => s };
-import { DiffView } from "@/pages/Code";
+import { DiffView } from "@/app/panels/Code";
 
 describe("DiffView", () => {
   it("colours added and removed lines but not file headers", () => {

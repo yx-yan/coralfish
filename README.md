@@ -9,14 +9,15 @@
 An open-source multi-agent workspace where AI agents collaborate, delegate tasks, share knowledge,
 execute workflows, and request human approval.
 
-![Group chat: the Research Manager has planned the work, two specialists have delivered, and the workflow is paused on a gated file write](docs/screenshots/chat.png)
+![The studio: agents on the left, their work as cards on the canvas, the team conversation on the right; the workflow is paused on a gated file write](docs/screenshots/chat.png)
 
 > All screenshots are from a real run of this repository in Mock mode. Agent output in Mock mode is
 > simulated and labelled as such.
 
 ## Overview
 
-Coralfish is a local web app that looks like a team chat. A **Research Manager** agent turns your
+Coralfish is a local web app: each project opens in a studio with its agents on the left, a canvas
+where their work lands as cards, and a conversation with the team on the right. A **Research Manager** agent turns your
 goal into structured tasks and assigns them to a **Research Specialist** and an **Engineer &
 Reviewer**. They work, review each other, write notes into a shared project workspace, and stop to
 ask you before anything important happens: writing a formal document, overwriting a file, or
@@ -51,17 +52,22 @@ approval gate, enforced by the backend, in front of every consequential action.
 - **Zero additional billing.** Never switches to a paid API, refuses API-key logins, stops the moment
   extra paid usage is in use, and pauses the workflow (state saved) when a plan limit is reached,
   until you resume after the reset.
-- **Manual Chat mode.** Prompts land in a Manual inbox; you relay them through the official web apps
+- **Manual Chat mode.** Waiting prompts show in the conversation drawer; you relay them through the official web apps
   and import the answers, which drive the same tasks, reviews and approvals. No scraping, cookies or
   browser automation.
 
-- **Multi-agent group chat.** Streaming replies, @mentions, automatic hand-off by the manager,
-  Markdown, code and LaTeX, timestamps and agent identity on every message.
+- **A studio per project.** An agent sidebar with three status levels (a mark, a peek with progress,
+  the full work log of one agent), a canvas where goals, tasks, files, approvals and runs land as
+  cards you can move, group into boards and zoom, and a drawer with the team thread and one thread per
+  agent: streaming replies, @mentions, Markdown, code and LaTeX. On a phone the sidebar becomes a strip,
+  the canvas a card list and the drawer a bottom sheet.
 - **Real task orchestration.** Plans become persisted task records with assignee, status, priority,
-  dependencies, acceptance criteria, input, output and execution log, shown on a Kanban board.
+  dependencies, acceptance criteria, input, output and execution log, shown as cards on the canvas and
+  as a list in Project settings.
 - **Human-in-the-loop approvals.** Structured requests (requesting agent, related task, proposed
   action, reason, alternatives, expected outcome, risk, estimated cost). Approve, reject or request
-  changes. Enforced in the backend, persisted, and resumable after restart.
+  changes from the card on the canvas or the agent's work log. Enforced in the backend, persisted, and
+  resumable after restart.
 - **Execution limits.** Maximum model calls, tokens, estimated cost, active time, retries and
   re-plans per workflow. Reaching a limit pauses the workflow safely; pause, resume, stop and retry
   are one click.
@@ -74,13 +80,14 @@ approval gate, enforced by the backend, in front of every consequential action.
   each marked as confirmed by a human, agent inference, or unverified.
 - **Provider-agnostic agents.** Role, prompt, provider, model, tools and output budget are per-agent
   settings.
-- **Honest dashboard.** Tasks, approvals, model calls, tokens and estimated cost. Values a provider
+- **Honest usage.** Tasks, approvals, model calls, tokens and estimated cost (Project settings → Usage &
+  workflows). Values a provider
   did not report are shown as *unavailable*, never as zero.
 - **Workflow export.** One Markdown file per workflow, built only from stored records: plan, task
   outputs, the code, tests and experiment runs Coralfish observed, reviews, your decision, the report and
   every model call. Machine paths are hidden so it can be shared.
 
-| Approval request | Task board | Dashboard |
+| Approval request | Tasks | Usage & workflows |
 | --- | --- | --- |
 | ![Approval](docs/screenshots/approval-decision.png) | ![Tasks](docs/screenshots/tasks.png) | ![Dashboard](docs/screenshots/dashboard.png) |
 
@@ -98,7 +105,7 @@ flowchart LR
   ENG --> POL["Tool policy<br/>+ approval gate"] --> WS[("Project workspace")]
   ENG --> REG["Router<br/>(mode)"]
   REG --> GW["Local Agent Gateway"] --> CLI["claude -p · codex exec<br/>(your own login)"]
-  REG --> MAN["Manual inbox"] -.-> WEB["ChatGPT / Claude / Gemini<br/>web apps"]
+  REG --> MAN["Manual Chat"] -.-> WEB["ChatGPT / Claude / Gemini<br/>web apps"]
   REG --> MOCK["Mock"]
   REG -.-> API["Paid APIs<br/>(optional, off)"]
   ENG --> DB[("SQLite: tasks, approvals,<br/>messages, memory, usage")]
@@ -168,10 +175,13 @@ New projects start in **Mock mode** (change with `CORALFISH_DEFAULT_MODE`): no a
 calls, no cost. The Mock provider
 returns deterministic, clearly labelled synthetic output, so the full flow can be tried:
 
-1. Open **Group Chat**, click **Use demo goal**, then **Start**.
-2. Watch the manager plan, the specialists work, and the workflow pause on a gated file write.
-3. Open **Approvals** and approve, reject or request changes.
-4. Approve the final research decision. The report appears in **Files → reports/**.
+1. Open the **Demo** project, turn on **Goal** in the conversation drawer, type a goal (for example the
+   one in the demo script below) and send it.
+2. Watch the manager plan, the specialists work, and the workflow pause on a gated file write: its
+   card on the canvas waits for you.
+3. Approve or reject on the card, or click its title for the whole request, a note and **Request
+   changes**.
+4. Approve the final research decision. The report appears on the canvas and in **Files → reports/**.
 
 The step-by-step script is in [examples/ev-aggregator-demo.md](examples/ev-aggregator-demo.md), and
 [examples/api-walkthrough.sh](examples/api-walkthrough.sh) drives the same flow through the REST API.
@@ -213,10 +223,11 @@ subscription adapters switch off in any shared deployment.
 ## Manual Chat mode
 
 Switch the project to **Manual Chat** (or let Subscription mode fall back for an agent whose CLI is
-not enabled). Each step's complete prompt appears in the **Manual inbox**: copy it into a new chat in
+not enabled). The conversation drawer shows how many prompts wait; **Open** shows each step's complete
+prompt: copy it into a new chat in
 the suggested web app, paste the whole answer back and click **Import reply**. The workflow
 continues automatically; an answer without the required JSON block is rejected and the prompt goes
-back to the inbox.
+back to the list.
 
 ## Paid API mode (optional)
 

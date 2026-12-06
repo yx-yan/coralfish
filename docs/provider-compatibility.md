@@ -401,10 +401,10 @@ overlap of task calls.
 ## Manual Chat (all vendors)
 
 Coralfish writes the complete prompt (agent instructions, team, platform rules, JSON schema, task,
-inputs from earlier tasks) to the **Manual inbox**. The user pastes it into the official web app,
+inputs from earlier tasks) to **Manual Chat** (the conversation drawer shows how many wait). The user pastes it into the official web app,
 then pastes the whole answer back. The import is parsed with the same contract as a CLI reply and
 drives the same orchestration, review and approval steps; an answer without a valid JSON block is
-rejected and the prompt goes back to the inbox. No scraping, reverse-engineered APIs, cookie
+rejected and the prompt stays open. No scraping, reverse-engineered APIs, cookie
 injection or browser automation is used. Manual Chat is also the automatic fallback in Subscription
 mode for any agent whose CLI is not enabled, so a workflow never switches to a paid API.
 

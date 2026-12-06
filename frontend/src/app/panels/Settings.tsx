@@ -1,11 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleSlash } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
-import { ErrorNote, PageHeader, Section } from "@/components/ui/page";
+import { ErrorNote, Section } from "@/components/ui/page";
 import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useSettings } from "@/lib/queries";
@@ -34,25 +33,9 @@ const MODE_TEXT: Record<Mode, string> = {
 };
 
 export type SettingsSection =
-  "mode" | "gateway" | "providers" | "repo" | "permissions" | "limits" | "security" | "project" | "new";
+  "mode" | "gateway" | "providers" | "repo" | "permissions" | "limits" | "security" | "project";
 
-export function SettingsPage() {
-  const project = useProject();
-  const { data: settings } = useSettings();
-  if (!project || !settings) return null;
-  // Remount when the project changes so the form state starts from the saved values.
-  return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader title="Settings" />
-      <div className="mx-auto max-w-3xl p-4 sm:p-6">
-        <SettingsSections key={project.id} />
-      </div>
-    </div>
-  );
-}
-
-/** The settings sections, all of them (the classic page) or some (a tab of the Project settings
- * sheet). The project comes from the route. */
+/** Settings sections for one tab of the Project settings sheet. The project comes from the route. */
 export function SettingsSections({ only }: { only?: SettingsSection[] }) {
   const project = useProject();
   const { data: settings } = useSettings();
@@ -80,12 +63,10 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
   const pid = usePid();
   const project = useProject();
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const { data: settings } = useSettings();
   const [name, setName] = useState(project?.name ?? "");
   const [limits, setLimits] = useState<Partial<Limits>>(project?.limits ?? {});
   const [ack, setAck] = useState(false);
-  const [newProject, setNewProject] = useState({ name: "", description: "", context: "" });
   const [repoPath, setRepoPath] = useState(project?.repo_path ?? "");
   const [python, setPython] = useState(project?.repo_settings?.python ?? "");
   const [pythonpath, setPythonpath] = useState((project?.repo_settings?.pythonpath ?? []).join(", "));
@@ -131,13 +112,6 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
   const patch = useMutation({
     mutationFn: (body: object) => api.patch<Project>(p(pid), body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
-  });
-  const create = useMutation({
-    mutationFn: () => api.post<Project>("/api/projects", newProject),
-    onSuccess: (pr) => {
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      navigate(`/p/${pr.id}/chat`);
-    },
   });
   if (!project || !settings) return null;
   const live = project.mode === "live";
@@ -431,43 +405,6 @@ function SettingsForm({ only }: { only?: SettingsSection[] }) {
           >
             <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
             <Button type="submit">Rename</Button>
-          </form>
-        </Section>
-      )}
-
-      {show("new") && (
-        <Section title="New project">
-          <form
-            className="space-y-3 p-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              create.mutate();
-            }}
-          >
-            <Field label="Name">
-              <Input
-                value={newProject.name}
-                onChange={(e) => setNewProject({ ...newProject, name: e.target.value })}
-                required
-              />
-            </Field>
-            <Field label="Description">
-              <Input
-                value={newProject.description}
-                onChange={(e) => setNewProject({ ...newProject, description: e.target.value })}
-              />
-            </Field>
-            <Field label="Project context" hint="Saved as confirmed memory that every agent sees.">
-              <Textarea
-                rows={3}
-                value={newProject.context}
-                onChange={(e) => setNewProject({ ...newProject, context: e.target.value })}
-              />
-            </Field>
-            <ErrorNote error={create.error} />
-            <Button type="submit" variant="primary">
-              Create project
-            </Button>
           </form>
         </Section>
       )}

@@ -35,3 +35,13 @@ export function orUnavailable(v: number | null | undefined, fmt: (n: number) => 
 
 export const DEMO_GOAL =
   "Design a reinforcement learning framework for coordinating electric vehicle aggregators to provide grid services.";
+
+/** Depth-first order, so each file sits under its folder (the API lists a folder's subfolders first). */
+export function treeOrder<T extends { path: string }>(entries: T[]): T[] {
+  return [...entries].sort((a, b) => {
+    const x = a.path.split("/");
+    const y = b.path.split("/");
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    return x.length - y.length;
+  });
+}

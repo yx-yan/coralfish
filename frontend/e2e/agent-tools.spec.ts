@@ -24,7 +24,7 @@ test("agent sheet: tools, effort and paid-API fields; turn an agent back on", as
   )!;
   const provider = (settings.providers as { id: string }[]).find((x) => x.id !== first.provider)!;
 
-  await page.goto(`/next/p/${pid}`);
+  await page.goto(`/p/${pid}`);
   await page.getByRole("button", { name: `Edit ${first.name}` }).click();
   const sheet = page.getByRole("dialog", { name: `Edit ${first.name}` });
   await sheet.getByRole("radio", { name: "High" }).click();
@@ -63,7 +63,7 @@ test("agent sheet: tools, effort and paid-API fields; turn an agent back on", as
 
 test("code & runs opens from the sidebar", async ({ page, request }) => {
   const project = await (await request.post("/api/projects", { data: { name: "Code study" } })).json();
-  await page.goto(`/next/p/${project.id}`);
+  await page.goto(`/p/${project.id}`);
   await page.getByRole("button", { name: "Code & runs" }).click();
   const sheet = page.getByRole("dialog", { name: "Code & runs" });
   await expect(sheet).toContainText("No repository is attached.");

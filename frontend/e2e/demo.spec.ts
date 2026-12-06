@@ -3,20 +3,22 @@ import { expect, test, type Page } from "@playwright/test";
 // The demo workflow on the v2 screens (docs/redesign-v2.md step 10c), with the coverage of the classic
 // demo test. Saves product screenshots for the README when SCREENSHOTS=1; every image comes from this run.
 const shoot = async (page: Page, name: string) => {
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: `../docs/screenshots/${name}.png` });
+  if (process.env.SCREENSHOTS)
+    await page.screenshot({ path: `../docs/screenshots/${name}.png`, animations: "disabled" });
 };
 const GOAL = "Design a reinforcement learning framework for EV aggregators.";
 
 test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page, request }) => {
-  await page.goto("/next");
+  await page.goto("/");
   const card = page.getByTestId("project-card").filter({ hasText: "Demo: EV Aggregator RL" });
   await card.click();
-  const pid = page.url().split("/next/p/")[1];
+  const pid = page.url().split("/p/")[1];
   const drawer = page.getByRole("region", { name: "Conversation" });
   const canvas = page.getByTestId("canvas");
 
   await drawer.getByRole("button", { name: "Goal" }).click();
-  await drawer.getByLabel("Message the team").fill(GOAL);
+  await drawer.getByTestId("demo-goal").click(); // Mock mode offers the demo goal
+  await expect(drawer.getByLabel("Message the team")).toHaveValue(/electric vehicle aggregators/);
   await drawer.getByRole("button", { name: "Send" }).click();
 
   // The manager plans, the specialists work, and the workflow pauses on a gated file write.
@@ -78,6 +80,7 @@ test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page, 
       .filter({ hasText: /report/i })
       .first(),
   ).toBeVisible();
+  await page.getByTitle("Fit to screen").click();
   await shoot(page, "report");
 
   // The whole workflow as one Markdown file: from the goal card, and saved into Files from Usage.
@@ -111,7 +114,7 @@ test("demo goal: plan, delegate, gate, approve, resume, report", async ({ page, 
 test("rejecting a gated action does not write the file", async ({ page, request }) => {
   const created = await (await request.post("/api/projects", { data: { name: "Reject test" } })).json();
   await request.post(`/api/projects/${created.id}/messages`, { data: { content: GOAL, mode: "goal" } });
-  await page.goto(`/next/p/${created.id}`);
+  await page.goto(`/p/${created.id}`);
   const canvas = page.getByTestId("canvas");
   const approval = canvas.locator('[data-kind="approval"]').first();
   await expect(approval.getByRole("button", { name: "Reject" })).toBeVisible({ timeout: 20_000 });

@@ -1,26 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function PageHeader({
-  title,
-  description,
-  actions,
-}: {
-  title: string;
-  description?: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3 sm:px-6 dark:border-zinc-800">
-      <div className="min-w-0">
-        <h1 className="text-[15px] font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
-      </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
-    </div>
-  );
-}
-
 export function Section({
   title,
   actions,

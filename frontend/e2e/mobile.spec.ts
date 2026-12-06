@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 // list and the drawer a bottom sheet.
 test("mobile: give a goal, approve on a card, talk to one agent", async ({ page, request }) => {
   const created = await (await request.post("/api/projects", { data: { name: "Mobile test" } })).json();
-  await page.goto(`/next/p/${created.id}`);
+  await page.goto(`/p/${created.id}`);
   const strip = page.getByRole("complementary", { name: "Agents" });
   await expect(strip.getByTestId("agent-row")).toHaveCount(3);
   const canvas = page.getByTestId("canvas");
@@ -18,14 +18,16 @@ test("mobile: give a goal, approve on a card, talk to one agent", async ({ page,
     .fill("Design a reinforcement learning framework for EV aggregators.");
   await talk.getByRole("button", { name: "Send" }).click();
   await expect(talk.getByTestId("workflow-strip")).toContainText("Waiting for you", { timeout: 20_000 });
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: "../docs/screenshots/mobile-chat.png" });
+  if (process.env.SCREENSHOTS)
+    await page.screenshot({ path: "../docs/screenshots/mobile-chat.png", animations: "disabled" });
 
   // "N waiting" closes the sheet and scrolls to the approval in the card list.
   await talk.getByRole("button", { name: /\d+ waiting/ }).click();
   await expect(talk).toBeHidden();
   const approval = canvas.locator('[data-kind="approval"]').first();
   await expect(approval).toBeInViewport();
-  if (process.env.SCREENSHOTS) await page.screenshot({ path: "../docs/screenshots/mobile-approvals.png" });
+  if (process.env.SCREENSHOTS)
+    await page.screenshot({ path: "../docs/screenshots/mobile-approvals.png", animations: "disabled" });
   await approval.getByRole("button", { name: "Approve" }).click();
   await expect(approval).toContainText("Approved");
   await expect(canvas.locator('[data-kind="file"]').first()).toBeVisible({ timeout: 20_000 });
