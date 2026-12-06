@@ -75,7 +75,8 @@ function AgentRow({
   const offline = mode === "subscription" && ready !== undefined && !ready.ready;
   const look = agentLook(a.position, a.color);
   const status: MarkStatus = s?.status ?? (a.status === "working" ? "working" : "idle");
-  const sub = status === "idle" ? ROLE[a.role] : (s?.now ?? (status === "working" ? "Working" : ""));
+  const role = a.temporary ? `${ROLE[a.role]} · temporary` : ROLE[a.role];
+  const sub = status === "idle" ? role : (s?.now ?? (status === "working" ? "Working" : ""));
   return (
     <li className="group relative">
       <Peek content={<AgentPeek a={a} s={s} mode={mode} />}>
@@ -83,6 +84,7 @@ function AgentRow({
           type="button"
           data-testid="agent-row"
           data-status={status}
+          data-temporary={a.temporary || undefined}
           aria-pressed={selected}
           onClick={onSelect}
           className={cn(

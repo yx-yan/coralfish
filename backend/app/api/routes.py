@@ -124,7 +124,7 @@ class ProjectPatch(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     mode: Literal["mock", "subscription", "manual", "live", "local"] | None = None
     acknowledge_cloud: bool = False
-    limits: dict[str, float] | None = None
+    limits: dict[str, bool | float] | None = None  # bool first: auto_staffing stays a switch
     # Absolute path of a local git repository to attach read-only; "" detaches it.
     repo_path: str | None = Field(default=None, max_length=1000)
     # Permission ceiling (ADR 0008): {capability: {"level": "off"|"ask"|"delegate", "scope": [glob]}}.
@@ -853,7 +853,23 @@ def restore_agent(pid: str, aid: str, ctx: Ctx) -> dict[str, Any]:
         a = _owned(s.get(Agent, aid), pid, "Agent")
         if a.archived_at is not None:
             a.archived_at, a.enabled = None, True
+            if a.temporary:  # restoring a staffed agent keeps it
+                a.temporary, a.kept_at = False, utcnow()
             ctx.activity(s, pid, "human", "agent.restored", f"Agent @{a.handle} restored")
+            ctx.emit(s, pid, "agent.updated", {"id": a.id})
+        return serialize.agent(a)
+
+
+@router.post("/projects/{pid}/agents/{aid}/keep")
+def keep_agent(pid: str, aid: str, ctx: Ctx) -> dict[str, Any]:
+    """Make an agent the Manager staffed a permanent team member (ADR 0010 section 4)."""
+    with ctx.tx() as s:
+        a = _owned(s.get(Agent, aid), pid, "Agent")
+        if a.temporary:
+            a.temporary, a.kept_at = False, utcnow()
+            if a.archived_at is not None:
+                a.archived_at, a.enabled = None, True
+            ctx.activity(s, pid, "human", "agent.kept", f"Agent @{a.handle} kept")
             ctx.emit(s, pid, "agent.updated", {"id": a.id})
         return serialize.agent(a)
 
@@ -956,7 +972,7 @@ async def manual_reply(pid: str, mid: str, body: ManualReply, ctx: Ctx) -> dict[
 
 
 class LimitsBody(BaseModel):
-    limits: dict[str, float]
+    limits: dict[str, bool | float]
 
 
 @router.patch("/projects/{pid}/workflows/{wid}")
@@ -988,6 +1004,8 @@ def get_task(pid: str, tid: str, ctx: Ctx) -> dict[str, Any]:
 class DecisionBody(BaseModel):
     decision: Literal["approve", "reject", "request_changes"]
     note: str = Field(default="", max_length=5000)
+    # Staffing approvals (ADR 0010): the proposed handles to create; None = all of them.
+    selection: list[str] | None = Field(default=None, max_length=10)
 
 
 @router.get("/projects/{pid}/approvals")
@@ -1003,7 +1021,7 @@ def list_approvals(pid: str, ctx: Ctx, status: str | None = None) -> list[dict[s
 @router.post("/projects/{pid}/approvals/{apid}/decision")
 async def decide(pid: str, apid: str, body: DecisionBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
-    return ctx.engine.decide(pid, apid, body.decision, body.note)
+    return ctx.engine.decide(pid, apid, body.decision, body.note, body.selection)
 
 
 # ---- branches written by coding tasks (ADR 0008 step 5) -----------------------------------------

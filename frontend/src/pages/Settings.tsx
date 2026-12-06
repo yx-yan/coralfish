@@ -14,7 +14,7 @@ import { PermissionsPanel } from "@/components/PermissionsPanel";
 import type { Limits, Mode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const LIMIT_LABELS: Record<keyof Limits, string> = {
+const LIMIT_LABELS: Record<Exclude<keyof Limits, "auto_staffing">, string> = {
   max_iterations: "Max model calls per workflow",
   max_tokens: "Max tokens per workflow",
   max_cost_usd: "Max estimated cost (USD)",
@@ -22,6 +22,7 @@ const LIMIT_LABELS: Record<keyof Limits, string> = {
   retry_limit: "Retries per failed call",
   max_revisions: "Max re-plans",
   max_parallel_tasks: "Tasks in parallel (different agents)",
+  team_max: "Team size limit (agents the Manager may add count)",
 };
 
 const MODE_TEXT: Record<Mode, string> = {
@@ -350,7 +351,7 @@ function SettingsForm() {
               patch.mutate({ limits });
             }}
           >
-            {(Object.keys(LIMIT_LABELS) as (keyof Limits)[]).map((k) => (
+            {(Object.keys(LIMIT_LABELS) as (keyof typeof LIMIT_LABELS)[]).map((k) => (
               <Field key={k} label={LIMIT_LABELS[k]}>
                 <Input
                   type="number"
@@ -361,6 +362,15 @@ function SettingsForm() {
                 />
               </Field>
             ))}
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={limits.auto_staffing === true}
+                onChange={(e) => setLimits({ ...limits, auto_staffing: e.target.checked })}
+              />
+              Add agents the Manager proposes without asking me (still within the checks and the team size
+              limit)
+            </label>
             <div className="sm:col-span-2">
               <Button type="submit" variant="primary">
                 Save limits

@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router";
+import { CLI_LABEL } from "@/components/agent";
 import { agentLook, toneColor } from "@/lib/agentLook";
-import type { Agent, CanvasCard, CardView } from "@/lib/types";
+import type { Agent, CanvasCard, CardView, ProposedAgent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/ui/AgentMark";
 import { useDecide } from "../useDecide";
@@ -34,6 +36,103 @@ function Author({ agent }: { agent: Agent | undefined }) {
       <AgentMark {...agentLook(agent.position, agent.color)} size={13} />
       {agent.name}
     </span>
+  );
+}
+
+/** ADR 0010: the Manager proposes agents; the human ticks the ones to add. */
+function StaffingBody({
+  pid,
+  v,
+  agent,
+  onAsk,
+}: {
+  pid: string;
+  v: CardView;
+  agent: Agent | undefined;
+  onAsk: (agentId: string) => void;
+}) {
+  const decide = useDecide(pid);
+  const proposals = (Array.isArray(v.proposals) ? v.proposals : []) as ProposedAgent[];
+  const [picked, setPicked] = useState<string[]>(() => proposals.map((p) => p.handle));
+  const pending = v.status === "pending";
+  const added = Array.isArray(v.selected) ? (v.selected as string[]) : [];
+  return (
+    <div className="flex h-full flex-col">
+      <Author agent={agent} />
+      <div className="mt-2 font-display text-[18px] leading-snug">{s(v.title)}</div>
+      <ul className="mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" data-nodrag>
+        {proposals.map((p) => {
+          const on = pending ? picked.includes(p.handle) : added.includes(p.handle);
+          return (
+            <li key={p.handle}>
+              <label
+                data-testid="proposed-agent"
+                className={cn(
+                  "flex gap-2.5 rounded-lg px-1.5 py-1",
+                  pending && "cursor-pointer hover:bg-ros-hover",
+                  !pending && !on && "opacity-50",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 shrink-0 accent-[var(--ros-ink)]"
+                  checked={on}
+                  disabled={!pending}
+                  onChange={(e) =>
+                    setPicked((x) => (e.target.checked ? [...x, p.handle] : x.filter((h) => h !== p.handle)))
+                  }
+                />
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    <span className="font-medium">{p.name}</span>{" "}
+                    <span className="text-xs text-ros-muted">
+                      {CLI_LABEL[p.cli] ?? p.cli}
+                      {p.model ? ` · ${p.model}` : ""}
+                    </span>
+                  </span>
+                  <span className="line-clamp-1 text-[12.5px] text-ros-muted">{p.reason}</span>
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex items-center gap-2 pt-2" data-nodrag>
+        {pending ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={decide.isPending || picked.length === 0}
+              onClick={() => decide.mutate({ id: s(v.id), decision: "approve", selection: picked })}
+            >
+              Add {picked.length}
+            </Button>
+            {agent && (
+              <Button size="sm" onClick={() => onAsk(agent.id)}>
+                Ask
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={decide.isPending}
+              onClick={() => decide.mutate({ id: s(v.id), decision: "reject" })}
+            >
+              Not now
+            </Button>
+          </>
+        ) : (
+          <span className="text-[13px] text-ros-muted">
+            {v.status === "approved"
+              ? `Added ${added.length}`
+              : v.status === "rejected"
+                ? "Not added"
+                : String(v.status)}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -174,6 +273,8 @@ export function CardBody({
         </div>
       );
     case "approval":
+      if (v.kind === "staffing")
+        return <StaffingBody pid={pid} v={v} agent={agents[s(v.agent_id)]} onAsk={onAsk} />;
       return <ApprovalBody pid={pid} v={v} agent={agents[s(v.agent_id)]} onAsk={onAsk} />;
     case "run": {
       const running = v.status === "running" || v.status === "queued";

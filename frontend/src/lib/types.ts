@@ -6,6 +6,10 @@ export type Limits = {
   retry_limit: number;
   max_revisions: number;
   max_parallel_tasks: number;
+  /** Active agents, manager included; Manager proposals must fit (ADR 0010). */
+  team_max: number;
+  /** Create Manager proposals that pass every check without asking. Off by default. */
+  auto_staffing: boolean;
 };
 
 export type Mode = "subscription" | "manual" | "mock" | "live" | "local";
@@ -104,6 +108,20 @@ export type Agent = {
   status: "idle" | "working";
   /** Set when archived: kept for history, hidden from the team. */
   archived_at: string | null;
+  /** Staffed by the Manager for one workflow (ADR 0010); archived when it ends unless kept. */
+  temporary: boolean;
+  workflow_id: string | null;
+  kept_at: string | null;
+};
+
+/** An agent the Manager proposes, as checked by the platform (ADR 0010). */
+export type ProposedAgent = {
+  name: string;
+  handle: string;
+  role: "researcher" | "reviewer" | "custom";
+  cli: CliId;
+  model: string | null;
+  reason: string;
 };
 
 export type WorkflowStatus =
@@ -194,7 +212,7 @@ export type Approval = {
   workflow_id: string | null;
   task_id: string | null;
   agent_id: string | null;
-  kind: "decision" | "tool" | "grant" | "job";
+  kind: "decision" | "tool" | "grant" | "job" | "staffing";
   title: string;
   proposed_action: string;
   reason: string;

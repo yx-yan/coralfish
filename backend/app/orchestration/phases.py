@@ -22,6 +22,7 @@ from app.orchestration.common import (
     ManualReplyRequired,
     WorkflowBlocked,
 )
+from app.orchestration.staffing import active_agents, check_proposals
 from app.orchestration.text import (
     READ_ROUNDS,
     REPO_READS_CONTEXT_CHARS,
@@ -109,57 +110,65 @@ class PhasesMixin:
             "decision and, once approved, the final report. Do not plan tasks for those steps, including "
             "tasks that review or check another task's output."
         )
+        offer = await self._staffing_offer(project_id, wf_id)
+        prompt += prompts.staffing_offer_text(offer)
+        meta = {"goal": goal, "revision": revision, "feedback": feedback, "staffing": offer}
         _, plan, _ = await self._call(
-            project_id=project_id,
-            agent_id=manager.id,
-            purpose="plan",
-            prompt=prompt,
-            kind="plan",
-            workflow_id=wf_id,
-            meta={"goal": goal, "revision": revision, "feedback": feedback},
-        )
+            project_id=project_id, agent_id=manager.id, purpose="plan", prompt=prompt, kind="plan",
+            workflow_id=wf_id, meta=meta,
+        )  # fmt: skip
         assert isinstance(plan, prompts.Plan)
         with self.ctx.tx() as s:
+            accepted, notes = check_proposals(s, project_id, plan.new_agents, offer)
+            unknown = self._unknown_handles(s, project_id, plan, accepted)
+        if unknown:
+            # ADR 0010 section 5: ask once more, naming the handles; a second miss is re-assigned visibly.
+            again = (
+                f"{prompt}\n\nYour plan assigned tasks to {', '.join('@' + h for h in unknown)}, which is not a "
+                "teammate" + (" or an accepted proposal" if offer.get("open") else "") + ". Reply with the full plan "
+                "again, assigning every task to a teammate listed in your team"
+                + (" or to a new agent you propose." if offer.get("open") else ".")
+            )
+            _, plan, _ = await self._call(
+                project_id=project_id, agent_id=manager.id, purpose="plan", prompt=again, kind="plan",
+                workflow_id=wf_id, meta={**meta, "unknown_handles": unknown},
+            )  # fmt: skip
+            assert isinstance(plan, prompts.Plan)
+            with self.ctx.tx() as s:
+                accepted, notes = check_proposals(s, project_id, plan.new_agents, offer)
+        with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            agents = {a.handle: a for a in self._agents(s, project_id)}
-            fallback = next((a for a in agents.values() if a.role != "manager"), manager)
-            key_to_id: dict[str, str] = {}
-            for pt in plan.tasks:
-                if pt.key in key_to_id:
-                    continue
-                assignee = agents.get(pt.assignee.lstrip("@"), fallback)
-                deps = [key_to_id[k] for k in pt.depends_on if k in key_to_id]  # earlier tasks only: no cycles
-                t = Task(
-                    project_id=project_id,
-                    workflow_id=wf_id,
-                    key=pt.key,
-                    revision=wf.revision,
-                    title=pt.title,
-                    description=pt.description,
-                    assignee_id=assignee.id,
-                    priority=pt.priority,
-                    depends_on=deps,
-                    acceptance_criteria=pt.acceptance_criteria,
-                    input={"goal": wf.goal, "files": wf.input_files},
-                    status="backlog" if deps else "pending",
-                )
-                s.add(t)
-                s.flush()
-                self._apply_grants(s, wf, t, pt, manager)
-                key_to_id[pt.key] = t.id
-                self.ctx.activity(
+            manager = self._manager(s, project_id)
+            for n in notes:
+                self._note(s, wf, n)
+            dropped = {str(p.get("handle", "")).lstrip("@") for p in plan.new_agents if isinstance(p, dict)} - {
+                p["handle"] for p in accepted
+            }
+            if accepted and not offer.get("auto"):
+                self._ask_staffing(s, wf, plan, accepted, manager)
+                return False
+            made = self._create_staffed(s, wf, accepted, manager.handle) if accepted else []
+            if made:
+                self._note(
                     s,
-                    project_id,
-                    manager.handle,
-                    "task.created",
-                    f"{pt.key} '{pt.title}' assigned to @{assignee.handle}",
-                    workflow_id=wf_id,
-                    task_id=t.id,
+                    wf,
+                    "Automatic staffing is on: added " + ", ".join(f"@{x.handle}" for x in made) + " for this "
+                    "workflow. Keep one to make it permanent.",
+                    "staffing.added",
                 )
-                self.ctx.emit(s, project_id, "task.updated", {"id": t.id})
-            wf.phase = "executing"
-            self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+            self._create_tasks(s, wf, plan, manager, dropped)
         return True
+
+    def _unknown_handles(
+        self, s: Session, project_id: str, plan: prompts.Plan, accepted: list[dict[str, Any]]
+    ) -> list[str]:
+        known = {a.handle for a in active_agents(s, project_id)} | {p["handle"] for p in accepted}
+        out = []
+        for t in plan.tasks:
+            h = t.assignee.strip().lstrip("@").lower()
+            if h not in known and h not in out:
+                out.append(h or "?")
+        return out
 
     async def _execute(self, wf_id: str) -> bool:
         with self.ctx.tx() as s:
@@ -1261,6 +1270,7 @@ class PhasesMixin:
             wf.phase = "done"
             wf.completed_at = utcnow()
             self._system_message(s, project_id, f"Workflow completed. Report saved to `{path}`.", wf_id)
+            self._retire_temporary(s, wf)
             self.ctx.activity(
                 s, project_id, "system", "workflow.completed", f"Report saved to {path}", workflow_id=wf_id
             )

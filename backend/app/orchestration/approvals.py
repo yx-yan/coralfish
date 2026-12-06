@@ -23,7 +23,10 @@ log = logging.getLogger("coralfish.engine")
 class ApprovalsMixin:
     ctx: AppContext
 
-    def decide(self, project_id: str, approval_id: str, decision: str, note: str = "") -> dict[str, Any]:
+    def decide(
+        self, project_id: str, approval_id: str, decision: str, note: str = "", selection: list[str] | None = None
+    ) -> dict[str, Any]:
+        """`selection`: for a staffing approval, the proposed handles the human approves (None = all)."""
         if decision not in ("approve", "reject", "request_changes"):
             raise EngineError("Decision must be approve, reject or request_changes.")
         note = (note or "").strip()
@@ -58,6 +61,8 @@ class ApprovalsMixin:
                 self._decide_grant(s, a, decision, note)
             elif a.kind == "job":
                 kick_jobs = self._decide_job(s, a, decision, note)  # type: ignore[attr-defined]
+            elif a.kind == "staffing":
+                self._decide_staffing(s, a, wf, decision, note, selection)  # type: ignore[attr-defined]
             else:
                 self._decide_direction(s, a, wf, decision, note)
             if wf.status in ("waiting_approval", "waiting_job"):  # the runner re-decides what to wait for
@@ -182,6 +187,7 @@ class ApprovalsMixin:
             wf.status = "cancelled"
             wf.phase = "closed"
             wf.error = "The human rejected the proposal."
+            self._retire_temporary(s, wf)  # type: ignore[attr-defined]
             self.ctx.memory.add(
                 s,
                 a.project_id,

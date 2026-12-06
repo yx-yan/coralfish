@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CanvasDoc } from "@/lib/types";
-import { boardAt, boardPath, edgePath, fit, withoutCard, zoomAt } from "./geometry";
+import { boardAt, boardPath, edgePath, fit, rebase, withoutCard, zoomAt } from "./geometry";
 
 const card = (x: number, y: number, w = 100, h = 50, extra = {}) => ({
   kind: "task" as const,
@@ -61,5 +61,47 @@ describe("canvas geometry", () => {
     expect(next.edges).toEqual([]);
     expect(next.hidden).toEqual(["task:t1"]);
     expect(withoutCard(doc, "bd").hidden).toEqual([]);
+  });
+});
+
+describe("rebase", () => {
+  const doc = (cards: CanvasDoc["cards"], extra: Partial<CanvasDoc> = {}): CanvasDoc => ({
+    v: 1,
+    boards: { root: { title: "Study" } },
+    cards,
+    edges: [],
+    hidden: [],
+    ...extra,
+  });
+
+  it("replays the human's change onto cards the backend added meanwhile", () => {
+    const base = doc(
+      { a: card(0, 0, 100, 50, { ref: "task:a" }), b: card(200, 0, 100, 50, { ref: "task:b" }) },
+      { edges: [{ from: "a", to: "b" }] },
+    );
+    const mine = { ...withoutCard(base, "b"), cards: { a: card(50, 60, 100, 50, { ref: "task:a" }) } };
+    const latest = doc(
+      { ...base.cards, c: card(0, 300, 100, 50, { ref: "file:x" }) },
+      {
+        edges: [
+          { from: "a", to: "b" },
+          { from: "a", to: "c" },
+        ],
+      },
+    );
+    const out = rebase(base, mine, latest);
+    expect(Object.keys(out.cards).sort()).toEqual(["a", "c"]);
+    expect(out.cards.a.x).toBe(50); // the human's move
+    expect(out.edges).toEqual([{ from: "a", to: "c" }]); // the edge to the removed card is gone
+    expect(out.hidden).toEqual(["task:b"]);
+  });
+
+  it("keeps the backend's version of cards the human did not touch", () => {
+    const base = doc({ a: card(0, 0), b: card(10, 10) });
+    const mine = doc({ a: card(5, 5), b: card(10, 10) });
+    const latest = doc({ a: card(0, 0), b: card(10, 10, 300, 200) });
+    const out = rebase(base, mine, latest);
+    expect(out.cards.a.x).toBe(5);
+    expect(out.cards.b.w).toBe(300);
   });
 });

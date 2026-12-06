@@ -14,8 +14,8 @@ as the fallback; paid APIs are an optional extension that is off by default. Rea
 
 **Work in progress: the v2 redesign (renamed to Coralfish).** Before touching the frontend, the
 project model or agent management, read [`docs/redesign-v2.md`](docs/redesign-v2.md):
-the owner's decisions, the target design, the PR plan and its progress table. Steps 0-8 and the
-rename (R1-R3) are done; step 9 (Manager self-staffing, ADR 0010) comes next.
+the owner's decisions, the target design, the PR plan and its progress table. Steps 0-9 and the
+rename (R1-R3) are done; step 10 (remove the old pages, Project settings sheet) comes next.
 
 ## Layout
 

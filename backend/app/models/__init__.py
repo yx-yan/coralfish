@@ -88,6 +88,11 @@ class Agent(Timestamped, Base):
     # Set when the human removes an agent that has history: it is kept (and disabled) for the record,
     # hidden from the team. An agent without history is deleted instead.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # ADR 0010: an agent the Manager proposed and the human approved belongs to the workflow that
+    # created it and is archived when that workflow ends, unless the human keeps it (kept_at).
+    temporary: Mapped[bool] = mapped_column(Boolean, default=False)
+    workflow_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kept_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Workflow(Timestamped, Base):

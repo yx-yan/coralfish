@@ -139,3 +139,13 @@ When a task in a plan names a handle that is neither an active agent nor an appr
   write one?
 - Should the default team for new projects shrink to the Manager alone once self-staffing works?
   The proposal is no: keep the three defaults and decide after real use.
+
+## Implementation notes (step 9, 2026-12-06)
+
+- Temporary agents are archived when their workflow **completes or is cancelled** (including a
+  rejected final decision). A **failed** workflow keeps them, because it can be retried and its
+  tasks still need their agents.
+- "Request changes" on a staffing approval re-plans (a new revision), as it does for a decision.
+- The checks in section 2 run twice: on the plan, and again when the human approves, so a CLI that
+  was signed out or a team that filled up in the meantime still blocks creation.
+- Restoring an archived temporary agent also keeps it (it becomes permanent).

@@ -29,11 +29,22 @@ network. This page describes what is enforced in code and what is not.
 | Shell commands (`shell.exec`) | **disabled** (not implemented) |
 | Any tool not in the catalogue, or not granted to the agent | **denied** |
 | A research-direction decision at the end of a workflow | **approval** |
+| A new agent the Manager proposes (ADR 0010) | checked in code, then **approval** (`staffing`); automatic only if the human turns on `auto_staffing` |
+| Editing, disabling or archiving an existing agent | the human only; the Manager has no such operation |
 
 Agents only *propose* tool calls in structured output. `ToolPolicy` decides, and `ToolExecutor`
 raises `ApprovalRequired` for a gated call unless the approval service passes `approved=True`. At
 decision time the stored tool name and arguments are compared with the task's proposal again.
 Tests: `backend/tests/test_security.py`, `backend/tests/test_workflow.py`.
+
+**Manager proposals** (`orchestration/staffing.py`). A proposal is dropped, with a visible note, unless:
+its CLI is offered now (Subscription: enabled in the Agent Gateway; Manual Chat: `manual` only; Mock:
+any, simulated; Paid API: none, so the Manager can never add per-token spending); its model is on the
+allowlist in `config/cli_models.json` or empty; the team stays within `limits.team_max` (default 6,
+at most 3 per plan); its handle is new in the project (archived handles stay reserved); its role is
+not `manager`; and it carries no other field (no tools, permissions or instructions: those come from
+the role). The same checks run again when the human approves, since the gateway or the team may have
+changed. Tests: `test_security.py` (staffing section) and `test_staffing.py`.
 
 Not implemented yet, and therefore impossible in v0.1: shell or code execution, package
 installation, network calls from tools, sending email or messages, access to remote compute.

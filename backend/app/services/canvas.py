@@ -190,10 +190,16 @@ def _overlaps(cards: dict[str, dict[str, Any]], board: str, x: float, y: float, 
     return False
 
 
-def place(cards: dict[str, dict[str, Any]], kind: str, near: dict[str, Any] | None, board: str = "root") -> dict:
+def place(
+    cards: dict[str, dict[str, Any]],
+    kind: str,
+    near: dict[str, Any] | None,
+    board: str = "root",
+    size: tuple[int, int] | None = None,
+) -> dict:
     """A free slot for a new card: below `near` and then to its right, or for a card with no anchor
     the first free column along the top."""
-    w, h = SIZE.get(kind, (260, 140))
+    w, h = size or SIZE.get(kind, (260, 140))
     if near is None:
         for col in range(200):
             x = 40 + col * (w + GAP)
@@ -237,7 +243,9 @@ def sync(ctx: AppContext, project_id: str) -> bool:
         skip = set(canvas["hidden"])
         added = False
 
-        def ensure(ref: str, kind: str, near_ref: str | None, author: str | None = None) -> None:
+        def ensure(
+            ref: str, kind: str, near_ref: str | None, author: str | None = None, size: tuple[int, int] | None = None
+        ) -> None:
             nonlocal added
             if ref in skip:
                 return
@@ -246,7 +254,7 @@ def sync(ctx: AppContext, project_id: str) -> bool:
                 near = cards.get(near_id) if near_id else None
                 board = near["board"] if near else "root"
                 cid = f"c_{secrets.token_hex(5)}"
-                cards[cid] = {"kind": kind, "board": board, "ref": ref} | place(cards, kind, near, board)
+                cards[cid] = {"kind": kind, "board": board, "ref": ref} | place(cards, kind, near, board, size)
                 if author:
                     cards[cid]["author"] = author
                 by_ref[ref] = cid
@@ -272,7 +280,8 @@ def sync(ctx: AppContext, project_id: str) -> bool:
         for a in approvals:
             anchor = f"task:{a.task_id}" if a.task_id else (f"workflow:{a.workflow_id}" if a.workflow_id else None)
             if a.status == "pending" or f"approval:{a.id}" in by_ref:
-                ensure(f"approval:{a.id}", "approval", anchor, a.agent_id)
+                # A staffing request lists the proposed agents, so its card is taller.
+                ensure(f"approval:{a.id}", "approval", anchor, a.agent_id, (340, 270) if a.kind == "staffing" else None)
         for j in jobs:
             ensure(f"job:{j.id}", "run", f"task:{j.task_id}" if j.task_id else None, j.agent_id)
         if not added:
@@ -317,6 +326,9 @@ def views(ctx: AppContext, s: Session, project_id: str, canvas: dict[str, Any]) 
                     "agent_id": a.agent_id,
                     "task_id": a.task_id,
                 }
+                if a.kind == "staffing":
+                    view["proposals"] = (a.payload or {}).get("proposals") or []
+                    view["selected"] = (a.payload or {}).get("selected")
         elif kind == "job":
             j = s.get(Job, key)
             if j and j.project_id == project_id:

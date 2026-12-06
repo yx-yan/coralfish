@@ -160,7 +160,48 @@ def _plan(meta: dict[str, Any]) -> str:
     )
     if note:
         visible += f"\n\nChanges in this revision:{note}"
-    return visible + _json_block({"summary": "Three-task plan: evidence, formulation, algorithm.", "tasks": tasks})
+    plan: dict[str, Any] = {"summary": "Three-task plan: evidence, formulation, algorithm.", "tasks": tasks}
+    proposed = _proposals(meta)
+    if proposed:
+        tasks[0]["assignee"] = proposed[0]["handle"]
+        plan["new_agents"] = proposed
+        visible += (
+            "\n\nYou asked for new agents, so I propose two: "
+            + " and ".join(f"@{p['handle']} ({p['reason'].lower()})" for p in proposed)
+            + ". If you add the first one, the evidence scan goes to it."
+        )
+    return visible + _json_block(plan)
+
+
+def _proposals(meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """Demo of Manager self-staffing (ADR 0010): a goal that asks for new agents gets two proposals,
+    on the first CLI the platform offers, when the platform offers staffing at all."""
+    offer = meta.get("staffing") or {}
+    if not offer.get("open") or "new agent" not in str(meta.get("goal", "")).lower():
+        return []
+    clis = offer.get("clis") or {}
+    cli = "claude_code" if "claude_code" in clis else next(iter(clis), None)
+    if cli is None:
+        return []
+    models = clis.get(cli) or []
+    return [
+        {
+            "name": "Data Scout",
+            "handle": "scout",
+            "role": "researcher",
+            "cli": cli,
+            "model": models[-1] if models else "",
+            "reason": "Finds public datasets and checks their licences",
+        },
+        {
+            "name": "Critic",
+            "handle": "critic",
+            "role": "reviewer",
+            "cli": cli,
+            "model": models[0] if models else "",
+            "reason": "Gives a second opinion on the formulation",
+        },
+    ][: max(1, min(2, int(offer.get("slots", 0))))]
 
 
 def _execute(meta: dict[str, Any]) -> str:

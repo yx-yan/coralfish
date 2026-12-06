@@ -220,7 +220,19 @@ Manual prompt waiting, holds unfinished tasks in an active workflow, or is the l
 `POST .../restore` brings an archived agent back; archived agents are edited only after a restore.
 Positions are never reused, so every agent keeps its mark. `config/cli_models.json` lists the models
 offered per CLI (exposed as `cli_models` in `/settings`); the human may still type any id that passes the
-format check, while Manager proposals (ADR 0010) will be held to the list (`agents.model_allowed`).
+format check, while Manager proposals (ADR 0010) are held to the list (`agents.model_allowed`).
+
+**Manager self-staffing (ADR 0010, `orchestration/staffing.py`).** The planning prompt tells the
+Manager which CLIs and models it may use and how many team slots are free; its plan may carry
+`new_agents`. Each proposal is checked in code (see `docs/security.md`). A task assigned to a handle
+that is neither an active agent nor an accepted proposal sends the plan back to the Manager once; a
+second miss gives the task to the first non-manager agent with a system note and a `task.reassigned`
+activity. When proposals pass, the workflow waits in phase `staffing` on a `staffing` approval; the
+human approves all, a subset (`selection` in the decision) or none, and the `staffing` phase then
+creates the chosen agents (`temporary`, `workflow_id`) and the tasks. Tasks for agents not added go to
+the fallback agent, with a note. With `limits.auto_staffing` on, passing proposals are created at once.
+When the workflow completes or is cancelled, its temporary agents are archived unless kept
+(`POST .../agents/{aid}/keep`, or Restore). A failed workflow can be retried, so its agents stay.
 
 **Canvas.** `services/canvas.py` keeps `canvas.json` (layout only: boards, cards with a `ref`, edges,
 and `hidden` refs the human removed). After every transaction that changes workflows, tasks,

@@ -61,6 +61,8 @@ test("work lands on the canvas; approve, move, remove and group cards", async ({
   await task.hover();
   await task.getByRole("button", { name: "Remove from canvas" }).click();
   await expect(canvas.locator(`[data-ref="${taskRef}"]`)).toHaveCount(0);
+  // Wait for the save to land before reloading (a reload would abort it).
+  await expect.poll(async () => (await canvasOf(page, pid)).canvas.hidden).toContain(taskRef);
   await page.reload();
   await expect(canvas.locator('[data-kind="goal"]').first()).toBeVisible();
   await expect(canvas.locator(`[data-ref="${taskRef}"]`)).toHaveCount(0);
