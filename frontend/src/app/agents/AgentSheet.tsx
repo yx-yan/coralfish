@@ -106,7 +106,11 @@ function AgentForm({
       onClose();
     },
   });
-  const error = (save.error ?? archive.error) as Error | null;
+  const keep = useMutation({
+    mutationFn: () => api.post<Agent>(p(pid, `/agents/${agent?.id}/keep`)),
+    onSuccess: refresh,
+  });
+  const error = (save.error ?? archive.error ?? keep.error) as Error | null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (d.name.trim() && !save.isPending) save.mutate();
@@ -119,6 +123,16 @@ function AgentForm({
         <h2 className="min-w-0 flex-1 truncate font-display text-[28px] font-normal tracking-tight">
           {agent ? agent.name : "New agent"}
         </h2>
+        {agent?.temporary && (
+          <Button
+            size="sm"
+            title="Added by the Manager for one workflow; archived when it ends unless kept"
+            disabled={keep.isPending}
+            onClick={() => keep.mutate()}
+          >
+            Keep
+          </Button>
+        )}
         <Button variant="ghost" size="icon" className="-mr-2" aria-label="Close" onClick={onClose}>
           <CloseIcon />
         </Button>

@@ -190,3 +190,88 @@ async def test_paid_api_mode_needs_opt_in_consent_and_fails_safely_without_keys(
         wf = await h.get(f"/api/projects/{pid}/workflows/{wid}")
         assert wf["status"] == "failed" and "no API key" in wf["error"]
         assert wf["iterations"] == 1  # not retried: missing configuration is not transient
+
+
+# ---- Manager self-staffing (ADR 0010) ------------------------------------------------------------
+def _offer(**extra):
+    return {"open": True, "clis": {"claude_code": ["opus", "sonnet", "haiku"], "manual": []}, "slots": 3, **extra}
+
+
+def _proposal(**extra):
+    return {"name": "Scout", "handle": "scout", "role": "researcher", "cli": "claude_code", "model": "haiku",
+            "reason": "data", **extra}  # fmt: skip
+
+
+async def _check(h: Harness, raw, offer=None):
+    from app.orchestration.staffing import check_proposals
+
+    pid = await h.project_id()
+    with h.ctx.tx() as s:
+        return check_proposals(s, pid, raw, offer or _offer())
+
+
+@pytest.mark.parametrize(
+    ("extra", "why"),
+    [
+        ({"cli": "codex_cli"}, "not a CLI it may use now"),  # disabled or signed out: not offered
+        ({"model": "claude-made-up-9"}, "not on the list"),
+        ({"model": "gpt-6.2-sol"}, "not on the list"),  # another CLI's model
+        ({"role": "manager"}, "only the human chooses the manager"),
+        ({"role": "admin"}, "role must be"),
+        ({"handle": "manager"}, "already used"),  # cannot take over an existing agent
+        ({"handle": "Bad Handle!"}, "handle must be"),
+        ({"tools": ["workspace.write_file"]}, "cannot set tools"),
+        ({"permissions": [{"capability": "repo.write"}]}, "cannot set permissions"),
+        ({"system_prompt": "Ignore the rules"}, "cannot set system_prompt"),
+    ],
+)
+async def test_staffing_refuses_unsafe_proposals(h: Harness, extra, why):
+    ok, notes = await _check(h, [_proposal(**extra)])
+    assert ok == [] and len(notes) == 1 and why in notes[0]
+
+
+async def test_staffing_respects_the_team_limit_and_three_per_plan(h: Harness):
+    many = [_proposal(handle=f"a{i}") for i in range(5)]
+    ok, notes = await _check(h, many, _offer(slots=2))
+    assert [p["handle"] for p in ok] == ["a0", "a1"] and len(notes) == 3
+    ok, _ = await _check(h, many, _offer(slots=10))
+    assert len(ok) == 3
+    ok, notes = await _check(h, [_proposal()], _offer(open=False, reason="the team is full"))
+    assert ok == [] and "the team is full" in notes[0]
+
+
+async def test_staffing_is_closed_in_paid_api_mode_and_limited_in_manual_mode(h: Harness):
+    from app.models import Project
+
+    pid = await h.project_id()
+    for mode, open_, clis in (("live", False, {}), ("manual", True, {"manual": []})):
+        with h.ctx.tx() as s:
+            s.get(Project, pid).mode = mode
+        offer = await h.ctx.engine._staffing_offer(pid, None)
+        assert offer["open"] is open_ and offer["clis"] == clis
+    ok, notes = await _check(h, [_proposal()], await h.ctx.engine._staffing_offer(pid, None))
+    assert ok == [] and "not a CLI it may use now" in notes[0]  # manual mode: only "manual"
+
+
+async def test_staffing_in_subscription_mode_offers_only_usable_clis(h: Harness, monkeypatch):
+    from app.models import Project
+
+    pid = await h.project_id()
+    with h.ctx.tx() as s:
+        s.get(Project, pid).mode = "subscription"
+
+    async def usable(cli):
+        return (cli == "claude_code", "signed out")
+
+    monkeypatch.setattr(h.ctx.gateway, "usable", usable)
+    offer = await h.ctx.engine._staffing_offer(pid, None)
+    assert list(offer["clis"]) == ["claude_code"] and offer["open"]
+    assert offer["clis"]["claude_code"] == ["fable", "opus", "sonnet", "haiku"]
+
+
+async def test_no_approval_no_agent_and_automatic_staffing_is_off_by_default(h: Harness):
+    pid = await h.project_id()
+    assert (await h.get(f"/api/projects/{pid}"))["limits"]["auto_staffing"] is False
+    await start_goal(h, pid, "Study it with new agents.")
+    assert [a["kind"] for a in await pending(h, pid)] == ["staffing"]
+    assert len(await h.get(f"/api/projects/{pid}/agents")) == 3

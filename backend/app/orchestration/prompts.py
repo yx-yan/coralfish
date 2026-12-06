@@ -50,7 +50,8 @@ SCHEMAS: dict[str, str] = {
 permissions is optional; the prompt lists the project's permission ceiling when it applies. The
 platform grants a request inside the delegated ceiling, sends anything beyond it to the human, and
 refuses what is off. Request only what a task needs.
-Use 2-5 tasks. Assign by role. Only depend on tasks listed earlier.
+Use 2-5 tasks. Assign each task to a teammate's handle (or to a proposed agent's handle, see below).
+Only depend on tasks listed earlier.
 Plan only work that produces new content. The platform runs peer review, your recommendation to the
 human and the final report as later steps: never plan a task that reviews or checks a teammate's
 output (every task is reviewed automatically by someone other than its author), nor a summary,
@@ -107,6 +108,26 @@ LENGTH: dict[str, str] = {
     "report": "Keep the report under 1200 words.",
     "chat": "Answer in a few sentences unless the human asks for more.",
 }
+
+
+def staffing_offer_text(offer: dict[str, Any]) -> str:
+    """What the Manager may propose (ADR 0010), appended to the planning prompt when staffing is open."""
+    if not offer.get("open"):
+        return ""
+    clis = "\n".join(
+        f"  - {cli}: " + (", ".join(models) + ", or empty for the CLI default" if models else "empty (CLI default)")
+        for cli, models in offer["clis"].items()
+    )
+    return (
+        "\nYou may also propose new agents when the team lacks a skill the goal needs (most goals do not need"
+        f" any). Free team slots: {offer['slots']}; at most {min(offer['slots'], 3)} proposals. The human"
+        " approves each one; tasks assigned to a rejected proposal go to an existing teammate. Add to the JSON:\n"
+        '"new_agents": [{"name": str, "handle": <2-20 lowercase letters, digits or _>, '
+        '"role": "researcher"|"reviewer"|"custom", "cli": <one listed below>, "model": <one listed for that '
+        'CLI, or "">, "reason": str}]\n'
+        f"CLIs and models you may choose:\n{clis}\n"
+        "A proposal has no tools, permissions or instructions: those come from its role.\n"
+    )
 
 
 def system_prompt(agent_prompt: str, purpose: str, roster: str) -> str:
@@ -190,6 +211,9 @@ def fallback_visible(purpose: str, parsed: BaseModel | None) -> str:
     if isinstance(parsed, Plan):
         lines = [parsed.summary or "Plan:", ""]
         lines += [f"- **{t.key}** {t.title} → @{t.assignee.lstrip('@')}" for t in parsed.tasks]
+        for a in parsed.new_agents:
+            if isinstance(a, dict):
+                lines.append(f"- New agent proposed: **{a.get('name', '')}** @{a.get('handle', '')}")
         return "\n".join(lines).strip()
     if isinstance(parsed, Proposal):
         return f"**{parsed.title}**\n\n{parsed.proposed_action}"
@@ -220,6 +244,9 @@ class PlannedTask(BaseModel):
 class Plan(BaseModel):
     summary: str = ""
     tasks: list[PlannedTask] = Field(min_length=1, max_length=8)
+    # ADR 0010: agents the Manager proposes. Kept raw: the platform checks each entry in code
+    # (orchestration/staffing.py) and drops the ones that fail, so one bad entry does not fail the plan.
+    new_agents: list[Any] = Field(default_factory=list)
 
 
 class Finding(BaseModel):

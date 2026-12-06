@@ -42,16 +42,24 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "retry_limit": 2,  # retries per model call for retryable errors
     "max_revisions": 3,  # re-plans after "request changes"
     "max_parallel_tasks": 3,  # independent tasks on different agents that run at the same time
+    "team_max": 6,  # active agents, manager included; Manager proposals must fit (ADR 0010)
+    "auto_staffing": False,  # create Manager proposals that pass every check without an approval
 }
 
-_INT_LIMITS = {"max_iterations", "max_tokens", "retry_limit", "max_revisions", "max_parallel_tasks"}
+_INT_LIMITS = {"max_iterations", "max_tokens", "retry_limit", "max_revisions", "max_parallel_tasks", "team_max"}
+_BOOL_LIMITS = {"auto_staffing"}
 
 
 def normalize_limits(limits: dict[str, Any]) -> dict[str, Any]:
-    """Keep known keys with positive values (retry_limit may be 0); integers stay integers."""
+    """Keep known keys with positive values (retry_limit may be 0); integers stay integers; switches
+    stay booleans."""
     out: dict[str, Any] = {}
     for k, v in limits.items():
-        if k not in DEFAULT_LIMITS or not isinstance(v, int | float):
+        if k in _BOOL_LIMITS:
+            if isinstance(v, bool):
+                out[k] = v
+            continue
+        if k not in DEFAULT_LIMITS or isinstance(v, bool) or not isinstance(v, int | float):
             continue
         if v < 0 or (v == 0 and k != "retry_limit"):
             continue

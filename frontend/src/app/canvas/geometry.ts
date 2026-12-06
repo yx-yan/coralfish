@@ -85,3 +85,31 @@ export function withoutCard(doc: CanvasDoc, id: string): CanvasDoc {
     hidden: card?.ref && !card.ref.startsWith("board:") ? [...doc.hidden, card.ref] : doc.hidden,
   };
 }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const edgeKey = (e: CanvasDoc["edges"][number]) => `${e.from}>${e.to}`;
+
+/** Replay the human's change (`base` → `mine`) onto a newer canvas (`latest`), card by card: what the
+ * human added, changed or removed wins for those cards, boards and edges; everything else (cards the
+ * backend placed meanwhile) is kept from `latest`. Used when a save was refused as stale. */
+export function rebase(base: CanvasDoc, mine: CanvasDoc, latest: CanvasDoc): CanvasDoc {
+  const merge = <T>(b: Record<string, T>, m: Record<string, T>, l: Record<string, T>) => {
+    const out = { ...l };
+    for (const [id, x] of Object.entries(m)) if (!same(b[id], x)) out[id] = x;
+    for (const id of Object.keys(b)) if (!(id in m)) delete out[id];
+    return out;
+  };
+  const cards = merge(base.cards, mine.cards, latest.cards);
+  const baseEdges = new Set(base.edges.map(edgeKey));
+  const mineEdges = new Set(mine.edges.map(edgeKey));
+  const edges = [
+    ...latest.edges.filter((e) => !(baseEdges.has(edgeKey(e)) && !mineEdges.has(edgeKey(e)))),
+    ...mine.edges.filter((e) => !baseEdges.has(edgeKey(e))),
+  ].filter(
+    (e, i, all) => e.from in cards && e.to in cards && all.findIndex((x) => edgeKey(x) === edgeKey(e)) === i,
+  );
+  const hidden = [
+    ...new Set([...latest.hidden, ...mine.hidden.filter((r) => !base.hidden.includes(r))]),
+  ].filter((r) => !(base.hidden.includes(r) && !mine.hidden.includes(r)));
+  return { ...latest, boards: merge(base.boards, mine.boards, latest.boards), cards, edges, hidden };
+}

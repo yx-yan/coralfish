@@ -88,3 +88,21 @@ async def decide(h: Harness, pid: str, apid: str, decision: str, note: str = "",
     r = await h.post(f"/api/projects/{pid}/approvals/{apid}/decision", {"decision": decision, "note": note}, status)
     await h.idle()
     return r
+
+
+def script_plan(monkeypatch, plans) -> list[dict]:
+    """Make the Mock Manager reply with these plans, one per planning call (the last repeats). Returns
+    the metadata each planning call received, for checks on what the Manager was offered."""
+    import json
+
+    from app.providers import mock
+
+    seen: list[dict] = []
+
+    def fake(meta):
+        seen.append(meta)
+        plan = plans[min(len(seen), len(plans)) - 1]
+        return "Plan." + "\n\n```json\n" + json.dumps(plan(meta) if callable(plan) else plan) + "\n```\n"
+
+    monkeypatch.setattr(mock, "_plan", fake)
+    return seen

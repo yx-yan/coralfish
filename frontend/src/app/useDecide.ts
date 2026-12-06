@@ -5,10 +5,18 @@ import { api, p } from "@/lib/api";
 export function useDecide(pid: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) =>
-      api.post(p(pid, `/approvals/${id}/decision`), { decision, note: "" }),
+    mutationFn: ({
+      id,
+      decision,
+      selection,
+    }: {
+      id: string;
+      decision: "approve" | "reject";
+      /** Staffing approvals: the proposed handles to add (omitted = all). */
+      selection?: string[];
+    }) => api.post(p(pid, `/approvals/${id}/decision`), { decision, note: "", selection }),
     onSettled: () => {
-      for (const k of ["canvas", "worklog", "agent-status", "approvals"])
+      for (const k of ["canvas", "worklog", "agent-status", "approvals", "agents"])
         qc.invalidateQueries({ queryKey: [k, pid] });
     },
   });

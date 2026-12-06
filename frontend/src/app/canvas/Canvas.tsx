@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { api, p } from "@/lib/api";
+import { ApiError, api, p } from "@/lib/api";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import { useCanvas } from "@/lib/queries";
 import type { Agent, AgentStatus, CanvasCard, CanvasDoc, CanvasState, ProjectFolder } from "@/lib/types";
@@ -8,7 +8,17 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/Button";
 import { CloseIcon, FolderIcon } from "@/ui/icons";
 import { CardBody } from "./cards";
-import { boardAt, boardPath, edgePath, fit, onBoard, type View, withoutCard, zoomAt } from "./geometry";
+import {
+  boardAt,
+  boardPath,
+  edgePath,
+  fit,
+  onBoard,
+  rebase,
+  type View,
+  withoutCard,
+  zoomAt,
+} from "./geometry";
 
 type Drag = { id: string; dx: number; dy: number; moved: boolean; pointer: number } | null;
 type Pan = { x: number; y: number; vx: number; vy: number; pointer: number } | null;
@@ -56,12 +66,29 @@ export function Canvas({
   }, [loaded]);
 
   const save = useMutation({
-    mutationFn: (next: CanvasDoc) =>
-      api.put<{ version: string }>(p(pid, "/canvas"), { version, canvas: next }),
-    onSuccess: (res, next) =>
-      qc.setQueryData<CanvasState>(["canvas", pid, null], (old) =>
-        old ? { ...old, version: res.version, canvas: next } : old,
-      ),
+    // The backend adds cards while agents work, so a save can be stale (409). Then the human's change is
+    // replayed once onto the newest canvas instead of being dropped.
+    mutationFn: async (next: CanvasDoc) => {
+      const base = data?.canvas;
+      try {
+        const res = await api.put<{ version: string }>(p(pid, "/canvas"), { version, canvas: next });
+        return { version: res.version, canvas: next, rebased: false };
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409) || !base) throw e;
+        const latest = await api.get<CanvasState>(p(pid, "/canvas"));
+        const merged = rebase(base, next, latest.canvas);
+        const res = await api.put<{ version: string }>(p(pid, "/canvas"), {
+          version: latest.version,
+          canvas: merged,
+        });
+        return { version: res.version, canvas: merged, rebased: true };
+      }
+    },
+    onSuccess: ({ rebased, ...saved }) => {
+      qc.setQueryData<CanvasState>(["canvas", pid, null], (old) => (old ? { ...old, ...saved } : old));
+      // Cards the backend added meanwhile need their views.
+      if (rebased) qc.invalidateQueries({ queryKey: ["canvas", pid] });
+    },
     onError: () => {
       setLocal(null);
       qc.invalidateQueries({ queryKey: ["canvas", pid] });

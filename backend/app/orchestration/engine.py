@@ -48,6 +48,7 @@ from app.orchestration.common import (
 from app.orchestration.experiments import ExperimentsMixin
 from app.orchestration.manual import ManualChatMixin
 from app.orchestration.phases import PhasesMixin
+from app.orchestration.staffing import StaffingMixin
 from app.orchestration.text import (
     DEPENDENCY_CONTEXT_CHARS,
     FULL_READ_ROUNDS,
@@ -73,7 +74,7 @@ def _read_label(call: dict[str, Any]) -> str:
     return f"{call['tool']} {target}".replace('"', "'").strip()
 
 
-class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin):
+class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualChatMixin, CallsMixin):
     def __init__(self, ctx: AppContext):
         self.ctx = ctx
         self._runs: dict[str, asyncio.Task[None]] = {}
@@ -86,6 +87,7 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
         self._inflight: dict[str, int] = {}  # model calls running now, per workflow
         self._handlers: dict[str, Callable[[str], Awaitable[bool]]] = {
             "planning": self._plan,
+            "staffing": self._staff,
             "executing": self._execute,
             "reviewing": self._review,
             "synthesizing": self._synthesize,
@@ -305,6 +307,7 @@ class Engine(PhasesMixin, ExperimentsMixin, ApprovalsMixin, ChatMixin, ManualCha
                 self.ctx.emit(s, project_id, "approval.updated", {"id": a.id})
             self._cancel_manual(s, wf.id)
             self._cancel_workflow_jobs(s, wf.id)
+            self._retire_temporary(s, wf)
             self._system_message(s, project_id, "Workflow cancelled by the human. Nothing further will run.", wf.id)
             self.ctx.activity(s, project_id, "human", "workflow.cancelled", "Workflow cancelled", workflow_id=wf.id)
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf.id})
