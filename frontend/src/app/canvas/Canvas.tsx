@@ -31,6 +31,7 @@ export function Canvas({
   status,
   jumpTo,
   onAsk,
+  onOpenFile,
 }: {
   pid: string;
   folder: ProjectFolder | undefined;
@@ -39,6 +40,7 @@ export function Canvas({
   /** A card ref to bring into view (for example the first thing that waits for the human). */
   jumpTo: { ref: string; at: number } | null;
   onAsk: (agentId: string) => void;
+  onOpenFile: (path: string) => void;
 }) {
   const { data } = useCanvas(pid);
   const qc = useQueryClient();
@@ -338,6 +340,7 @@ export function Canvas({
                   view={cv}
                   agents={agentById}
                   onAsk={onAsk}
+                  onOpenFile={onOpenFile}
                   onOpenBoard={setBoard}
                 />
               </div>

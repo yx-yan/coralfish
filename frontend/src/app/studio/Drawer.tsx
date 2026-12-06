@@ -3,7 +3,8 @@ import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useStat
 import { ModelSwitcher } from "@/app/agents/ModelSwitcher";
 import { WorkflowControls } from "@/app/WorkflowControls";
 import { workflowPhrase } from "@/app/workflowPhrase";
-import { useWorkflows } from "@/lib/queries";
+import { useManual, useWorkflows } from "@/lib/queries";
+import { ManualSheet } from "./ManualSheet";
 import { Markdown } from "@/components/Markdown";
 import { Link } from "react-router";
 import { api, p } from "@/lib/api";
@@ -111,6 +112,12 @@ export function Drawer({
   const { data: workflows } = useWorkflows(pid);
   const latest = workflows?.[0];
   const live = latest && !["completed", "cancelled"].includes(latest.status) ? latest : undefined;
+  // Manual Chat prompts waiting to be relayed: all of them in the team thread, one agent's in its thread.
+  const { data: manual } = useManual(pid);
+  const relay = (manual ?? []).filter(
+    (r) => r.status === "pending" && (!current || r.agent_id === current.id),
+  ).length;
+  const [manualOpen, setManualOpen] = useState(false);
 
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
@@ -206,6 +213,21 @@ export function Drawer({
           <WorkflowControls pid={pid} wid={live.id} status={live.status} />
         </div>
       )}
+
+      {relay > 0 && (
+        <div
+          data-testid="manual-strip"
+          className="mx-5 mb-2 flex items-center gap-2 rounded-xl bg-ros-soft py-1 pr-1 pl-3 text-[13px]"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            {relay} {relay === 1 ? "prompt" : "prompts"} to relay by hand
+          </span>
+          <Button variant="quiet" size="sm" onClick={() => setManualOpen(true)}>
+            Open
+          </Button>
+        </div>
+      )}
+      <ManualSheet open={manualOpen} onClose={() => setManualOpen(false)} agentId={current?.id} />
 
       <div
         ref={scroller}

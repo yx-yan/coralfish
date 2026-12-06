@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, File, Folder, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import { useSearchParams } from "react-router";
 import { Markdown } from "@/components/Markdown";
 import { RepoBrowser } from "@/components/RepoBrowser";
 import { Button } from "@/components/ui/button";
@@ -11,6 +10,7 @@ import { api, p } from "@/lib/api";
 import { usePid, useProject } from "@/lib/project";
 import { useFiles } from "@/lib/queries";
 import { bytes, cn, timeAgo } from "@/lib/utils";
+import { useViewParams } from "@/lib/viewParams";
 
 const FOLDERS = [
   "context",
@@ -24,12 +24,15 @@ const FOLDERS = [
   "decisions",
 ];
 
-export function FilesPage() {
+/** `embedded`: inside the studio's Files sheet, with the selection in local state (opened at `initialPath`)
+ * instead of the URL. */
+export function FilesPage({ embedded = false, initialPath }: { embedded?: boolean; initialPath?: string }) {
   const pid = usePid();
   const qc = useQueryClient();
   const { data: files } = useFiles(pid);
   const repoPath = useProject()?.repo_path ?? null;
-  const [params, setParams] = useSearchParams();
+  const nav = useViewParams(embedded, initialPath ? { path: initialPath } : undefined);
+  const [params, setParams] = nav;
   const showRepo = params.get("view") === "repo" && !!repoPath;
   const selected = showRepo ? null : params.get("path");
   const [folder, setFolder] = useState("context");
@@ -62,41 +65,44 @@ export function FilesPage() {
     },
   });
 
+  const description = showRepo
+    ? "The attached repository, read-only. Agents see the same files: what git shows, minus .git and secrets."
+    : "Each project has its own workspace. Agents can only reach files inside it; writes to documents/ need approval.";
+  const actions = !showRepo && (
+    <>
+      <Select
+        value={folder}
+        onChange={(e) => setFolder(e.target.value)}
+        aria-label="Upload folder"
+        className="w-32"
+      >
+        {FOLDERS.map((f) => (
+          <option key={f}>{f}</option>
+        ))}
+      </Select>
+      <input
+        ref={input}
+        type="file"
+        aria-label="File to upload"
+        className="hidden"
+        onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])}
+      />
+      <Button size="sm" onClick={() => input.current?.click()} disabled={upload.isPending}>
+        <Upload className="h-3.5 w-3.5" /> Upload
+      </Button>
+    </>
+  );
+
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        title="Shared Files"
-        description={
-          showRepo
-            ? "The attached repository, read-only. Agents see the same files: what git shows, minus .git and secrets."
-            : "Each project has its own workspace. Agents can only reach files inside it; writes to documents/ need approval."
-        }
-        actions={
-          !showRepo && (
-            <>
-              <Select
-                value={folder}
-                onChange={(e) => setFolder(e.target.value)}
-                aria-label="Upload folder"
-                className="w-32"
-              >
-                {FOLDERS.map((f) => (
-                  <option key={f}>{f}</option>
-                ))}
-              </Select>
-              <input
-                ref={input}
-                type="file"
-                className="hidden"
-                onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])}
-              />
-              <Button size="sm" onClick={() => input.current?.click()} disabled={upload.isPending}>
-                <Upload className="h-3.5 w-3.5" /> Upload
-              </Button>
-            </>
-          )
-        }
-      />
+      {embedded ? (
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 sm:px-6">
+          <p className="mr-auto min-w-0 text-xs text-ros-muted">{description}</p>
+          {actions}
+        </div>
+      ) : (
+        <PageHeader title="Shared Files" description={description} actions={actions} />
+      )}
       {repoPath && (
         <div className="flex gap-1 px-4 pb-2 sm:px-6" role="tablist" aria-label="File source">
           {[
@@ -125,7 +131,7 @@ export function FilesPage() {
         </div>
       )}
       {showRepo && repoPath ? (
-        <RepoBrowser pid={pid} repoPath={repoPath} />
+        <RepoBrowser pid={pid} repoPath={repoPath} nav={nav} />
       ) : (
         <>
           <div className="px-4 sm:px-6">

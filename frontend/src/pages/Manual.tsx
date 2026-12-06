@@ -73,20 +73,25 @@ function PendingCard({ pid, req, agent }: { pid: string; req: ManualRequest; age
   );
 }
 
-export function ManualPage() {
+/** `embedded`: inside the studio's Manual Chat sheet, without the page header; `agentId` keeps one
+ * agent's requests (opened from that agent's thread). */
+export function ManualPage({ embedded = false, agentId }: { embedded?: boolean; agentId?: string }) {
   const pid = usePid();
-  const { data: requests } = useManual(pid);
+  const { data: all } = useManual(pid);
   const { data: agents } = useAgents(pid);
   const byId = new Map(agents?.map((a) => [a.id, a]));
+  const requests = agentId ? all?.filter((r) => r.agent_id === agentId) : all;
   const pending = requests?.filter((r) => r.status === "pending") ?? [];
   const history = requests?.filter((r) => r.status !== "pending") ?? [];
   return (
-    <div className="h-full overflow-y-auto">
-      <PageHeader
-        title="Manual inbox"
-        description="Manual Chat: relay prompts through the official ChatGPT, Claude or Gemini web apps yourself. No API, no browser automation, no extra cost."
-      />
-      <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+    <div className={embedded ? "" : "h-full overflow-y-auto"}>
+      {!embedded && (
+        <PageHeader
+          title="Manual inbox"
+          description="Manual Chat: relay prompts through the official ChatGPT, Claude or Gemini web apps yourself. No API, no browser automation, no extra cost."
+        />
+      )}
+      <div className={embedded ? "space-y-4" : "mx-auto max-w-3xl space-y-4 p-4 sm:p-6"}>
         {pending.length === 0 && <Empty>Nothing is waiting for you.</Empty>}
         {pending.map((r) => (
           <PendingCard key={r.id} pid={pid} req={r} agent={r.agent_id ? byId.get(r.agent_id) : undefined} />
