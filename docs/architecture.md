@@ -60,6 +60,7 @@ stateDiagram-v2
   waiting_tool --> executing: approve (file written) / reject (not written)
   waiting_tool --> executing: request changes (task re-runs with feedback)
   executing --> reviewing: all tasks completed
+  reviewing --> executing: a review says "revise" (automatic rework, at most max_review_rounds)
   reviewing --> synthesizing: every task reviewed by someone other than its author
   synthesizing --> awaiting_decision: manager proposes a decision
   awaiting_decision --> reporting: approve
@@ -442,3 +443,13 @@ alone reviews its own output, and its prompt says so. Each reviewer gets one cal
 tagged with the revision and the task keys it covers, so a phase that re-runs (after a Manual Chat
 reply or a restart) does not repeat a finished review, and the proposal sees all reviews of the
 current revision.
+
+**Automatic rework.** A reviewer whose verdict is `revise` lists the task keys to redo (its whole
+group when it names none) and the issues. Without asking the human, the engine sends those tasks back
+to their authors: each gets the reviewer's issues and its previous attempt (up to 12,000 characters),
+fresh read rounds, and runs again; a coding task works on its branch, or a fresh copy of the folder in
+an in-place project. Then only the redone tasks are reviewed again. `workflows.review_round` counts the
+rounds and every review is tagged with its round, so a restart resumes where it was. After
+`limits.max_review_rounds` rounds (default 2; 0 turns rework off) the remaining issues go to the
+proposal, which must say which are still open, and the human decides as before. The final decision is
+never automatic.

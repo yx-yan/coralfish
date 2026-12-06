@@ -34,6 +34,7 @@ from app.orchestration.text import (
 )
 from app.providers.base import CodingRun
 from app.services import commands, jobs, serialize, stage, worktree
+from app.services.context import DEFAULT_LIMITS
 from app.services.repo import RepoError, RepoView
 from app.services.workspace import WorkspaceError
 from app.services.worktree import WorktreeError
@@ -58,6 +59,7 @@ def most_serious(errors: list[BaseException]) -> BaseException:
 
 
 REVIEW_READ_ROUNDS = 3
+PREVIOUS_OUTPUT_CHARS = 12_000  # a reworked task sees its previous attempt, up to this size
 
 
 def _pytest_summary(log: str) -> str:
@@ -385,6 +387,8 @@ class PhasesMixin:
                 return False
             task.status = "completed"
             task.feedback = None
+            if "previous_output" in (task.input or {}):
+                task.input = {k: v for k, v in task.input.items() if k not in ("previous_output", "feedback_from")}
             summary = (task.output_data or {}).get("summary") or task.title
             self.ctx.memory.add(
                 s,
@@ -942,16 +946,19 @@ class PhasesMixin:
         """Peer review in which nobody reviews their own work: the reviewer takes everyone else's tasks,
         and the reviewer's own tasks go to a teammate, preferably on another vendor's CLI. One call per
         reviewer; a review already recorded for this revision is not repeated when the phase re-runs
-        (e.g. after a Manual Chat reply)."""
+        (e.g. after a Manual Chat reply). After an automatic rework round only the redone tasks are
+        reviewed again; a "revise" verdict starts the next round (`_start_rework`)."""
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            project_id, revision = wf.project_id, wf.revision
+            project_id, revision, round_ = wf.project_id, wf.revision, wf.review_round
             primary = self._by_role(s, project_id, "reviewer") or self._manager(s, project_id)
             tasks = self._current_tasks(s, wf)
+            if round_:
+                tasks = [t for t in tasks if (t.input or {}).get("rework_round") == round_]
             groups = review_assignments(tasks, self._agents(s, project_id), primary)
             done = {
                 tuple((m.data or {}).get("review_of", {}).get("task_keys", []))
-                for m in self._reviews(s, wf_id, revision)
+                for m in self._reviews(s, wf_id, revision, round_)
             }
             calls = []
             for reviewer, group in groups:
@@ -998,13 +1005,90 @@ class PhasesMixin:
                     break
                 rounds.append(self._review_read_round(wf_id, reviewer_id, review, visible, msg_id, len(rounds) + 1))
                 current = prompt + self._review_read_results(rounds)
+            if not isinstance(review, prompts.Review):
+                review = prompts.Review()  # no structured verdict: treated as accept
+            revise = []
+            if review.verdict.strip().lower() == "revise":
+                revise = [k for k in review.revise if k in keys] or list(keys)
             with self.ctx.tx() as s:
                 msg = s.get(Message, msg_id)
-                msg.data = {**(msg.data or {}), "review_of": {"revision": revision, "task_keys": list(keys)}}
+                msg.data = {
+                    **(msg.data or {}),
+                    "review_of": {
+                        "revision": revision,
+                        "round": round_,
+                        "task_keys": list(keys),
+                        "revise": revise,
+                        "issues": [str(i)[:2000] for i in review.issues[:30]],
+                    },
+                }
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            wf.phase = "synthesizing"
+            if not self._start_rework(s, wf):
+                wf.phase = "synthesizing"
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
+        return True
+
+    def _start_rework(self, s: Session, wf: Workflow) -> bool:
+        """Send the tasks the reviewers rejected back to their authors with the review issues, without
+        the human, for at most limits["max_review_rounds"] rounds. True when a round started."""
+        asks: dict[str, list[tuple[str, list[str]]]] = {}
+        handles = {a.id: a.handle for a in self._agents(s, wf.project_id, include_disabled=True)}
+        for m in self._reviews(s, wf.id, wf.revision, wf.review_round):
+            ro = (m.data or {}).get("review_of", {})
+            for key in ro.get("revise") or []:
+                asks.setdefault(key, []).append((handles.get(m.agent_id or "", "reviewer"), ro.get("issues") or []))
+        if not asks:
+            return False
+        limit = int(wf.limits.get("max_review_rounds", DEFAULT_LIMITS["max_review_rounds"]))
+        tasks = {t.key: t for t in self._current_tasks(s, wf)}
+        targets = [tasks[k] for k in asks if k in tasks]
+        if not targets:
+            return False
+        keys = ", ".join(t.key for t in targets)
+        if wf.review_round >= limit:
+            self._system_message(
+                s,
+                wf.project_id,
+                f"Reviewers still ask for changes to {keys}. The limit of {limit} automatic rework round(s) is "
+                "reached, so the open issues go to your decision.",
+                wf.id,
+            )
+            return False
+        wf.review_round += 1
+        for t in targets:
+            lines = []
+            for handle, issues in asks[t.key]:
+                own = [i for i in issues if t.key in i] or issues
+                lines.append(f"Reviewer @{handle}:\n" + ("\n".join(f"- {i}" for i in own) or "- (no details given)"))
+            inp = {k: v for k, v in (t.input or {}).items() if k != "reads"}  # fresh read rounds
+            inp |= {
+                "rework_round": wf.review_round,
+                "feedback_from": "review",
+                "previous_output": (t.output or "")[:PREVIOUS_OUTPUT_CHARS],
+            }
+            t.input = inp
+            t.feedback = f"Peer review (automatic rework round {wf.review_round} of {limit}):\n" + "\n".join(lines)
+            t.output = None
+            t.output_data = {}
+            t.status = "pending"
+            self.ctx.emit(s, wf.project_id, "task.updated", {"id": t.id})
+        self.ctx.activity(
+            s,
+            wf.project_id,
+            "system",
+            "review.rework",
+            f"Reviewers asked for changes to {keys}: redone automatically (round {wf.review_round} of {limit})",
+            workflow_id=wf.id,
+        )
+        self._system_message(
+            s,
+            wf.project_id,
+            f"Reviewers asked for changes to {keys}. The authors redo them now (automatic round "
+            f"{wf.review_round} of {limit}); you decide once the review passes or the rounds run out.",
+            wf.id,
+        )
+        wf.phase = "executing"
         return True
 
     def _observed(self, s: Session, tasks: list[Task]) -> str:
@@ -1191,14 +1275,17 @@ class PhasesMixin:
         return "\n".join(parts)
 
     @staticmethod
-    def _reviews(s: Session, wf_id: str, revision: int) -> list[Message]:
-        """Completed reviews of this revision, oldest first."""
+    def _reviews(s: Session, wf_id: str, revision: int, round_: int | None = None) -> list[Message]:
+        """Completed reviews of this revision (and of one rework round, when given), oldest first."""
         msgs = s.scalars(
             select(Message)
             .where(Message.workflow_id == wf_id, Message.kind == "review", Message.status == "complete")
             .order_by(Message.created_at)
         ).all()
-        return [m for m in msgs if (m.data or {}).get("review_of", {}).get("revision") == revision]
+        out = [m for m in msgs if (m.data or {}).get("review_of", {}).get("revision") == revision]
+        if round_ is not None:
+            out = [m for m in out if m.data["review_of"].get("round", 0) == round_]
+        return out
 
     async def _synthesize(self, wf_id: str) -> bool:
         with self.ctx.tx() as s:
@@ -1209,10 +1296,12 @@ class PhasesMixin:
             reviews = [
                 (
                     f"Review by @{handles.get(m.agent_id or '', 'unknown')} of "
-                    f"{', '.join(m.data['review_of']['task_keys'])}:",
+                    f"{', '.join(m.data['review_of']['task_keys'])}"
+                    + (f" (after rework round {r})" if (r := m.data["review_of"].get("round", 0)) else "")
+                    + ":",
                     m.content,
                 )
-                for m in self._reviews(s, wf_id, wf.revision)
+                for m in reversed(self._reviews(s, wf_id, wf.revision))  # the latest first, if space runs out
             ]
             if not reviews:  # a review recorded before reviews were tagged with their revision
                 legacy = s.scalars(
@@ -1227,6 +1316,12 @@ class PhasesMixin:
                 f"{fit_sections(reviews or [('', '(none)')], SYNTHESIS_REVIEW_CHARS)}\n\n"
                 "Synthesise one recommendation for the human to approve. Where a review says something was not "
                 "run or not verified, check it against the platform records above."
+                + (
+                    f" The tasks went through {wf.review_round} automatic rework round(s); the latest review of "
+                    "each task counts, and say plainly which issues are still open."
+                    if wf.review_round
+                    else ""
+                )
             )
             project_id, manager_id = wf.project_id, manager.id
             meta = {"goal": wf.goal}

@@ -20,6 +20,7 @@ const LIMIT_LABELS: Record<Exclude<keyof Limits, "auto_staffing">, string> = {
   timeout_s: "Execution timeout (seconds)",
   retry_limit: "Retries per failed call",
   max_revisions: "Max re-plans",
+  max_review_rounds: "Automatic rework rounds after review (0 = off)",
   max_parallel_tasks: "Tasks in parallel (different agents)",
   team_max: "Team size limit (agents the Manager may add count)",
 };

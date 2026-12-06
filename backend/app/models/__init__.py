@@ -108,6 +108,9 @@ class Workflow(Timestamped, Base):
     # planning | executing | reviewing | synthesizing | awaiting_decision | reporting | done | closed
     phase: Mapped[str] = mapped_column(String(20), default="planning")
     revision: Mapped[int] = mapped_column(Integer, default=0)
+    # Automatic rework rounds within this revision: reviewers asked for changes and the tasks were
+    # redone without the human (limited by limits["max_review_rounds"]).
+    review_round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     iterations: Mapped[int] = mapped_column(Integer, default=0)

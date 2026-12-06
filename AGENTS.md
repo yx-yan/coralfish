@@ -5,7 +5,7 @@ Guidance for coding agents (Codex, Claude Code and others) working on this repos
 ## What this is
 
 Coralfish: a local-first multi-agent workspace. A FastAPI backend runs a persisted workflow
-state machine (plan → tasks → review → proposal → human decision → report); a React app shows a
+state machine (plan → tasks → review, with automatic rework rounds → proposal → human decision → report); a React app shows a
 studio per project (agent sidebar, a canvas of cards, a conversation drawer) with approvals, Manual
 Chat, files and memory. **Subscription-first**: agents run on the
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat

@@ -81,11 +81,14 @@ reads and asks you again with the results. In your final answer, reads is empty.
 tool_calls is optional. write_note creates a new draft file; write_file is for formal documents.
 To save the markdown you wrote above as the file, set "content" to "@output" instead of repeating it.
 Paths are relative to the project folder; the task says how the folder is organised.""",
-    "review": """{"verdict": "accept"|"revise", "issues": [str],
+    "review": """{"verdict": "accept"|"revise", "issues": [str], "revise": [task key],
   "reads": [{"tool": "repo.read_file"|"repo.list", "args": {"path": str, "task": <optional task key>}}
             | {"tool": "repo.search", "args": {"query": str, "path_glob": str, "task": <optional>}}]}
 reads is only for checking claims against the code when the prompt offers it: list what to read and
-stop; the platform runs the reads and asks you again. In your verdict, reads is empty.""",
+stop; the platform runs the reads and asks you again. In your verdict, reads is empty.
+Say "revise" only for real defects (wrong, unsupported, missing what the acceptance criteria ask),
+not for style. revise lists the keys of the tasks that must be redone (empty with "accept"); issues
+say exactly what to fix, each naming its task key. The platform sends them back to the authors.""",
     "synthesize": """{"title": str, "proposed_action": str, "reason": str, "alternatives": [str],
   "expected_outcome": str, "risk": str, "risk_level": "low"|"medium"|"high", "estimated_cost": str}""",
     "report": """{"summary": str}  (the report itself is the markdown above the JSON block)""",
@@ -303,6 +306,7 @@ class CodeTaskResult(TaskResult):
 class Review(BaseModel):
     verdict: str = "accept"
     issues: list[str] = Field(default_factory=list)
+    revise: list[str] = Field(default_factory=list, max_length=20)
     reads: list[ReadRequest] = Field(default_factory=list, max_length=10)
 
 

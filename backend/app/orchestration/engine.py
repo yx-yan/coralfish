@@ -472,7 +472,16 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
         if task.acceptance_criteria:
             parts.append("\nAcceptance criteria:\n" + "\n".join(f"- {c}" for c in task.acceptance_criteria))
         if task.feedback:
-            parts.append(f"\nThe human asked for changes to your previous attempt:\n{task.feedback}")
+            previous = (task.input or {}).get("previous_output")
+            if previous:
+                parts.append(f"\nYour previous attempt:\n{prompts.untrusted('previous attempt', previous)}")
+            if (task.input or {}).get("feedback_from") == "review":
+                parts.append(
+                    f"\nA teammate's review asked for changes to your previous attempt. Fix every point below "
+                    f"and give the complete corrected result, not only the changes:\n{task.feedback}"
+                )
+            else:
+                parts.append(f"\nThe human asked for changes to your previous attempt:\n{task.feedback}")
         if wf.feedback:
             parts.append(f"\nHuman feedback on the previous plan:\n{wf.feedback}")
         deps = [d for d in (s.get(Task, i) for i in task.depends_on) if d is not None]
