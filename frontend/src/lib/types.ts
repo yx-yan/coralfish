@@ -5,6 +5,8 @@ export type Limits = {
   timeout_s: number;
   retry_limit: number;
   max_revisions: number;
+  /** Automatic rework rounds after a "revise" review, before the human decides; 0 turns it off. */
+  max_review_rounds: number;
   max_parallel_tasks: number;
   /** Active agents, manager included; Manager proposals must fit (ADR 0010). */
   team_max: number;
