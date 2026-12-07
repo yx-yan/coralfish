@@ -18,11 +18,12 @@ if TYPE_CHECKING:
     from app.services.context import AppContext
 from app.orchestration.coding import CodingMixin
 from app.orchestration.execution import ExecutionMixin
+from app.orchestration.judge import JudgeMixin
 from app.orchestration.planning import PlanningMixin
 from app.orchestration.review import ReviewMixin
 
 
-class PhasesMixin(PlanningMixin, ExecutionMixin, CodingMixin, ReviewMixin):
+class PhasesMixin(PlanningMixin, ExecutionMixin, CodingMixin, ReviewMixin, JudgeMixin):
     ctx: AppContext
 
     # =========================================================================================
@@ -63,6 +64,7 @@ class PhasesMixin(PlanningMixin, ExecutionMixin, CodingMixin, ReviewMixin):
                     if wf.review_round
                     else ""
                 )
+                + self._judgement_note(s, wf)
             )
             project_id, manager_id = wf.project_id, manager.id
             meta = {"goal": wf.goal}
@@ -98,6 +100,18 @@ class PhasesMixin(PlanningMixin, ExecutionMixin, CodingMixin, ReviewMixin):
             )
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return False
+
+    def _judgement_note(self, s, wf: Workflow) -> str:
+        """Autopilot's last completion check of this revision, for the recommendation."""
+        j = self._last_judgement(s, wf.id, before_revision=wf.revision + 1)
+        if not j or j.get("revision") != wf.revision:
+            return ""
+        rounds = f" after {wf.autopilot_round} automatic re-plan(s)" if wf.autopilot_round else ""
+        if j.get("done"):
+            return f"\n\nAutopilot{rounds}: the completion check found the completion criteria met."
+        return f"\n\nAutopilot{rounds}: the completion check still finds these gaps; name them plainly:\n" + "\n".join(
+            f"- {g}" for g in j.get("gaps") or []
+        )
 
     async def _report(self, wf_id: str) -> bool:
         with self.ctx.tx() as s:

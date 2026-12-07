@@ -83,6 +83,7 @@ def render(meta: dict[str, Any]) -> str:
         "execute_task": _execute,
         "review": _review,
         "synthesize": _synthesize,
+        "judge": _judge,
         "report": _report,
         "chat": _chat,
     }.get(purpose, _chat)
@@ -416,6 +417,14 @@ def _synthesize(meta: dict[str, Any]) -> str:
         + "Nothing downstream will be finalised until you decide."
     )
     return visible + _json_block(data)
+
+
+def _judge(meta: dict[str, Any]) -> str:
+    visible = (
+        BANNER + "## Completion check\n\nEvery task delivered what its acceptance criteria ask, and the review found "
+        "no open defect. The completion criteria are met."
+    )
+    return visible + _json_block({"done": True, "gaps": [], "progress": True})
 
 
 def _report(meta: dict[str, Any]) -> str:

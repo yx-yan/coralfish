@@ -4,7 +4,9 @@ export function workflowPhrase(status: string, phase: string): string {
     case "running":
       return phase === "staffing"
         ? "Staffing"
-        : phase.charAt(0).toUpperCase() + phase.slice(1).replace("_", " ");
+        : phase === "judging"
+          ? "Checking if done"
+          : phase.charAt(0).toUpperCase() + phase.slice(1).replace("_", " ");
     case "waiting_approval":
       return "Waiting for you";
     case "waiting_job":

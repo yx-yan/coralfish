@@ -41,6 +41,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
     "retry_limit": 2,
     "max_revisions": 3,
     "max_review_rounds": 2,
+    "autopilot_rounds": 0,  # ADR 0012: automatic re-plans after a failed completion check; 0 = off
     "max_parallel_tasks": 3,
     "team_max": 6,
     "auto_staffing": False,
@@ -52,6 +53,7 @@ _INT_LIMITS = {
     "retry_limit",
     "max_revisions",
     "max_review_rounds",
+    "autopilot_rounds",
     "max_parallel_tasks",
     "team_max",
 }
@@ -67,7 +69,7 @@ def normalize_limits(limits: dict[str, Any]) -> dict[str, Any]:
             continue
         if k not in DEFAULT_LIMITS or isinstance(v, bool) or not isinstance(v, int | float):
             continue
-        if v < 0 or (v == 0 and k not in ("retry_limit", "max_review_rounds")):
+        if v < 0 or (v == 0 and k not in ("retry_limit", "max_review_rounds", "autopilot_rounds")):
             continue
         out[k] = int(v) if k in _INT_LIMITS else float(v)
     return out

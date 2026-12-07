@@ -17,6 +17,7 @@ import { workflowPhrase } from "@/app/workflowPhrase";
 import { Markdown } from "@/components/Markdown";
 import { agentLook, toneColor } from "@/lib/agentLook";
 import { api, p } from "@/lib/api";
+import { useProject } from "@/lib/project";
 import { useFiles, useManual, useMessages, useWorkflows } from "@/lib/queries";
 import type { Agent, AgentStatus, Message, Mode } from "@/lib/types";
 import { clock, cn, DEMO_GOAL } from "@/lib/utils";
@@ -118,13 +119,16 @@ const DrawerComposer = memo(function DrawerComposer({
 }) {
   const [text, setText] = useState("");
   const [goal, setGoal] = useState(false);
+  const [doneWhen, setDoneWhen] = useState("");
+  const autopilot = (useProject()?.limits.autopilot_rounds ?? 0) > 0;
+  const asGoal = goal && !current;
   const [refs, setRefs] = useState<string[]>([]);
   const [filesWanted, setFilesWanted] = useState(false);
   const { data: allFiles } = useFiles(pid, filesWanted);
   const fileOptions = (allFiles ?? []).filter((f) => f.type === "file");
   const qc = useQueryClient();
   const send = useMutation({
-    mutationFn: (body: { content: string; mode: "goal" | "chat"; files: string[] }) =>
+    mutationFn: (body: { content: string; mode: "goal" | "chat"; files: string[]; done_when: string }) =>
       api.post(p(pid, "/messages"), { ...body, thread }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["messages", pid] });
@@ -133,15 +137,22 @@ const DrawerComposer = memo(function DrawerComposer({
     onError: (_e, body) => {
       setText((t) => t || body.content);
       setRefs((r) => (r.length ? r : body.files));
+      setDoneWhen((d) => d || body.done_when);
     },
   });
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const content = text.trim();
     if (!content || send.isPending) return;
-    send.mutate({ content, mode: goal && !current ? "goal" : "chat", files: refs });
+    send.mutate({
+      content,
+      mode: asGoal ? "goal" : "chat",
+      files: refs,
+      done_when: asGoal && autopilot ? doneWhen.trim() : "",
+    });
     setText("");
     setRefs([]);
+    setDoneWhen("");
     setGoal(false);
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -180,6 +191,21 @@ const DrawerComposer = memo(function DrawerComposer({
               Use the demo goal
             </button>
           )}
+        </div>
+      )}
+      {asGoal && autopilot && (
+        <div className="mx-5 mb-1">
+          <label htmlFor="done-when" className="sr-only">
+            Done when
+          </label>
+          <input
+            id="done-when"
+            value={doneWhen}
+            maxLength={4000}
+            onChange={(e) => setDoneWhen(e.target.value)}
+            placeholder="Done when… (autopilot re-plans until this holds; optional)"
+            className="h-8 w-full rounded-lg border border-ros-line bg-ros-card px-2.5 text-[12.5px] outline-none placeholder:text-ros-muted"
+          />
         </div>
       )}
       <form

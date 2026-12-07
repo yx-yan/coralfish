@@ -5,13 +5,13 @@ Guidance for coding agents (Codex, Claude Code and others) working on this repos
 ## What this is
 
 Coralfish: a local-first multi-agent workspace. A FastAPI backend runs a persisted workflow
-state machine (plan → tasks → review, with automatic rework rounds → proposal → human decision → report); a React app shows a
+state machine (plan → tasks → review, with automatic rework rounds → optional autopilot completion check that re-plans → proposal → human decision → report); a React app shows a
 studio per project (agent sidebar, a canvas of cards, a conversation drawer) with approvals, Manual
 Chat, files and memory. **Subscription-first**: agents run on the
 vendors' official CLIs under the user's own login through the Local Agent Gateway, with Manual Chat
 as the fallback; paid APIs are an optional extension that is off by default. Read
 `docs/architecture.md` first, then `docs/provider-compatibility.md` and the ADRs in
-`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, ADR 0010, Manager self-staffing, and ADR 0011, opening an existing folder in place, are accepted and implemented).
+`docs/decisions/` (ADR 0007 supersedes 0004; ADR 0008, repository access, coding and experiments, is accepted; ADR 0009, local project folders and the canvas file, ADR 0010, Manager self-staffing, ADR 0011, opening an existing folder in place, and ADR 0012, autopilot, are accepted and implemented).
 
 **The v2 redesign is complete** (all steps of [`docs/redesign-v2.md`](docs/redesign-v2.md) are done).
 Read that file before changing the frontend, the project model or agent management: it records the
@@ -25,6 +25,7 @@ backend/app/
   orchestration/phases.py   phase handlers: synthesize, report; combines the four phase mixins below
   orchestration/planning.py, execution.py, coding.py, review.py   plan and grants; tasks in parallel, read
                             rounds, tool calls; worktrees, code check, tests; peer review and rework
+  orchestration/judge.py    autopilot (ADR 0012): completion check after review, automatic re-plan, stop rules
   orchestration/calls.py    the single place where models are called; usage records, budgets, stream timeouts
   orchestration/approvals.py, chat.py, manual.py   human decisions, chat routing, Manual Chat
   orchestration/experiments.py  experiment runs: Job rows, approval per run, worker, waiting_job, restart
