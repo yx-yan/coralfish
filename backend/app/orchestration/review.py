@@ -12,6 +12,7 @@ from app import permissions
 from app.agents import effective_cli
 from app.models import Agent, Job, Message, Project, Task, Workflow
 from app.orchestration import prompts
+from app.orchestration.judge import autopilot_on
 from app.orchestration.text import (
     REPO_READS_CONTEXT_CHARS,
     REVIEW_CONTEXT_CHARS,
@@ -131,7 +132,7 @@ class ReviewMixin:
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
             if not self._start_rework(s, wf):
-                wf.phase = "synthesizing"
+                wf.phase = "judging" if autopilot_on(wf) else "synthesizing"
             self.ctx.emit(s, project_id, "workflow.updated", {"id": wf_id})
         return True
 

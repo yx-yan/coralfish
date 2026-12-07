@@ -111,6 +111,10 @@ class Workflow(Timestamped, Base):
     # Automatic rework rounds within this revision: reviewers asked for changes and the tasks were
     # redone without the human (limited by limits["max_review_rounds"]).
     review_round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Autopilot (ADR 0012): what "done" means for this goal, checked after each review, and how many
+    # times the workflow re-planned by itself because the check failed (limits["autopilot_rounds"]).
+    done_when: Mapped[str | None] = mapped_column(Text, nullable=True)
+    autopilot_round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     iterations: Mapped[int] = mapped_column(Integer, default=0)

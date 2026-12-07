@@ -31,10 +31,16 @@ class PlanningMixin:
     async def _plan(self, wf_id: str) -> bool:
         with self.ctx.tx() as s:
             wf = s.get(Workflow, wf_id)
-            if wf.revision > int(wf.limits.get("max_revisions", 3)):
+            # Autopilot re-plans have their own limit (autopilot_rounds); this one counts the human's.
+            if wf.revision - wf.autopilot_round > int(wf.limits.get("max_revisions", 3)):
                 raise BudgetExceeded(f"Reached the maximum of {wf.limits.get('max_revisions')} re-plans.")
             manager = self._manager(s, wf.project_id)
             project_id, goal, revision, feedback = wf.project_id, wf.goal, wf.revision, wf.feedback
+            autopilot_replan = bool(feedback) and feedback.startswith("Autopilot round ")
+            if wf.done_when:
+                goal_extra = f"\nDone when (the completion criteria the work is checked against):\n{wf.done_when}\n"
+            else:
+                goal_extra = ""
             memory = self.ctx.memory.context_for(s, project_id, goal)
             previous = ""
             if revision:
@@ -42,14 +48,16 @@ class PlanningMixin:
                 previous = "\n".join(f"- {t.key} {t.title}: {(t.output_data or {}).get('summary', '')}" for t in prev)
             files = self._files_context(project_id, wf.input_files)
             repo_note = self._repo_for_planning(s, project_id)
-        prompt = f"Goal from the human:\n{goal}\n\nProject memory:\n{memory}\n"
+        prompt = f"Goal from the human:\n{goal}\n{goal_extra}\nProject memory:\n{memory}\n"
         if files:
             prompt += f"\nReferenced files:\n{files}\n"
         if repo_note:
             prompt += repo_note
         if revision:
             prompt += (
-                f"\nThis is revision {revision}. The human requested changes:\n{feedback}\n"
+                f"\nThis is revision {revision}. "
+                + ("The completion check" if autopilot_replan else "The human")
+                + f" requested changes:\n{feedback}\n"
                 f"\nPrevious plan results:\n{previous}\n"
             )
         prompt += (

@@ -29,6 +29,7 @@ _MESSAGE_TITLE = {
     "review": "Reviewed {task}",
     "read_request": "Read files for {task}",
     "proposal": "Proposed a decision",
+    "judge": "Checked whether the goal is done",
     "report": "Wrote the report",
     "task_output": "Finished {task}",
 }
@@ -130,7 +131,7 @@ def build(ctx: AppContext, s: Session, project_id: str, agent: Agent, workflow_i
             ]
             add(m.created_at, "read", title, meta=f"{len(paths)} reads", detail={"type": "files", "paths": paths})
             continue
-        kind = {"plan": "plan", "review": "review", "report": "write"}.get(m.kind, "write")
+        kind = {"plan": "plan", "review": "review", "judge": "review", "report": "write"}.get(m.kind, "write")
         meta = (task.output_data or {}).get("summary", "")[:140] if task and m.kind == "task_output" else ""
         add(m.created_at, kind, title, meta=meta, detail={"type": "markdown", "text": m.content})
 

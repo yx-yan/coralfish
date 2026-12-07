@@ -205,6 +205,7 @@ class ApprovalsMixin:
             )
         else:
             wf.revision += 1
+            wf.review_round = 0  # rework rounds count per revision
             wf.feedback = note
             wf.phase = "planning"
             self.ctx.memory.add(

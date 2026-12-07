@@ -1,8 +1,11 @@
 """Workflow engine: an explicit state machine persisted in SQLite.
 
-    planning -> executing -> reviewing -> synthesizing -> awaiting_decision -> reporting -> done
+    planning -> executing -> reviewing -> [judging] -> synthesizing -> awaiting_decision -> reporting -> done
                    |                                           |
                    +-- tool call needs approval (pause)        +-- approve / reject / request changes
+
+With autopilot on (ADR 0012), `judging` checks the goal's completion criteria and, when they are not
+met, re-plans by itself (back to planning) for a limited number of rounds.
 
 Any step can also stop in `waiting_input` (Manual Chat: a prompt waits for the human to relay it
 through a vendor's web app and import the reply) or `paused` (the Agent Gateway blocked a call:
@@ -91,6 +94,7 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
             "staffing": self._staff,
             "executing": self._execute,
             "reviewing": self._review,
+            "judging": self._judge,
             "synthesizing": self._synthesize,
             "reporting": self._report,
         }
@@ -214,6 +218,7 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
         mode: str = "chat",
         files: list[str] | None = None,
         thread: str = "team",
+        done_when: str = "",
     ) -> dict[str, Any]:
         """A human message. `thread` is "team" or the id of an enabled agent of this project, for a
         direct conversation with it; goals always go to the team."""
@@ -227,6 +232,8 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
                 agent = s.get(Agent, thread)
                 if agent is None or agent.project_id != project_id or not agent.enabled:
                     raise EngineError("No such agent in this project.", 404)
+        if done_when.strip() and mode != "goal":
+            raise EngineError("Completion criteria belong to a goal.")
         files = files or []
         ws = self.ctx.workspace(project_id)
         for f in files:
@@ -250,6 +257,7 @@ class Engine(PhasesMixin, StaffingMixin, ExperimentsMixin, ApprovalsMixin, ChatM
                 wf = Workflow(
                     project_id=project_id,
                     goal=content,
+                    done_when=done_when.strip() or None,
                     input_files=files,
                     limits={**DEFAULT_LIMITS, **(project.limits or {})},
                 )

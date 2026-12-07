@@ -91,6 +91,11 @@ not for style. revise lists the keys of the tasks that must be redone (empty wit
 say exactly what to fix, each naming its task key. The platform sends them back to the authors.""",
     "synthesize": """{"title": str, "proposed_action": str, "reason": str, "alternatives": [str],
   "expected_outcome": str, "risk": str, "risk_level": "low"|"medium"|"high", "estimated_cost": str}""",
+    "judge": """{"done": bool, "gaps": [str], "progress": bool}
+done is true only when the completion criteria are met, judged from the outputs and the platform
+records. gaps lists what is still missing, each one concrete enough to plan a task from (empty when
+done). progress says whether this round closed at least one gap of the previous check (true when
+there was no previous check).""",
     "report": """{"summary": str}  (the report itself is the markdown above the JSON block)""",
     "chat": """{"handoff": <teammate handle or null>, "handoff_message": str}
 Only the manager hands off, and only when a teammate is clearly better placed to answer.""",
@@ -117,6 +122,7 @@ LENGTH: dict[str, str] = {
     "acceptance criteria and stop; say what is left open instead of writing it all out.",
     "review": "Keep the review under 400 words: the most important issues only.",
     "synthesize": "Keep the recommendation under 300 words.",
+    "judge": "Keep the markdown under 250 words: say what is met and what is missing.",
     "report": "Keep the report under 1200 words.",
     "chat": "Answer in a few sentences unless the human asks for more.",
 }
@@ -321,6 +327,12 @@ class Proposal(BaseModel):
     estimated_cost: str | None = None
 
 
+class Judgement(BaseModel):
+    done: bool = False
+    gaps: list[str] = Field(default_factory=list, max_length=30)
+    progress: bool = True
+
+
 class Handoff(BaseModel):
     handoff: str | None = None
     handoff_message: str = ""
@@ -332,6 +344,7 @@ PURPOSE_MODELS: dict[str, type[BaseModel]] = {
     "code_task": CodeTaskResult,
     "review": Review,
     "synthesize": Proposal,
+    "judge": Judgement,
     "chat": Handoff,
 }
 
@@ -345,7 +358,7 @@ def parse_output(purpose: str, data: dict[str, Any] | None, reason: str = "") ->
     if model is None:
         return None
     if data is None:
-        if purpose in ("chat", "review"):
+        if purpose in ("chat", "review", "judge"):
             return model()
         raise OutputError(f"The reply for '{purpose}' was unusable: {reason or 'no JSON block'}.")
     try:

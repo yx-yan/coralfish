@@ -7,6 +7,8 @@ export type Limits = {
   max_revisions: number;
   /** Automatic rework rounds after a "revise" review, before the human decides; 0 turns it off. */
   max_review_rounds: number;
+  /** Autopilot (ADR 0012): automatic re-plans after a failed completion check; 0 turns it off. */
+  autopilot_rounds: number;
   max_parallel_tasks: number;
   /** Active agents, manager included; Manager proposals must fit (ADR 0010). */
   team_max: number;
@@ -143,6 +145,10 @@ export type Workflow = {
   phase: string;
   revision: number;
   feedback: string | null;
+  /** Autopilot completion criteria given with the goal, or null. */
+  done_when: string | null;
+  /** Times autopilot re-planned this workflow by itself. */
+  autopilot_round: number;
   limits: Limits;
   iterations: number;
   tokens_in: number | null;

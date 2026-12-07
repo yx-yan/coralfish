@@ -35,6 +35,8 @@ class MessageBody(BaseModel):
     mode: Literal["chat", "goal"] = "chat"
     files: list[str] = Field(default_factory=list, max_length=5)
     thread: str = Field(default="team", min_length=1, max_length=40)
+    # Autopilot (ADR 0012): what "done" means for a goal; checked after each review.
+    done_when: str = Field(default="", max_length=4000)
 
 
 @router.get("/projects/{pid}/messages")
@@ -52,7 +54,7 @@ def list_messages(
 @router.post("/projects/{pid}/messages", status_code=201)
 async def post_message(pid: str, body: MessageBody, ctx: Ctx) -> dict[str, Any]:
     _project(ctx, pid)
-    return ctx.engine.post_message(pid, body.content, body.mode, body.files, body.thread)
+    return ctx.engine.post_message(pid, body.content, body.mode, body.files, body.thread, body.done_when)
 
 
 @router.get("/projects/{pid}/workflows")

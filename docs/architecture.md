@@ -62,6 +62,9 @@ stateDiagram-v2
   executing --> reviewing: all tasks completed
   reviewing --> executing: a review says "revise" (automatic rework, at most max_review_rounds)
   reviewing --> synthesizing: every task reviewed by someone other than its author
+  reviewing --> judging: autopilot on (ADR 0012)
+  judging --> planning: goal not met (revision + 1, at most autopilot_rounds)
+  judging --> synthesizing: done, no progress, or rounds used up
   synthesizing --> awaiting_decision: manager proposes a decision
   awaiting_decision --> reporting: approve
   awaiting_decision --> planning: request changes (revision + 1)
@@ -457,3 +460,10 @@ rounds and every review is tagged with its round, so a restart resumes where it 
 `limits.max_review_rounds` rounds (default 2; 0 turns rework off) the remaining issues go to the
 proposal, which must say which are still open, and the human decides as before. The final decision is
 never automatic.
+
+**Autopilot (ADR 0012).** With `limits.autopilot_rounds` above 0 (default 0), a completion check runs
+after review: the agent most independent of the work judges the outputs and the platform's records
+against the goal's `done_when` criteria. When it finds gaps, the engine re-plans by itself with the gaps
+as feedback (`workflows.autopilot_round` counts the rounds; they do not use up `max_revisions`). It
+hands over to the proposal when the check passes, when a round closed none of the previous gaps, or
+when the rounds are used. Gated tool calls and the final decision still wait for the human.
