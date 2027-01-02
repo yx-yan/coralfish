@@ -63,6 +63,11 @@ export function applyEvent(qc: QueryClient, pid: string, ev: ServerEvent) {
   for (const what of INVALIDATE[ev.type] ?? []) qc.invalidateQueries({ queryKey: [what, pid] });
 }
 
+/** Refetches everything the project shows: after a reconnect, or when the server dropped events. */
+export function refetchProject(qc: QueryClient, pid: string) {
+  return qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === pid || q.queryKey[0] === "projects" });
+}
+
 /** Subscribes to the project's SSE stream, coalescing rapid deltas per frame and invalidation bursts. */
 export function useProjectEvents(pid: string | undefined) {
   const qc = useQueryClient();
@@ -104,7 +109,7 @@ export function useProjectEvents(pid: string | undefined) {
       setConnected(true);
       if (hadError) {
         hadError = false;
-        qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === pid || q.queryKey[0] === "projects" });
+        refetchProject(qc, pid);
       }
     };
     es.onerror = () => {
@@ -116,6 +121,11 @@ export function useProjectEvents(pid: string | undefined) {
       try {
         ev = JSON.parse(e.data) as ServerEvent;
       } catch {
+        return;
+      }
+      if (ev.type === "resync") {
+        pendingDeltas.clear();
+        refetchProject(qc, pid);
         return;
       }
       if (ev.type === "message.delta") {

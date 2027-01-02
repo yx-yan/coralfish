@@ -184,6 +184,41 @@ def test_stage_apply_writes_changes_and_leaves_conflicts(repo_dir: Path, tmp_pat
     assert (repo_dir / "README.md").read_text() == "the owner edited this meanwhile\n"
 
 
+def test_two_tasks_writing_the_same_file_never_overwrite_each_other(repo_dir: Path, tmp_path: Path, monkeypatch):
+    import threading
+
+    from app.services import worktree
+
+    jobs = []
+    for name in ("one", "two"):
+        code = stage.create(repo_dir, tmp_path / name, f"coralfish/{name}")
+        st = Path(code["worktree"])
+        (st / "README.md").write_text(f"{name}\n")
+        jobs.append((st, code["base"], worktree.check_and_commit(st, lambda p: True, name)["files"]))
+
+    both = threading.Barrier(2)
+    compare = stage._blob_id
+
+    def compare_together(data: bytes) -> str:
+        try:
+            both.wait(timeout=0.5)  # without a lock, both compare before either writes
+        except threading.BrokenBarrierError:
+            pass
+        return compare(data)
+
+    monkeypatch.setattr(stage, "_blob_id", compare_together)
+    out = {}
+    ws = Workspace(repo_dir, in_place=True)
+    threads = [threading.Thread(target=lambda j=j: out.update({j[0].name: stage.apply(*j, ws)})) for j in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    [winner] = [n for n, r in out.items() if r["applied"] == ["README.md"]]
+    [loser] = [n for n, r in out.items() if r["conflicts"]]
+    assert winner != loser and (repo_dir / "README.md").read_text() == f"{winner}\n"
+
+
 # ---- a coding task, end to end --------------------------------------------------------------------
 async def test_a_coding_task_edits_the_folder_in_place(tmp_path, repo_dir, monkeypatch):
     from sqlalchemy import select

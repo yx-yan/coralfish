@@ -11,6 +11,8 @@ import json
 from collections import defaultdict
 from typing import Any
 
+RESYNC = json.dumps({"type": "resync", "data": {}})
+
 
 class EventBus:
     def __init__(self, queue_size: int = 1000):
@@ -31,5 +33,8 @@ class EventBus:
             try:
                 q.put_nowait(payload)
             except asyncio.QueueFull:
-                # A stalled client must not block agents; it will resync on its next refetch.
-                pass
+                # A stalled client must not block agents. Replace what it missed with one event that
+                # makes it refetch everything.
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait(RESYNC)
