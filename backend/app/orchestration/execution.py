@@ -63,12 +63,14 @@ class ExecutionMixin:
             )
             by_id = {t.id: t for t in tasks}
             for t in tasks:
-                if t.status in ("backlog", "pending"):
+                if t.status in ("backlog", "pending", "blocked"):
                     dep_states = [by_id[d].status if d in by_id else "completed" for d in t.depends_on]
                     if any(st in ("failed", "blocked", "cancelled") for st in dep_states):
                         t.status = "blocked"
                     elif all(st == "completed" for st in dep_states):
-                        t.status = "pending" if t.status == "backlog" else t.status
+                        t.status = "pending"
+                    elif t.status == "blocked":  # what it waits for is being tried again
+                        t.status = "backlog"
                     self.ctx.emit(s, wf.project_id, "task.updated", {"id": t.id})
             failure: str | None = None
             failed = [t for t in tasks if t.status == "failed"]

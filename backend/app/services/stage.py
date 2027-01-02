@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ from app.services.workspace import SKIP_DIRS, Workspace, WorkspaceError, confine
 
 MAX_FILES = 20_000
 MAX_BYTES = 500_000_000
+# Tasks run in parallel and may write the same file: comparing and writing is one step.
+_APPLY = threading.Lock()
 
 
 class StageError(worktree.WorktreeError):
@@ -99,6 +102,11 @@ def _base_blob(stage: Path, base: str, rel: str) -> str | None:
 
 def apply(stage: Path, base: str, files: list[str], ws: Workspace) -> dict[str, Any]:
     """Write the stage's committed changes (`files`, relative paths) into the owner's folder."""
+    with _APPLY:
+        return _apply(stage, base, files, ws)
+
+
+def _apply(stage: Path, base: str, files: list[str], ws: Workspace) -> dict[str, Any]:
     applied: list[str] = []
     conflicts: list[dict[str, str]] = []
     for rel in files:

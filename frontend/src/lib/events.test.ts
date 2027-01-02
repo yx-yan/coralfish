@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { appendDelta, applyEvent, upsertMessage } from "./events";
+import { appendDelta, applyEvent, refetchProject, upsertMessage } from "./events";
 import { keys } from "./queries";
 import type { Message } from "./types";
 
@@ -37,5 +37,13 @@ describe("message cache updates", () => {
     applyEvent(qc, "p1", { type: "message.created", data: msg("1") as unknown as Record<string, unknown> });
     applyEvent(qc, "p1", { type: "message.delta", data: { id: "1", text: "Hi" } });
     expect(qc.getQueryData<Message[]>(keys.of("p1", "messages"))?.[0].content).toBe("Hi");
+  });
+
+  it("refetches only this project when events were dropped", async () => {
+    const qc = new QueryClient();
+    for (const p of ["p1", "p2"]) qc.setQueryData(keys.of(p, "messages"), [msg("1")]);
+    await refetchProject(qc, "p1");
+    expect(qc.getQueryState(keys.of("p1", "messages"))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.of("p2", "messages"))?.isInvalidated).toBe(false);
   });
 });

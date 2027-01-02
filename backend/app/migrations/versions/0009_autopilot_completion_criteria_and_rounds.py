@@ -17,12 +17,13 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # A database adopted from before migrations may already have the columns (see 0006).
-    if "done_when" in {c["name"] for c in sa.inspect(op.get_bind()).get_columns("workflows")}:
-        return
+    # A database adopted from before migrations already has the nullable one (see 0003).
+    existing = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("workflows")}
     with op.batch_alter_table("workflows", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("done_when", sa.Text(), nullable=True))
-        batch_op.add_column(sa.Column("autopilot_round", sa.Integer(), server_default="0", nullable=False))
+        if "done_when" not in existing:
+            batch_op.add_column(sa.Column("done_when", sa.Text(), nullable=True))
+        if "autopilot_round" not in existing:
+            batch_op.add_column(sa.Column("autopilot_round", sa.Integer(), server_default="0", nullable=False))
 
 
 def downgrade() -> None:

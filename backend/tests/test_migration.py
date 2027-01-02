@@ -114,3 +114,51 @@ async def test_rebuilding_a_parent_table_never_cascades_to_its_children(tmp_path
     assert after == before
     assert con.execute("PRAGMA foreign_keys").fetchone() == (0,)  # a fresh connection: default off
     assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def before_migrations(path: Path) -> None:
+    """A database whose schema really is the baseline, with a saved workflow and no version table."""
+    engine = create_engine(f"sqlite:///{path}")
+    migrate._upgrade(engine, migrate.alembic_config(), target=migrate.BASELINE)
+    engine.dispose()
+    con = sqlite3.connect(path)
+    con.execute("DROP TABLE alembic_version")
+    con.execute(
+        "INSERT INTO projects (id, name, description, mode, live_acknowledged, limits, created_at, updated_at) "
+        "VALUES ('prj_old', 'Old thesis', '', 'mock', 0, '{}', '2026-12-01', '2026-12-01')"
+    )
+    cols = {r[1]: r for r in con.execute("PRAGMA table_info(workflows)")}
+    row = {"id": "wf_old", "project_id": "prj_old", "goal": "Old goal", "status": "completed", "phase": "closed"}
+    for name, (_, _, type_, notnull, default, _) in cols.items():
+        if name not in row and notnull and default is None:
+            row[name] = {"JSON": "{}", "DATETIME": "2026-12-01"}.get(type_, 0)
+    marks = ", ".join("?" * len(row))
+    con.execute(f"INSERT INTO workflows ({', '.join(row)}) VALUES ({marks})", list(row.values()))
+    con.commit()
+    con.close()
+
+
+def test_an_old_database_gets_every_column_and_keeps_its_workflows(tmp_path: Path):
+    path = tmp_path / "coralfish.db"
+    before_migrations(path)
+    db = Database(path)
+    assert db.migrate(path)["action"] == "adopted"
+    with db.engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    missing = [d for d in diff if isinstance(d, tuple) and d[0] == "add_column"]
+    assert missing == []
+    con = sqlite3.connect(path)
+    assert con.execute("SELECT goal, autopilot_round FROM workflows").fetchall() == [("Old goal", 0)]
+
+
+def test_a_database_already_missing_the_autopilot_round_is_repaired(tmp_path: Path):
+    path = tmp_path / "coralfish.db"
+    Database(path).migrate(path)
+    con = sqlite3.connect(path)
+    con.execute("ALTER TABLE workflows DROP COLUMN autopilot_round")
+    con.execute("UPDATE alembic_version SET version_num='0009'")
+    con.commit()
+    con.close()
+    assert Database(path).migrate(path)["action"] == "upgraded"
+    cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(workflows)")}
+    assert "autopilot_round" in cols

@@ -20,12 +20,15 @@ depends_on = None
 
 
 def upgrade() -> None:
-    if "temporary" in {c["name"] for c in sa.inspect(op.get_bind()).get_columns("agents")}:
-        return
+    # A database adopted from before migrations already has the nullable ones (see 0003).
+    existing = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("agents")}
     with op.batch_alter_table("agents", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("temporary", sa.Boolean(), server_default=sa.false(), nullable=False))
-        batch_op.add_column(sa.Column("workflow_id", sa.String(), nullable=True))
-        batch_op.add_column(sa.Column("kept_at", sa.DateTime(), nullable=True))
+        if "temporary" not in existing:
+            batch_op.add_column(sa.Column("temporary", sa.Boolean(), server_default=sa.false(), nullable=False))
+        if "workflow_id" not in existing:
+            batch_op.add_column(sa.Column("workflow_id", sa.String(), nullable=True))
+        if "kept_at" not in existing:
+            batch_op.add_column(sa.Column("kept_at", sa.DateTime(), nullable=True))
 
 
 def downgrade() -> None:

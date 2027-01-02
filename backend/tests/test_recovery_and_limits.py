@@ -5,7 +5,7 @@ from __future__ import annotations
 from conftest import Harness, decide, pending, start_goal
 from sqlalchemy import select
 
-from app.models import Workflow
+from app.models import Task, Workflow
 
 
 async def test_approval_survives_restart_and_resumes(tmp_path):
@@ -128,3 +128,22 @@ async def test_revision_limit(h: Harness):
     assert wf["status"] == "paused" and "re-plans" in wf["error"]
     with h.ctx.tx() as s:
         assert s.scalars(select(Workflow)).first().revision == 2
+
+
+async def test_a_blocked_task_runs_once_its_dependency_succeeds_on_retry(tmp_path):
+    async with Harness(tmp_path) as h:
+        pid = await h.project_id()
+        await _set_model(h, pid, "researcher", "mock-fail")
+        wid = await start_goal(h, pid)
+        with h.ctx.tx() as s:
+            first, *_ = tasks = list(s.scalars(select(Task).where(Task.workflow_id == wid).order_by(Task.created_at)))
+            assert first.status == "failed" and any(first.id in t.depends_on for t in tasks)
+            s.get(Workflow, wid).status = "running"  # the app stopped before it recorded the failure
+    async with Harness(tmp_path) as h2:
+        await h2.idle()
+        tasks = await h2.get(f"/api/projects/{pid}/tasks?workflow_id={wid}")
+        assert "blocked" in {t["status"] for t in tasks}
+        await _set_model(h2, pid, "researcher", "deepseek-v4-pro")
+        await h2.post(f"/api/projects/{pid}/workflows/{wid}/retry", status=200)
+        await h2.idle()
+        assert (await h2.get(f"/api/projects/{pid}/workflows/{wid}"))["status"] == "waiting_approval"
