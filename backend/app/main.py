@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -51,6 +52,20 @@ def create_app(
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response
+
+    @app.middleware("http")
+    async def own_pages_only(request: Request, call_next):
+        """CORS stops another site reading an answer, not sending a request without a body (a CLI
+        probe, which uses quota). A browser names the page's origin on every write: check it."""
+        origin = request.headers.get("origin")
+        ours = (
+            not origin
+            or origin in settings.cors_origin_list()
+            or urlsplit(origin).netloc == request.headers.get("host")
+        )
+        if not ours and request.method not in ("GET", "HEAD", "OPTIONS"):
+            return JSONResponse({"detail": "Requests from other sites are not accepted."}, 403)
+        return await call_next(request)
 
     install_error_handlers(app)
     app.include_router(router)
